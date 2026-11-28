@@ -24,6 +24,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.springframework.security.oauth2.core.OAuth2TokenIntrospectionClaimNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
@@ -50,14 +51,21 @@ import java.util.Map;
  * <p>Attributes are built from the stored {@link OAuth2AccessToken} itself (not the persisted claims
  * map) so {@code iat}/{@code exp} are always {@link java.time.Instant}s, which
  * {@code OpaqueTokenAuthenticationProvider} requires. Scopes become {@code SCOPE_*} authorities.</p>
+ *
+ * <p>A token of a client that is suspended, revoked or locked is not active (#345), as at
+ * {@code /oauth2/introspect} ({@link ClientStatusEnforcement}).</p>
  */
 public final class AuthorizationServiceOpaqueTokenIntrospector implements OpaqueTokenIntrospector {
 
     private final OAuth2AuthorizationService authorizationService;
+    private final ClientStatusService clientStatus;
 
-    public AuthorizationServiceOpaqueTokenIntrospector(OAuth2AuthorizationService authorizationService) {
+    public AuthorizationServiceOpaqueTokenIntrospector(OAuth2AuthorizationService authorizationService,
+                                                       ClientStatusService clientStatus) {
         Assert.notNull(authorizationService, "authorizationService cannot be null");
+        Assert.notNull(clientStatus, "clientStatus cannot be null");
         this.authorizationService = authorizationService;
+        this.clientStatus = clientStatus;
     }
 
     @Override
@@ -69,6 +77,10 @@ public final class AuthorizationServiceOpaqueTokenIntrospector implements Opaque
         }
         OAuth2Authorization.Token<OAuth2AccessToken> accessToken = authorization.getAccessToken();
         if (accessToken == null || !accessToken.isActive()) {
+            throw new BadOpaqueTokenException("Access token is not active");
+        }
+        // #345: as at /oauth2/introspect, a token of a suspended, revoked or locked client is not active.
+        if (!clientStatus.isActiveId(authorization.getRegisteredClientId())) {
             throw new BadOpaqueTokenException("Access token is not active");
         }
 

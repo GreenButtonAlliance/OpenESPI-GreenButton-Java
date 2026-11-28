@@ -230,8 +230,26 @@ Update a client's status (activate, suspend, revoke).
 }
 ```
 
-`reason`, `lock_duration_minutes` and `updated_by` are optional. The status is stored, but the token, authorization
-and introspection endpoints do not check it yet, so a suspended client still gets tokens (#345). An unknown client
+`reason`, `lock_duration_minutes` and `updated_by` are optional. `lock_duration_minutes` applies only with
+`suspended`.
+
+**What a status does (#345).** It takes effect on the client's next request, on every database:
+
+- **`suspended` or `revoked`**, or a lock that has not ended:
+  - the token endpoint refuses the client with 401 `invalid_client`, as for a wrong secret: no new access token, no
+    refresh, no `client_credentials` token. The response does not say why;
+  - the introspection and revocation endpoints refuse the client the same way;
+  - `/oauth2/authorize` answers 400, as for an unknown `client_id`, without redirecting to the client and before the
+    customer is sent to the Data Custodian;
+  - the client's tokens already issued introspect as `active: false`, so the Data Custodian releases no data for
+    them. They are not deleted.
+- **`active`** again: the client works again at once, and its unexpired tokens introspect as active again. A lock
+  ends on its own when its time passes.
+
+`revoked` and `suspended` act the same. To end a client's tokens for good, delete the client
+(`DELETE /admin/oauth2/clients/{clientId}`, which deletes its authorizations).
+
+An unknown client
 is 404 whatever the body holds, as long as it is JSON of the right shape; the body's values are checked after the
 client is found (#344). The audit record names the signed-in administrator; `updated_by`, when given, is stored on
 the client and kept in the audit record's data, and without it the client records the administrator.

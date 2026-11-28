@@ -1,0 +1,121 @@
+/*
+ * Copyright 2026 Green Button Alliance, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.greenbuttonalliance.espi.authserver.service;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * #345: which clients {@link ClientStatusService} lets in, against the real H2 schema (db/vendor/h2, including
+ * V12, which adds the status columns there). MySQL and PostgreSQL are covered end to end by the
+ * {@code ClientSuspension*IntegrationTest}s.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@DisplayName("ClientStatusService (#345)")
+class ClientStatusServiceTest {
+
+	private static final Instant NOW = Instant.parse("2030-01-01T12:00:00Z");
+
+	private JdbcTemplate jdbc;
+	private ClientStatusService clientStatus;
+
+	@BeforeAll
+	void migrate() {
+		DriverManagerDataSource dataSource = new DriverManagerDataSource(
+				"jdbc:h2:mem:client-status-345;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+		Flyway.configure().dataSource(dataSource).locations("classpath:db/vendor/h2").load().migrate();
+		jdbc = new JdbcTemplate(dataSource);
+		clientStatus = new ClientStatusService(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+	}
+
+	/** Inserts a client with the given status and lock (the column default when {@code status} is omitted). */
+	private String insertClient(String status, Instant lockedUntil) {
+		String id = UUID.randomUUID().toString();
+		jdbc.update("INSERT INTO oauth2_registered_client (id, client_id, client_name, client_authentication_methods,"
+				+ " authorization_grant_types, scopes, client_settings, token_settings, locked_until)"
+				+ " VALUES (?, ?, ?, 'client_secret_basic', 'client_credentials', 'FB=34_35', '{}', '{}', ?)",
+				id, "cid-" + id, "client", lockedUntil == null ? null : Timestamp.from(lockedUntil));
+		if (status != null) {
+			jdbc.update("UPDATE oauth2_registered_client SET client_status = ? WHERE id = ?", status, id);
+		}
+		return id;
+	}
+
+	@ParameterizedTest(name = "status {0}, locked until now{1} min -> active {2}")
+	@CsvSource(nullValues = "none", value = {
+			"none,      none, true",   // the column default, 'active'
+			"active,    none, true",
+			"suspended, none, false",
+			"revoked,   none, false",
+			"active,    60,   false",  // locked for another hour
+			"active,    -1,   true",   // the lock ended a minute ago
+			"active,    0,    true",   // a lock that ends now has ended
+			"suspended, -1,   false"   // a lock that ended does not end a suspension
+	})
+	@DisplayName("a client is active only when its status is active and no lock is running")
+	void activeOnlyWhenActiveAndUnlocked(String status, Long lockMinutes, boolean expected) {
+		String id = insertClient(status, lockMinutes == null ? null : NOW.plus(Duration.ofMinutes(lockMinutes)));
+
+		assertThat(new boolean[] {clientStatus.isActiveId(id), clientStatus.isActiveClientId("cid-" + id)})
+				.containsExactly(expected, expected);
+	}
+
+	@Test
+	@DisplayName("an unknown or null client is not active")
+	void unknownClientIsNotActive() {
+		assertThat(new boolean[] {clientStatus.isActiveId("no-such-id"), clientStatus.isActiveClientId("no-such-client"),
+				clientStatus.isActiveId(null), clientStatus.isActiveClientId(null)})
+				.containsExactly(false, false, false, false);
+	}
+
+	@Test
+	@DisplayName("H2's V12 accepts only the statuses MySQL and PostgreSQL accept")
+	void h2RefusesAnUnknownStatus() {
+		assertThatThrownBy(() -> insertClient("paused", null)).isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@CsvSource(delimiter = '|', value = {"PostgreSQL|CAST(? AS client_status_type)", "MySQL|?", "H2|?"})
+	@DisplayName("the status is written as PostgreSQL's enum type there, and as text elsewhere")
+	void statusParameterForTheDatabase(String productName, String parameter) {
+		assertThat(ClientStatusService.statusParameterFor(productName)).isEqualTo(parameter);
+	}
+
+	@Test
+	@DisplayName("the H2 database's own product name gives the plain parameter")
+	void statusParameterFromTheDataSource() {
+		assertThat(ClientStatusService.statusParameterFor(jdbc)).isEqualTo("?");
+	}
+}

@@ -93,7 +93,7 @@ class OAuth2ClientManagementControllerTest {
 		when(jdbcTemplate.update(contains("UPDATE oauth2_registered_client"), any(Object[].class))).thenReturn(1);
 		mockMvc = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
-						new AuditLogDao(jdbcTemplate, "?"))).build();
+						new AuditLogDao(jdbcTemplate, "?"), "?")).build();
 		log.start();
 		controllerLogger.addAppender(log);
 	}

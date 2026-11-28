@@ -42,6 +42,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.greenbuttonalliance.espi.authserver.dto.ClientManagementDTOs.*;
 import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Valid;
@@ -70,8 +71,8 @@ import java.util.stream.Collectors;
  * - POST /api/v1/oauth2/clients: Create new client
  * - GET /api/v1/oauth2/clients/{clientId}: Get client details
  * - PUT /api/v1/oauth2/clients/{clientId}: Update client
- * - PUT /api/v1/oauth2/clients/{clientId}/status: Update client status. The status is stored but not yet
- *   enforced at the token, authorization or introspection endpoints (#345).
+ * - PUT /api/v1/oauth2/clients/{clientId}/status: Update client status. A client that is not active gets no
+ *   authorization, token or active introspection (#345, ClientStatusEnforcement).
  *
  * The update and status requests are validated after the client is found, so an unknown client is 404 whatever
  * the body holds, as long as it is JSON of the right shape (#344).
@@ -133,6 +134,7 @@ public class OAuth2ClientManagementController {
 
     private final Validator validator;
     private final AuditLogDao auditLog;
+    private final String updateStatusSql;
 
     @Autowired
     public OAuth2ClientManagementController(
@@ -141,11 +143,25 @@ public class OAuth2ClientManagementController {
             PasswordEncoder passwordEncoder,
             Validator validator,
             AuditLogDao auditLog) {
+        this(registeredClientRepository, jdbcTemplate, passwordEncoder, validator, auditLog,
+                ClientStatusService.statusParameterFor(jdbcTemplate));
+    }
+
+    /** @param statusParameter the {@code client_status} parameter for the database in use (#345) */
+    public OAuth2ClientManagementController(
+            RegisteredClientRepository registeredClientRepository,
+            JdbcTemplate jdbcTemplate,
+            PasswordEncoder passwordEncoder,
+            Validator validator,
+            AuditLogDao auditLog,
+            String statusParameter) {
         this.registeredClientRepository = registeredClientRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
         this.auditLog = auditLog;
+        this.updateStatusSql = "UPDATE oauth2_registered_client SET client_status = " + statusParameter
+                + ", updated_by = ?, locked_until = ? WHERE client_id = ?";
     }
 
     /**
@@ -662,12 +678,8 @@ public class OAuth2ClientManagementController {
             refuseUnknownFields(request);
             validate(request);
 
-            // Update status in database
-            String sql = """
-                UPDATE oauth2_registered_client 
-                SET client_status = ?, updated_by = ?, locked_until = ?
-                WHERE client_id = ?
-                """;
+            // Update status in database. #345: on PostgreSQL client_status is an enum, so the text is cast to it.
+            String sql = updateStatusSql;
 
             // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant)
             Timestamp lockUntil = null;
