@@ -50,9 +50,8 @@ public class RegisteredClientAdminDao {
     static final String LOCK_BY_ID_SQL =
             "SELECT " + ID_COLUMN + " FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ? FOR UPDATE";
 
-    /** Locks the client's authorizations; PostgreSQL refuses FOR UPDATE with COUNT(*), so the ids are counted. */
-    static final String LOCK_AUTHORIZATIONS_SQL =
-            "SELECT id FROM oauth2_authorization WHERE registered_client_id = ? FOR UPDATE";
+    static final String DELETE_AUTHORIZATIONS_SQL =
+            "DELETE FROM oauth2_authorization WHERE registered_client_id = ?";
 
     static final String DELETE_BY_ID_SQL =
             "DELETE FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ?";
@@ -82,15 +81,23 @@ public class RegisteredClientAdminDao {
      * Deletes a registered client by its primary-key {@code id} (not its OAuth2 {@code client_id}). The
      * database deletes every row that refers to it (V11 {@code cascade_client_deletes}, #344 review): its
      * authorizations, so its tokens no longer work, its consents and ESPI application info, and on MySQL and
-     * PostgreSQL its consent details and metrics. The authorizations are counted first, in the same
-     * transaction, for the audit record. The client row is locked first, so a new authorization's
-     * foreign-key check waits for this delete, and then its authorizations, so the purge cannot delete one
-     * in between: the count is what the cascade removes (#344 review).
+     * PostgreSQL its consent details and metrics.
+     *
+     * <p>In one transaction: (1) the client row is locked, and if there is none (deleted meanwhile) nothing
+     * else runs; (2) its authorizations are deleted explicitly, and the rows deleted are the audit record's
+     * count; (3) the client row is deleted, and the cascade removes the rest. On MySQL and PostgreSQL a new
+     * authorization's foreign-key check waits on the client row's lock, so no token issued during the delete
+     * is missed by the count or outlives the client. H2 (test and local only) takes no such lock, so there
+     * a token issued between steps 2 and 3 is removed by the cascade but not counted. Step 2 can meet
+     * the purge job on the same rows, as the cascade alone would: the database then cancels one
+     * of the two, and the delete can be retried (#344 review).
      */
     @Transactional
     public Deleted deleteById(String id) {
-        jdbcTemplate.queryForList(LOCK_BY_ID_SQL, String.class, id);
-        int authorizations = jdbcTemplate.queryForList(LOCK_AUTHORIZATIONS_SQL, String.class, id).size();
+        if (jdbcTemplate.queryForList(LOCK_BY_ID_SQL, String.class, id).isEmpty()) {
+            return new Deleted(0, 0);
+        }
+        int authorizations = jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, id);
         return new Deleted(jdbcTemplate.update(DELETE_BY_ID_SQL, id), authorizations);
     }
 }
