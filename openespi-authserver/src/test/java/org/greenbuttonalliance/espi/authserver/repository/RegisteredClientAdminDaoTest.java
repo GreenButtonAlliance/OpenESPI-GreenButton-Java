@@ -38,6 +38,13 @@ class RegisteredClientAdminDaoTest {
 	private final RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate);
 
 	@Test
+	@DisplayName("the client row is read with FOR UPDATE, so a new authorization's foreign-key check waits")
+	void theClientRowIsLocked() {
+		assertThat(RegisteredClientAdminDao.LOCK_BY_ID_SQL)
+				.isEqualTo("SELECT id FROM oauth2_registered_client WHERE id = ? FOR UPDATE");
+	}
+
+	@Test
 	@DisplayName("a client already deleted runs no DELETE and reports nothing deleted")
 	void aClientAlreadyGoneDeletesNothing() {
 		when(jdbcTemplate.queryForList(RegisteredClientAdminDao.LOCK_BY_ID_SQL, String.class, "gone"))

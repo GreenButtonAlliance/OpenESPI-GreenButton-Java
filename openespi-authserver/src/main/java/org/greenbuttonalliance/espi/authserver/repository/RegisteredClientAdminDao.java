@@ -37,6 +37,11 @@ import java.util.List;
  * and any operation that touches OAuth2 client state should go through that
  * abstraction. This DAO only exposes the small set of read-all / delete-by-id
  * operations the admin UI needs.
+ *
+ * <p>The exception: {@link #deleteById} deletes the client's {@code oauth2_authorization} rows directly in
+ * SQL, not through {@code OAuth2AuthorizationService}. That is safe only because the authorizations are
+ * kept in those database rows by the JDBC authorization service, with no cache in front of it. A caching
+ * service or another authorization store would need the delete to go through it instead (#344 review).
  */
 @Repository
 public class RegisteredClientAdminDao {
@@ -78,10 +83,16 @@ public class RegisteredClientAdminDao {
     }
 
     /**
-     * Deletes a registered client by its primary-key {@code id} (not its OAuth2 {@code client_id}). The
-     * database deletes every row that refers to it (V11 {@code cascade_client_deletes}, #344 review): its
-     * authorizations, so its tokens no longer work, its consents and ESPI application info, and on MySQL and
-     * PostgreSQL its consent details and metrics.
+     * Deletes a registered client by its primary-key {@code id} (not its OAuth2 {@code client_id}), with
+     * its authorizations, so its tokens no longer work. Step 2 below deletes the authorizations; the
+     * database deletes every other row that refers to the client (V11 {@code cascade_client_deletes},
+     * #344 review): its consents and ESPI application info, on MySQL and PostgreSQL its consent details and
+     * metrics, and on H2 any authorization added between steps 2 and 3.
+     *
+     * <p>Must run in a transaction, which {@link Transactional} gives it when called through the Spring
+     * bean. Outside one each statement commits on its own, the lock ends at once, and a second delete of the
+     * same client could leave this one reporting authorizations deleted but 0 clients, which the controller
+     * answers with 404 and audits nowhere.
      *
      * <p>In one transaction: (1) the client row is locked, and if there is none (deleted meanwhile) nothing
      * else runs; (2) its authorizations are deleted explicitly, and the rows deleted are the audit record's
