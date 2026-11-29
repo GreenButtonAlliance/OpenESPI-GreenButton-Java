@@ -130,7 +130,10 @@ public class OAuth2ClientManagementController {
         "client_id_issued_at", "c.client_id_issued_at",
         "last_used_at", "c.last_used_at");
 
-    /** The statuses the list's {@code status} filter takes (#345 review), as the status update does. */
+    /**
+     * The statuses the list's {@code status} filter takes (#345 review): the same as the status update's
+     * {@code @Pattern}, which {@code OAuth2ClientManagementControllerTest} checks.
+     */
     static final List<String> STATUSES =
         List.of(ClientStatusService.ACTIVE, ClientStatusService.SUSPENDED, ClientStatusService.REVOKED);
 
@@ -225,8 +228,8 @@ public class OAuth2ClientManagementController {
             // Add filters
             // #345 review: filtered by the status in force, so a timed suspension that has ended is active
             // #345 review: only a status the API has; any other value would match nothing, or depend on the
-            // database's collation
-            if (StringUtils.hasText(status) && !STATUSES.contains(status)) {
+            // database's collation. An empty status means no filter; a blank one is refused, not ignored.
+            if (status != null && !status.isEmpty() && !STATUSES.contains(status)) {
                 return badRequest("status must be one of: " + String.join(", ", STATUSES));
             }
             if (StringUtils.hasText(status)) {

@@ -246,13 +246,14 @@ does, as setting the client `active` would end the revocation at once.
 
 Client details and the list report the status in force, not the one stored: a client on a timed suspension is
 `suspended` until its lock ends and `active` after. Both also give `locked_until` while it decides the status, that
-is, while a timed suspension or lock is running on a client stored `active`; otherwise it is left out, so a
+is, while a timed suspension or lock is running on a client stored `active` (or NULL, the column default); otherwise it is left out, so a
 `suspended` client without `locked_until` stays suspended until it is set `active`. The list's `status` filter uses
-the same rule, and takes only `active`, `suspended` or `revoked` (any other value is 400 `invalid_request`).
+the same rule, and takes only `active`, `suspended` or `revoked` (an empty value means no filter; any other value,
+including a blank one, is 400 `invalid_request`).
 
 **What a status does (#345).** It takes effect on the client's next request, on every database:
 
-- **`suspended`** (until its lock ends, if it has one) **or `revoked`**, or an `active` client whose `locked_until`
+- **`suspended`** (stored; until the client is set `active`) **or `revoked`**, or an `active` client whose `locked_until`
   is still in the future (a timed suspension, or a lock set by other means; it ends on its own):
   - the token endpoint refuses the client with 401 `invalid_client`, as for a wrong secret: no new access token, no
     refresh, no `client_credentials` token. The response does not say why;

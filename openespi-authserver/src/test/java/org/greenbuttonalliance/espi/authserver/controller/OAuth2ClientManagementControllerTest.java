@@ -15,6 +15,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import org.greenbuttonalliance.espi.authserver.dto.ClientManagementDTOs;
 import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -551,12 +552,23 @@ class OAuth2ClientManagementControllerTest {
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"sortBy=client_secret", "sortBy=CLIENT_ID", "sortBy=c.client_id", "sortDirection=up", "page=-1",
-			"size=0", "size=101", "status=paused", "status=Suspended"})
+			"size=0", "size=101", "status=paused", "status=Suspended", "status=%20"})
 	@DisplayName("#344: the list refuses a sort column, direction, page size or status (#345 review) outside its fixed values, before any query")
 	void listRefusesParametersOutsideItsFixedValues(String query) throws Exception {
 		assertThat(perform(get(CLIENTS + "?" + query), "")).returns(400, Result::status)
 				.extracting(Result::body, STRING).contains("invalid_request");
 		verifyNoInteractions(jdbcTemplate);
+	}
+
+	@Test
+	@DisplayName("#345 review: the list's status filter takes exactly the statuses the status update's @Pattern takes")
+	void statusFilterMatchesTheStatusUpdate() throws Exception {
+		String regexp = ClientManagementDTOs.UpdateClientStatusRequest.class.getDeclaredField("status")
+				.getAnnotation(jakarta.validation.constraints.Pattern.class).regexp();
+		List<String> candidates = List.of("active", "suspended", "revoked", "paused", "locked", "Active", " active", "");
+
+		assertThat(candidates).allSatisfy(candidate -> assertThat(OAuth2ClientManagementController.STATUSES.contains(candidate))
+				.as(candidate).isEqualTo(candidate.matches(regexp)));
 	}
 
 	@ParameterizedTest(name = "{0}")

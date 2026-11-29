@@ -172,15 +172,15 @@ interface ClientSuspensionScenarios {
 						.content("{\"status\":\"suspended\",\"lock_duration_minutes\":30}"))
 				.andExpect(status().isOk());
 		// #345 review: stored as active with a lock, in whole seconds, since a lock never ends a stored suspension
-		record StoredRow(String status, Instant lockedUntil) {
+		record StoredRow(String status, Timestamp lockedUntil) {
 		}
 		StoredRow stored = jdbcTemplate().queryForObject(
 				"SELECT client_status, locked_until FROM oauth2_registered_client WHERE client_id = ?",
-				(rs, rowNum) -> new StoredRow(rs.getString("client_status"), rs.getTimestamp("locked_until").toInstant()),
+				(rs, rowNum) -> new StoredRow(rs.getString("client_status"), rs.getTimestamp("locked_until")),
 				clientId);
 		assertThat(stored).returns("active", StoredRow::status)
-				.extracting(StoredRow::lockedUntil)
-				.satisfies(lock -> assertThat(lock)
+				.extracting(StoredRow::lockedUntil).isNotNull()
+				.satisfies(lock -> assertThat(lock.toInstant())
 						.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)))
 						.matches(instant -> instant.getNano() == 0, "in whole seconds"));
 		requestToken(clientId).andExpect(status().isUnauthorized());
