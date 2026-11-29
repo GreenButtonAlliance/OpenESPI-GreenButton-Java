@@ -383,7 +383,8 @@ public class ClientManagementDTOs {
 
         /**
          * When the client's suspension ends on its own (#345 review): its lock, while it runs on a client stored
-         * active (or NULL, the column default). Null, and left out of the JSON, when there is none ({@code ClientStatusService.lockInForce}).
+         * active (or NULL, the column default). Null, and left out of the JSON, when there is none
+         * ({@code ClientStatusService.lockInForce}).
          */
         @JsonProperty("locked_until")
         private Instant lockedUntil;

@@ -552,10 +552,20 @@ class OAuth2ClientManagementControllerTest {
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"sortBy=client_secret", "sortBy=CLIENT_ID", "sortBy=c.client_id", "sortDirection=up", "page=-1",
-			"size=0", "size=101", "status=paused", "status=Suspended", "status=%20"})
+			"size=0", "size=101", "status=paused", "status=Suspended"})
 	@DisplayName("#344: the list refuses a sort column, direction, page size or status (#345 review) outside its fixed values, before any query")
 	void listRefusesParametersOutsideItsFixedValues(String query) throws Exception {
 		assertThat(perform(get(CLIENTS + "?" + query), "")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request");
+		verifyNoInteractions(jdbcTemplate);
+	}
+
+	@ParameterizedTest(name = "''{0}''")
+	@ValueSource(strings = {" ", "	", "  "})
+	@DisplayName("#345 review: the list refuses a blank status filter, before any query (an empty one means no filter)")
+	void listRefusesABlankStatus(String status) throws Exception {
+		// as a parameter, not in the URI: MockMvc would encode a '%' in the URI again
+		assertThat(perform(get(CLIENTS).param("status", status), "")).returns(400, Result::status)
 				.extracting(Result::body, STRING).contains("invalid_request");
 		verifyNoInteractions(jdbcTemplate);
 	}
@@ -565,10 +575,9 @@ class OAuth2ClientManagementControllerTest {
 	void statusFilterMatchesTheStatusUpdate() throws Exception {
 		String regexp = ClientManagementDTOs.UpdateClientStatusRequest.class.getDeclaredField("status")
 				.getAnnotation(jakarta.validation.constraints.Pattern.class).regexp();
-		List<String> candidates = List.of("active", "suspended", "revoked", "paused", "locked", "Active", " active", "");
 
-		assertThat(candidates).allSatisfy(candidate -> assertThat(OAuth2ClientManagementController.STATUSES.contains(candidate))
-				.as(candidate).isEqualTo(candidate.matches(regexp)));
+		// the pattern is exactly the list, so a status added to either one alone fails here
+		assertThat(regexp).isEqualTo("^(" + String.join("|", OAuth2ClientManagementController.STATUSES) + ")$");
 	}
 
 	@ParameterizedTest(name = "{0}")
