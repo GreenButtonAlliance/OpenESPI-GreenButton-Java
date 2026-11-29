@@ -551,8 +551,8 @@ class OAuth2ClientManagementControllerTest {
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"sortBy=client_secret", "sortBy=CLIENT_ID", "sortBy=c.client_id", "sortDirection=up", "page=-1",
-			"size=0", "size=101"})
-	@DisplayName("#344: the list refuses a sort column, direction or page size outside its fixed values, before any query")
+			"size=0", "size=101", "status=paused", "status=Suspended"})
+	@DisplayName("#344: the list refuses a sort column, direction, page size or status (#345 review) outside its fixed values, before any query")
 	void listRefusesParametersOutsideItsFixedValues(String query) throws Exception {
 		assertThat(perform(get(CLIENTS + "?" + query), "")).returns(400, Result::status)
 				.extracting(Result::body, STRING).contains("invalid_request");

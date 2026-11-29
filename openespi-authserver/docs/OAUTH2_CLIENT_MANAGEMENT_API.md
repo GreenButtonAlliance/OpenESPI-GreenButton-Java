@@ -27,7 +27,7 @@ Retrieve a paginated list of OAuth2 clients with filtering and sorting capabilit
 - `size` (optional): Page size (default: 20, max: 100)
 - `sortBy` (optional): Sort field - client_id, client_name, client_id_issued_at or last_used_at (default: client_id); any other value is 400
 - `sortDirection` (optional): Sort direction - asc/desc (default: asc); any other value is 400
-- `status` (optional): Filter by the status in force - active/suspended/revoked (see Update Client Status)
+- `status` (optional): Filter by the status in force - active/suspended/revoked (see Update Client Status); any other value is 400
 - `securityLevel` (optional): Filter by security level - standard/high/maximum
 - `espiVersion` (optional): Filter by ESPI version
 - `search` (optional): Text the client name or client ID contains; `%` and `_` match only themselves
@@ -240,16 +240,20 @@ holds the status asked for, `lock_duration_minutes` and the resulting `locked_un
 `locked_until` is a lock that ends on its own: it suspends an `active` client while it runs and never ends a stored
 `suspended` or `revoked`. So a suspension with `lock_duration_minutes` is stored as `client_status = 'active'` with
 `locked_until` set, and a suspension without it as `suspended` with no lock. Anything else that sets a lock, such as
-a failure lockout (#353), may only extend one, never shorten it.
+a failure lockout (#353), may only extend one, never shorten it. A status change is the administrator's act and
+replaces the client's earlier state, whatever it was: a timed suspension of a `revoked` client ends when its lock
+does, as setting the client `active` would end the revocation at once.
 
 Client details and the list report the status in force, not the one stored: a client on a timed suspension is
-`suspended` until its lock ends and `active` after. Both also give `locked_until` when the client has one; it is
-left out when there is none. The list's `status` filter uses the same rule.
+`suspended` until its lock ends and `active` after. Both also give `locked_until` while it decides the status, that
+is, while a timed suspension or lock is running on a client stored `active`; otherwise it is left out, so a
+`suspended` client without `locked_until` stays suspended until it is set `active`. The list's `status` filter uses
+the same rule, and takes only `active`, `suspended` or `revoked` (any other value is 400 `invalid_request`).
 
 **What a status does (#345).** It takes effect on the client's next request, on every database:
 
 - **`suspended`** (until its lock ends, if it has one) **or `revoked`**, or an `active` client whose `locked_until`
-  is still in the future (a lock that only the database can set; it ends on its own):
+  is still in the future (a timed suspension, or a lock set by other means; it ends on its own):
   - the token endpoint refuses the client with 401 `invalid_client`, as for a wrong secret: no new access token, no
     refresh, no `client_credentials` token. The response does not say why;
   - the introspection and revocation endpoints refuse the client the same way;

@@ -130,6 +130,10 @@ public class OAuth2ClientManagementController {
         "client_id_issued_at", "c.client_id_issued_at",
         "last_used_at", "c.last_used_at");
 
+    /** The statuses the list's {@code status} filter takes (#345 review), as the status update does. */
+    static final List<String> STATUSES =
+        List.of(ClientStatusService.ACTIVE, ClientStatusService.SUSPENDED, ClientStatusService.REVOKED);
+
     /** The largest page of the client list. */
     static final int MAX_PAGE_SIZE = 100;
 
@@ -220,6 +224,11 @@ public class OAuth2ClientManagementController {
 
             // Add filters
             // #345 review: filtered by the status in force, so a timed suspension that has ended is active
+            // #345 review: only a status the API has; any other value would match nothing, or depend on the
+            // database's collation
+            if (StringUtils.hasText(status) && !STATUSES.contains(status)) {
+                return badRequest("status must be one of: " + String.join(", ", STATUSES));
+            }
             if (StringUtils.hasText(status)) {
                 from.append(" AND ").append(ClientStatusService.STATUS_IN_FORCE_SQL).append(" = ?");
                 params.add(Timestamp.from(now));
@@ -277,7 +286,9 @@ public class OAuth2ClientManagementController {
                     client.setSecurityLevel(rs.getString("security_level"));
                     Timestamp lockedUntil = rs.getTimestamp("locked_until");
                     client.setStatus(ClientStatusService.statusInForce(rs.getString("client_status"), lockedUntil, now));
-                    client.setLockedUntil(lockedUntil != null ? lockedUntil.toInstant() : null);
+                    // #345 review: only a lock that decides the status, so it says when a suspension ends
+                    Timestamp lockInForce = ClientStatusService.lockInForce(rs.getString("client_status"), lockedUntil, now);
+                    client.setLockedUntil(lockInForce != null ? lockInForce.toInstant() : null);
                     client.setRateLimitPerMinute(rs.getInt("rate_limit_per_minute"));
                     client.setMaxConcurrentSessions(rs.getInt("max_concurrent_sessions"));
                     client.setCreatedBy(rs.getString("created_by"));
@@ -717,7 +728,8 @@ public class OAuth2ClientManagementController {
             }
 
             // #345 review: a timed suspension is stored as active with a lock, so that a lock never ends a stored
-            // suspension (see ClientStatusService); a suspension without a lock is stored as suspended
+            // suspension (see ClientStatusService); a suspension without a lock is stored as suspended. The change
+            // replaces the client's earlier state, whatever it was, as setting it active does.
             String storedStatus = lockUntil != null ? ClientStatusService.ACTIVE : request.getStatus();
 
             // #344 review: a client deleted since the lookup is not found, and nothing is audited
@@ -1005,9 +1017,12 @@ public class OAuth2ClientManagementController {
             // #345 review: the status in force, and when its lock ends
             Object storedStatus = complianceData.get("client_status");
             Timestamp lockedUntil = (Timestamp) complianceData.get("locked_until");
-            details.setStatus(ClientStatusService.statusInForce(
-                    storedStatus != null ? storedStatus.toString() : null, lockedUntil, clientStatus.now()));
-            details.setLockedUntil(lockedUntil != null ? lockedUntil.toInstant() : null);
+            String stored = storedStatus != null ? storedStatus.toString() : null;
+            Instant now = clientStatus.now();
+            details.setStatus(ClientStatusService.statusInForce(stored, lockedUntil, now));
+            // #345 review: only a lock that decides the status, so it says when a suspension ends
+            Timestamp lockInForce = ClientStatusService.lockInForce(stored, lockedUntil, now);
+            details.setLockedUntil(lockInForce != null ? lockInForce.toInstant() : null);
             details.setRateLimitPerMinute((Integer) complianceData.get("rate_limit_per_minute"));
             details.setMaxConcurrentSessions((Integer) complianceData.get("max_concurrent_sessions"));
             details.setFailureCount((Integer) complianceData.get("failure_count"));

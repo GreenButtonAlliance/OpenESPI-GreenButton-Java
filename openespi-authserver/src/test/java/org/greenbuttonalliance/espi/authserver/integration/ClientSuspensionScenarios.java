@@ -51,8 +51,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * active introspection, and works again once reactivated or once its lock ends. Run against MySQL
  * ({@link ClientSuspensionMySqlIntegrationTest}) and PostgreSQL ({@link ClientSuspensionPostgreSqlIntegrationTest}),
  * whose {@code client_status} columns differ (an ENUM, a named enum type). The status is changed through
- * {@code PUT /api/v1/oauth2/clients/{clientId}/status}, as an administrator would; a lock without a suspension, which
- * that endpoint cannot set, is written directly.
+ * {@code PUT /api/v1/oauth2/clients/{clientId}/status}, as an administrator would. A timed suspension through that
+ * endpoint is stored as an active client with a lock; a lock with no suspension asked for (as a future failure
+ * lockout would set, #353) is written directly.
  */
 interface ClientSuspensionScenarios {
 
@@ -171,21 +172,26 @@ interface ClientSuspensionScenarios {
 						.content("{\"status\":\"suspended\",\"lock_duration_minutes\":30}"))
 				.andExpect(status().isOk());
 		// #345 review: stored as active with a lock, in whole seconds, since a lock never ends a stored suspension
-		jdbcTemplate().query("SELECT client_status, locked_until FROM oauth2_registered_client WHERE client_id = ?",
-				rs -> {
-					assertThat(rs.getString("client_status")).isEqualTo("active");
-					assertThat(rs.getTimestamp("locked_until").toInstant())
-							.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)))
-							.matches(instant -> instant.getNano() == 0, "in whole seconds");
-				}, clientId);
+		record StoredRow(String status, Instant lockedUntil) {
+		}
+		StoredRow stored = jdbcTemplate().queryForObject(
+				"SELECT client_status, locked_until FROM oauth2_registered_client WHERE client_id = ?",
+				(rs, rowNum) -> new StoredRow(rs.getString("client_status"), rs.getTimestamp("locked_until").toInstant()),
+				clientId);
+		assertThat(stored).returns("active", StoredRow::status)
+				.extracting(StoredRow::lockedUntil)
+				.satisfies(lock -> assertThat(lock)
+						.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)))
+						.matches(instant -> instant.getNano() == 0, "in whole seconds"));
 		requestToken(clientId).andExpect(status().isUnauthorized());
-		assertStatusReported(clientId, "suspended");
+		assertStatusReported(clientId, "suspended", true);
 
 		// The 30 minutes pass: the lock is moved into the past rather than waited for.
 		jdbcTemplate().update("UPDATE oauth2_registered_client SET locked_until = ? WHERE client_id = ?",
 				Timestamp.from(Instant.now().minus(Duration.ofMinutes(1))), clientId);
 		requestToken(clientId).andExpect(status().isOk());
-		assertStatusReported(clientId, "active");
+		// #345 review: the lock that has passed decides nothing, so it is no longer reported
+		assertStatusReported(clientId, "active", false);
 	}
 
 	@Test
@@ -202,19 +208,20 @@ interface ClientSuspensionScenarios {
 				Timestamp.from(Instant.now().minus(Duration.ofMinutes(1))), clientId);
 
 		requestToken(clientId).andExpect(status().isUnauthorized());
-		assertStatusReported(clientId, "suspended");
+		// the lock decides nothing, so it is not reported: nothing says the suspension ends
+		assertStatusReported(clientId, "suspended", false);
 	}
 
 	/**
-	 * Client details and the list's {@code status} filter report {@code status} for the client, with its
-	 * {@code locked_until}, and the other filter values leave it out.
+	 * Client details and the list's {@code status} filter report {@code status} for the client, with
+	 * {@code locked_until} exactly when {@code lockReported}, and the other filter values leave it out.
 	 */
-	private void assertStatusReported(String clientId, String status) throws Exception {
+	private void assertStatusReported(String clientId, String status, boolean lockReported) throws Exception {
 		mockMvc().perform(get("/api/v1/oauth2/clients/" + clientId)
 						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN")))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value(status))
-				.andExpect(jsonPath("$.locked_until").isNotEmpty());
+				.andExpect(lockReported ? jsonPath("$.locked_until").isNotEmpty() : jsonPath("$.locked_until").doesNotExist());
 		for (String filter : new String[] {"active", "suspended", "revoked"}) {
 			mockMvc().perform(get("/api/v1/oauth2/clients").queryParam("status", filter).queryParam("search", clientId)
 							.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN")))

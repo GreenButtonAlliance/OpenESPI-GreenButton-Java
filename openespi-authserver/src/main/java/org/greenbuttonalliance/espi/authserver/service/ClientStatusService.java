@@ -44,10 +44,12 @@ import java.util.Objects;
  *
  * <p>The two columns (#345 review): {@code client_status} is what only an administrator's status change ends, and
  * {@code locked_until} is a lock that ends on its own. A lock only ever restricts: it suspends an {@code active}
- * client while it runs and never ends a stored {@code suspended} or {@code revoked} status, so nothing that writes
- * {@code locked_until} can let a client in. A suspension with {@code lock_duration_minutes} is therefore stored as
- * {@code active} with a lock, and a suspension without it as {@code suspended} with none. Anything else that sets
- * a lock, such as a failure lockout (#353), may only extend one, never shorten it.</p>
+ * client while it runs and never ends a stored {@code suspended} or {@code revoked} status. A suspension with
+ * {@code lock_duration_minutes} is therefore stored as {@code active} with a lock, and a suspension without it as
+ * {@code suspended} with none. An administrator's status change is the audited act that sets the state, so it
+ * replaces whatever was there before, as setting a client {@code active} does. Nothing else that writes
+ * {@code locked_until} can let a client in: anything else that sets a lock, such as a failure lockout (#353), may
+ * only extend one, never shorten it, and never writes {@code client_status}.</p>
  */
 @Service
 public class ClientStatusService {
@@ -136,6 +138,18 @@ public class ClientStatusService {
 			return SUSPENDED;
 		}
 		return ACTIVE;
+	}
+
+	/**
+	 * The lock that decides the status at {@code now}, as client management reports it (#345 review): a lock still
+	 * running on a client stored {@code active} (or NULL), which ends the suspension when it passes. A lock on a
+	 * stored {@code suspended} or {@code revoked}, or one that has passed, decides nothing, so it is not reported.
+	 *
+	 * @return {@code lockedUntil}, or null when it does not decide the status
+	 */
+	public static Timestamp lockInForce(String status, Timestamp lockedUntil, Instant now) {
+		boolean storedActive = status == null || ACTIVE.equals(status);
+		return storedActive && lockedUntil != null && lockedUntil.toInstant().isAfter(now) ? lockedUntil : null;
 	}
 
 	/**

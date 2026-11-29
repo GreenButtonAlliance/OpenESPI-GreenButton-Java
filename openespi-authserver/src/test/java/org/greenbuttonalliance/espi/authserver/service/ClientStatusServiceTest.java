@@ -102,6 +102,23 @@ class ClientStatusServiceTest {
 				.containsExactly(inForce, inForce, active, active);
 	}
 
+	@ParameterizedTest(name = "status {0}, locked until now{1} min -> reported: {2}")
+	@CsvSource(nullValues = "none", value = {
+			"none,      60,   true",
+			"active,    60,   true",   // a timed suspension or lock: it says when the suspension ends
+			"active,    -1,   false",  // a lock that has passed decides nothing
+			"active,    0,    false",
+			"active,    none, false",
+			"suspended, 60,   false",  // a stored suspension does not end with the lock
+			"revoked,   60,   false"
+	})
+	@DisplayName("#345 review: only a lock that decides the status is reported")
+	void lockInForce(String status, Long lockMinutes, boolean reported) {
+		Timestamp lockedUntil = lockMinutes == null ? null : Timestamp.from(NOW.plus(Duration.ofMinutes(lockMinutes)));
+
+		assertThat(ClientStatusService.lockInForce(status, lockedUntil, NOW)).isEqualTo(reported ? lockedUntil : null);
+	}
+
 	@Test
 	@DisplayName("a stored status other than active or suspended is revoked, in Java and in the list's SQL")
 	void anyOtherStatusIsRevoked() {
