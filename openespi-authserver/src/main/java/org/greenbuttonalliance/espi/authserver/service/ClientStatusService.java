@@ -37,13 +37,17 @@ import java.util.Objects;
  *
  * <p>Asked at client authentication (the token, introspection and revocation endpoints), at the authorization
  * endpoint, and when a token is introspected. A client with no row is not active. A NULL {@code client_status}
- * means the column default, {@code active}. Any other status ({@code suspended}, {@code revoked}) is not active. A
- * database error is not caught: the request fails rather than letting the client through.</p>
+ * means the column default, {@code active}. A {@code suspended} client is not active until it is set active again or,
+ * if it was suspended with {@code lock_duration_minutes}, until its {@code locked_until} passes. A {@code revoked}
+ * client is not active until it is set active again. A database error is not caught: the request fails rather than
+ * letting the client through.</p>
  */
 @Service
 public class ClientStatusService {
 
 	public static final String ACTIVE = "active";
+
+	public static final String SUSPENDED = "suspended";
 
 	static final String BY_CLIENT_ID_SQL =
 			"SELECT client_status, locked_until FROM oauth2_registered_client WHERE client_id = ?";
@@ -84,9 +88,13 @@ public class ClientStatusService {
 	}
 
 	private boolean allows(String status, Timestamp lockedUntil) {
-		boolean active = status == null || ACTIVE.equals(status);
-		boolean locked = lockedUntil != null && lockedUntil.toInstant().isAfter(clock.instant());
-		return active && !locked;
+		boolean lockRunning = lockedUntil != null && lockedUntil.toInstant().isAfter(clock.instant());
+		if (status == null || ACTIVE.equals(status)) {
+			return !lockRunning;
+		}
+		// A suspension with lock_duration_minutes ends when its lock does (#345 review); one without stays until
+		// the client is set active again. A revocation never ends on its own.
+		return SUSPENDED.equals(status) && lockedUntil != null && !lockRunning;
 	}
 
 	/**

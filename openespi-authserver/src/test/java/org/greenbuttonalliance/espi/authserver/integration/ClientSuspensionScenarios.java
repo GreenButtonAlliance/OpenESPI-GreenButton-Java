@@ -162,6 +162,27 @@ interface ClientSuspensionScenarios {
 	}
 
 	@Test
+	@DisplayName("a client suspended with lock_duration_minutes gets no token until the lock ends, then gets one")
+	default void timedSuspensionEndsWithItsLock() throws Exception {
+		String clientId = registerClient("timed-suspension");
+		mockMvc().perform(put("/api/v1/oauth2/clients/" + clientId + "/status").with(csrf())
+						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN"))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"status\":\"suspended\",\"lock_duration_minutes\":30}"))
+				.andExpect(status().isOk());
+		Timestamp lockedUntil = jdbcTemplate().queryForObject(
+				"SELECT locked_until FROM oauth2_registered_client WHERE client_id = ?", Timestamp.class, clientId);
+		assertThat(lockedUntil.toInstant())
+				.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)));
+		requestToken(clientId).andExpect(status().isUnauthorized());
+
+		// The 30 minutes pass: the lock is moved into the past rather than waited for.
+		jdbcTemplate().update("UPDATE oauth2_registered_client SET locked_until = ? WHERE client_id = ?",
+				Timestamp.from(Instant.now().minus(Duration.ofMinutes(1))), clientId);
+		requestToken(clientId).andExpect(status().isOk());
+	}
+
+	@Test
 	@DisplayName("a suspended client's existing token introspects inactive, and active again once it is reactivated")
 	default void suspendedClientsTokenIntrospectsInactive() throws Exception {
 		String clientId = registerClient("suspend-introspect");

@@ -82,9 +82,13 @@ class ClientStatusServiceTest {
 			"active,    60,   false",  // locked for another hour
 			"active,    -1,   true",   // the lock ended a minute ago
 			"active,    0,    true",   // a lock that ends now has ended
-			"suspended, -1,   false"   // a lock that ended does not end a suspension
+			"suspended, 60,   false",  // suspended with lock_duration_minutes, for another hour
+			"suspended, -1,   true",   // a timed suspension ends when its lock does (#345 review)
+			"suspended, 0,    true",
+			"revoked,   60,   false",
+			"revoked,   -1,   false"   // a revocation never ends on its own
 	})
-	@DisplayName("a client is active only when its status is active and no lock is running")
+	@DisplayName("active, or suspended with a lock that has ended, and no lock running")
 	void activeOnlyWhenActiveAndUnlocked(String status, Long lockMinutes, boolean expected) {
 		String id = insertClient(status, lockMinutes == null ? null : NOW.plus(Duration.ofMinutes(lockMinutes)));
 

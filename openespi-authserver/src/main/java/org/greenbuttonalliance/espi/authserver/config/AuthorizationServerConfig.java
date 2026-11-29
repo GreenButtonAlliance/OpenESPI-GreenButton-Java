@@ -495,7 +495,9 @@ public class AuthorizationServerConfig {
                 // provider and to the pre-validation filter that checks redirect_uri and scope before the customer
                 // is authenticated. Setting it on the provider alone leaves that filter on Spring's default scope
                 // check: a narrowed scope is refused and an administrative scope is delegated to the customer.
-                // #345: the client's status is checked first, so a client that is not active learns nothing else.
+                // #345: a client that is not active gets the error of an unknown client_id, checked before the
+                // redirect URI and scope. Spring checks the grant type first, so a client not registered for
+                // authorization_code still gets unauthorized_client.
                 .authorizationCodeRequestAuthenticationValidator(clientStatusEnforcement.authorizationCodeRequest()
                         .andThen(org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy
                                 .authorizationCodeValidator())));

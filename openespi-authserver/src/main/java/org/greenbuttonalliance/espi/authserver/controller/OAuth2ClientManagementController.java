@@ -683,7 +683,7 @@ public class OAuth2ClientManagementController {
 
             // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant)
             Timestamp lockUntil = null;
-            if ("suspended".equals(request.getStatus()) && request.getLockDurationMinutes() != null) {
+            if (ClientStatusService.SUSPENDED.equals(request.getStatus()) && request.getLockDurationMinutes() != null) {
                 lockUntil = Timestamp.from(Instant.now().plus(Duration.ofMinutes(request.getLockDurationMinutes())));
             }
 
