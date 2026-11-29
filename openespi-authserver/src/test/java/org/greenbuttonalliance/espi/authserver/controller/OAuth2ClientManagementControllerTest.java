@@ -561,7 +561,7 @@ class OAuth2ClientManagementControllerTest {
 	}
 
 	@ParameterizedTest(name = "''{0}''")
-	@ValueSource(strings = {" ", "	", "  "})
+	@ValueSource(strings = {" ", "\t", "  "})
 	@DisplayName("#345 review: the list refuses a blank status filter, before any query (an empty one means no filter)")
 	void listRefusesABlankStatus(String status) throws Exception {
 		// as a parameter, not in the URI: MockMvc would encode a '%' in the URI again
@@ -573,11 +573,15 @@ class OAuth2ClientManagementControllerTest {
 	@Test
 	@DisplayName("#345 review: the list's status filter takes exactly the statuses the status update's @Pattern takes")
 	void statusFilterMatchesTheStatusUpdate() throws Exception {
-		String regexp = ClientManagementDTOs.UpdateClientStatusRequest.class.getDeclaredField("status")
-				.getAnnotation(jakarta.validation.constraints.Pattern.class).regexp();
+		jakarta.validation.constraints.Pattern pattern = ClientManagementDTOs.UpdateClientStatusRequest.class
+				.getDeclaredField("status").getAnnotation(jakarta.validation.constraints.Pattern.class);
 
-		// the pattern is exactly the list, so a status added to either one alone fails here
-		assertThat(regexp).isEqualTo("^(" + String.join("|", OAuth2ClientManagementController.STATUSES) + ")$");
+		// the pattern is exactly the list, so a status added to either one alone fails here; its message, which
+		// must be a constant, names every status
+		assertThat(pattern).returns("^(" + String.join("|", OAuth2ClientManagementController.STATUSES) + ")$",
+						jakarta.validation.constraints.Pattern::regexp)
+				.extracting(jakarta.validation.constraints.Pattern::message, STRING)
+				.contains(OAuth2ClientManagementController.STATUSES);
 	}
 
 	@ParameterizedTest(name = "{0}")
