@@ -197,6 +197,9 @@ public class OAuth2ClientManagementController {
         String direction = "desc".equalsIgnoreCase(sortDirection) ? "DESC" : "ASC";
 
         try {
+            // #345 review: one time for the filter and the statuses reported, so they agree
+            Instant now = Instant.now();
+
             // #344: one FROM ... WHERE for the page and its count, so the count no longer depends on a regex
             StringBuilder from = new StringBuilder("""
                  FROM oauth2_registered_client c
@@ -206,8 +209,10 @@ public class OAuth2ClientManagementController {
             List<Object> params = new ArrayList<>();
 
             // Add filters
+            // #345 review: filtered by the status in force, so a timed suspension that has ended is active
             if (StringUtils.hasText(status)) {
-                from.append(" AND c.client_status = ?");
+                from.append(" AND ").append(ClientStatusService.STATUS_IN_FORCE_SQL).append(" = ?");
+                params.add(Timestamp.from(now));
                 params.add(status);
             }
 
@@ -233,7 +238,7 @@ public class OAuth2ClientManagementController {
                 SELECT c.id, c.client_id, c.client_name, c.client_authentication_methods,
                        c.authorization_grant_types, c.redirect_uris, c.scopes,
                        c.espi_version, c.security_level, c.client_status, c.rate_limit_per_minute,
-                       c.max_concurrent_sessions, c.created_by, c.last_used_at, c.failure_count,
+                       c.max_concurrent_sessions, c.created_by, c.last_used_at, c.failure_count, c.locked_until,
                        e.business_category, e.certification_status, e.service_territory
                 """ + from + " ORDER BY " + sortColumn + " " + direction
                     // #344 review: client_id is unique, so equal sort values keep one order from page to page
@@ -260,7 +265,9 @@ public class OAuth2ClientManagementController {
                     client.setScopes(Arrays.asList(rs.getString("scopes").split(",")));
                     client.setEspiVersion(rs.getString("espi_version"));
                     client.setSecurityLevel(rs.getString("security_level"));
-                    client.setStatus(rs.getString("client_status"));
+                    Timestamp lockedUntil = rs.getTimestamp("locked_until");
+                    client.setStatus(ClientStatusService.statusInForce(rs.getString("client_status"), lockedUntil, now));
+                    client.setLockedUntil(lockedUntil != null ? lockedUntil.toInstant() : null);
                     client.setRateLimitPerMinute(rs.getInt("rate_limit_per_minute"));
                     client.setMaxConcurrentSessions(rs.getInt("max_concurrent_sessions"));
                     client.setCreatedBy(rs.getString("created_by"));
@@ -559,7 +566,7 @@ public class OAuth2ClientManagementController {
             // Get ESPI 4.0 compliance data
             String complianceSql = """
                 SELECT espi_version, security_level, client_status, rate_limit_per_minute,
-                       max_concurrent_sessions, last_used_at, failure_count
+                       max_concurrent_sessions, last_used_at, failure_count, locked_until
                 FROM oauth2_registered_client WHERE client_id = ?
                 """;
             
@@ -677,13 +684,17 @@ public class OAuth2ClientManagementController {
             }
             refuseUnknownFields(request);
             validate(request);
+            // #345 review: only a suspension takes a lock; refused rather than dropped (#332)
+            if (request.getLockDurationMinutes() != null && !ClientStatusService.SUSPENDED.equals(request.getStatus())) {
+                throw new IllegalArgumentException("lock_duration_minutes applies only with status suspended");
+            }
 
             // Update status in database. #345: on PostgreSQL client_status is an enum, so the text is cast to it.
             String sql = updateStatusSql;
 
             // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant)
             Timestamp lockUntil = null;
-            if (ClientStatusService.SUSPENDED.equals(request.getStatus()) && request.getLockDurationMinutes() != null) {
+            if (request.getLockDurationMinutes() != null) {
                 lockUntil = Timestamp.from(Instant.now().plus(Duration.ofMinutes(request.getLockDurationMinutes())));
             }
 
@@ -702,6 +713,11 @@ public class OAuth2ClientManagementController {
             }
             if (StringUtils.hasText(request.getUpdatedBy())) {
                 auditData.put("updated_by", request.getUpdatedBy());
+            }
+            // #345 review: a timed suspension ends on its own, so its end is recorded with it
+            if (lockUntil != null) {
+                auditData.put("lock_duration_minutes", request.getLockDurationMinutes());
+                auditData.put("locked_until", lockUntil.toInstant().toString());
             }
             auditLog.record("client_status_update", clientId, principal == null ? null : principal.getName(), true,
                     auditData);
@@ -964,7 +980,19 @@ public class OAuth2ClientManagementController {
         if (complianceData != null) {
             details.setEspiVersion((String) complianceData.get("espi_version"));
             details.setSecurityLevel((String) complianceData.get("security_level"));
-            details.setStatus((String) complianceData.get("client_status"));
+            // #345 review: the status in force, and when its lock ends. MySQL's driver may read a timestamp as a
+            // LocalDateTime.
+            Object storedStatus = complianceData.get("client_status");
+            Timestamp lockedUntil = switch (complianceData.get("locked_until")) {
+                case null -> null;
+                case Timestamp timestamp -> timestamp;
+                case LocalDateTime localDateTime -> Timestamp.valueOf(localDateTime);
+                case Object other -> throw new IllegalStateException(
+                        "locked_until read as " + other.getClass().getName());
+            };
+            details.setStatus(ClientStatusService.statusInForce(
+                    storedStatus != null ? storedStatus.toString() : null, lockedUntil, Instant.now()));
+            details.setLockedUntil(lockedUntil != null ? lockedUntil.toInstant() : null);
             details.setRateLimitPerMinute((Integer) complianceData.get("rate_limit_per_minute"));
             details.setMaxConcurrentSessions((Integer) complianceData.get("max_concurrent_sessions"));
             details.setFailureCount((Integer) complianceData.get("failure_count"));

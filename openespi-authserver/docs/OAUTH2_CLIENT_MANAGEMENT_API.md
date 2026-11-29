@@ -27,7 +27,7 @@ Retrieve a paginated list of OAuth2 clients with filtering and sorting capabilit
 - `size` (optional): Page size (default: 20, max: 100)
 - `sortBy` (optional): Sort field - client_id, client_name, client_id_issued_at or last_used_at (default: client_id); any other value is 400
 - `sortDirection` (optional): Sort direction - asc/desc (default: asc); any other value is 400
-- `status` (optional): Filter by client status - active/suspended/revoked
+- `status` (optional): Filter by the status in force - active/suspended/revoked (see Update Client Status)
 - `securityLevel` (optional): Filter by security level - standard/high/maximum
 - `espiVersion` (optional): Filter by ESPI version
 - `search` (optional): Text the client name or client ID contains; `%` and `_` match only themselves
@@ -231,12 +231,19 @@ Update a client's status (activate, suspend, revoke).
 ```
 
 `reason`, `lock_duration_minutes` and `updated_by` are optional. `lock_duration_minutes` (1 to 43200) applies only
-with `suspended`: the suspension then ends on its own when that time has passed. Without it, a suspension lasts
-until the client is set `active` again. A `revoked` client stays revoked until it is set `active` again.
+with `suspended`, and with any other status it is refused with 400 `invalid_request`. The suspension then ends on its
+own when that time has passed. Without it, a suspension lasts until the client is set `active` again. A `revoked`
+client stays revoked until it is set `active` again. The audit record of the change holds `lock_duration_minutes`
+and the resulting `locked_until`.
+
+Client details and the list report the status in force, not the one stored: a client whose timed suspension has
+ended is `active`, and an `active` client with a lock still running is `suspended`. Both also give `locked_until`
+(null when there is none), and the list's `status` filter uses the same rule.
 
 **What a status does (#345).** It takes effect on the client's next request, on every database:
 
-- **`suspended`** (until its lock ends, if it has one) **or `revoked`**:
+- **`suspended`** (until its lock ends, if it has one) **or `revoked`**, or an `active` client whose `locked_until`
+  is still in the future (a lock that only the database can set; it ends on its own):
   - the token endpoint refuses the client with 401 `invalid_client`, as for a wrong secret: no new access token, no
     refresh, no `client_credentials` token. The response does not say why;
   - the introspection and revocation endpoints refuse the client the same way;

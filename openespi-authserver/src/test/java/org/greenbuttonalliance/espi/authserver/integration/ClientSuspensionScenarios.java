@@ -175,11 +175,33 @@ interface ClientSuspensionScenarios {
 		assertThat(lockedUntil.toInstant())
 				.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)));
 		requestToken(clientId).andExpect(status().isUnauthorized());
+		assertStatusReported(clientId, "suspended");
 
 		// The 30 minutes pass: the lock is moved into the past rather than waited for.
 		jdbcTemplate().update("UPDATE oauth2_registered_client SET locked_until = ? WHERE client_id = ?",
 				Timestamp.from(Instant.now().minus(Duration.ofMinutes(1))), clientId);
 		requestToken(clientId).andExpect(status().isOk());
+		// #345 review: client management reports the status in force, not the stored 'suspended'
+		assertStatusReported(clientId, "active");
+	}
+
+	/**
+	 * Client details and the list's {@code status} filter report {@code status} for the client, with its
+	 * {@code locked_until}, and the other filter values leave it out.
+	 */
+	private void assertStatusReported(String clientId, String status) throws Exception {
+		mockMvc().perform(get("/api/v1/oauth2/clients/" + clientId)
+						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value(status))
+				.andExpect(jsonPath("$.locked_until").isNotEmpty());
+		for (String filter : new String[] {"active", "suspended", "revoked"}) {
+			mockMvc().perform(get("/api/v1/oauth2/clients").queryParam("status", filter).queryParam("search", clientId)
+							.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN")))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.total_elements").value(filter.equals(status) ? 1 : 0))
+					.andExpect(jsonPath("$.clients.length()").value(filter.equals(status) ? 1 : 0));
+		}
 	}
 
 	@Test

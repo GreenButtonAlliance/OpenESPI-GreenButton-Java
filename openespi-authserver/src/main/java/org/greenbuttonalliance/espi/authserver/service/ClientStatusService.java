@@ -25,15 +25,16 @@ import org.springframework.stereotype.Service;
 import java.sql.DatabaseMetaData;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Whether a registered client may use the Authorization Server now (#345): its {@code client_status}, set through
- * {@code PUT /api/v1/oauth2/clients/{clientId}/status}, is {@code active}, and its {@code locked_until}, if set, has
- * passed. Read from the database on every call, so a suspension, a reactivation and the end of a lock take effect
- * on the next request.
+ * Whether a registered client may use the Authorization Server now (#345): the {@linkplain #statusInForce status in
+ * force} of its {@code client_status} and {@code locked_until}, set through
+ * {@code PUT /api/v1/oauth2/clients/{clientId}/status}, is {@code active}. Read from the database on every call, so
+ * a suspension, a reactivation and the end of a lock take effect on the next request.
  *
  * <p>Asked at client authentication (the token, introspection and revocation endpoints), at the authorization
  * endpoint, and when a token is introspected. A client with no row is not active. A NULL {@code client_status}
@@ -48,6 +49,20 @@ public class ClientStatusService {
 	public static final String ACTIVE = "active";
 
 	public static final String SUSPENDED = "suspended";
+
+	public static final String REVOKED = "revoked";
+
+	/**
+	 * {@link #statusInForce} as SQL over the table alias {@code c}, with one parameter, the current time, for the
+	 * client list and its {@code status} filter (#345 review). Every branch is a text literal, so on PostgreSQL the
+	 * result is text, which a text parameter can be compared with. {@code ClientStatusServiceTest} checks that it
+	 * agrees with {@link #statusInForce}.
+	 */
+	public static final String STATUS_IN_FORCE_SQL = "(CASE"
+			+ " WHEN c.client_status IS NOT NULL AND c.client_status NOT IN ('active', 'suspended') THEN 'revoked'"
+			+ " WHEN c.locked_until > ? THEN 'suspended'"
+			+ " WHEN c.client_status = 'suspended' AND c.locked_until IS NULL THEN 'suspended'"
+			+ " ELSE 'active' END)";
 
 	static final String BY_CLIENT_ID_SQL =
 			"SELECT client_status, locked_until FROM oauth2_registered_client WHERE client_id = ?";
@@ -88,13 +103,30 @@ public class ClientStatusService {
 	}
 
 	private boolean allows(String status, Timestamp lockedUntil) {
-		boolean lockRunning = lockedUntil != null && lockedUntil.toInstant().isAfter(clock.instant());
-		if (status == null || ACTIVE.equals(status)) {
-			return !lockRunning;
+		return ACTIVE.equals(statusInForce(status, lockedUntil, clock.instant()));
+	}
+
+	/**
+	 * The status a client has at {@code now}, as the Authorization Server applies it and client management reports
+	 * it (#345 review):
+	 * <ul>
+	 *   <li>{@code revoked} until the client is set active again; it never ends on its own;</li>
+	 *   <li>{@code suspended} while {@code locked_until} is in the future, whatever the stored status, or when the
+	 *       stored status is {@code suspended} with no {@code locked_until} (a suspension without
+	 *       {@code lock_duration_minutes} lasts until the client is set active again);</li>
+	 *   <li>otherwise {@code active}: the stored status is {@code active} (or NULL, the column default) with no lock
+	 *       running, or a timed suspension whose lock has passed.</li>
+	 * </ul>
+	 * Any other stored value is returned as it is, so it is never active.
+	 */
+	public static String statusInForce(String status, Timestamp lockedUntil, Instant now) {
+		if (status != null && !ACTIVE.equals(status) && !SUSPENDED.equals(status)) {
+			return status;
 		}
-		// A suspension with lock_duration_minutes ends when its lock does (#345 review); one without stays until
-		// the client is set active again. A revocation never ends on its own.
-		return SUSPENDED.equals(status) && lockedUntil != null && !lockRunning;
+		if (lockedUntil != null && lockedUntil.toInstant().isAfter(now)) {
+			return SUSPENDED;
+		}
+		return SUSPENDED.equals(status) && lockedUntil == null ? SUSPENDED : ACTIVE;
 	}
 
 	/**

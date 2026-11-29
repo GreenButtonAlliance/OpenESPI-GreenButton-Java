@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -48,6 +49,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.assertj.core.api.InstanceOfAssertFactories.collection;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -425,8 +428,10 @@ class OAuth2ClientManagementControllerTest {
 		// the lock time is a java.sql.Timestamp, which every JDBC driver binds
 		verify(jdbcTemplate).update(contains("UPDATE oauth2_registered_client"), eq("suspended"), eq("claimed"),
 				any(java.sql.Timestamp.class), eq("tp"));
+		// #345 review: a timed suspension ends on its own, so the audit records its length and end
 		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_status_update"), eq("tp"),
-				eq("admin-1"), eq(true), eq("{\"new_status\":\"suspended\",\"updated_by\":\"claimed\"}"));
+				eq("admin-1"), eq(true), matches("\\{\"new_status\":\"suspended\",\"updated_by\":\"claimed\","
+						+ "\"lock_duration_minutes\":5,\"locked_until\":\"\\d{4}-\\d{2}-\\d{2}T[^\"]+Z\"}"));
 	}
 
 	@Test
@@ -503,7 +508,9 @@ class OAuth2ClientManagementControllerTest {
 	@CsvSource(delimiter = '|', value = {
 			"{\"status\":\"bogus\"}|Status must be active, suspended, or revoked",
 			"{}|Status is required",
-			"{\"status\":\"suspended\",\"lockDuration\":5}|Unknown field(s): lockDuration"})
+			"{\"status\":\"suspended\",\"lockDuration\":5}|Unknown field(s): lockDuration",
+			"{\"status\":\"active\",\"lock_duration_minutes\":5}|lock_duration_minutes applies only with status suspended",
+			"{\"status\":\"revoked\",\"lock_duration_minutes\":5}|lock_duration_minutes applies only with status suspended"})
 	@DisplayName("#344: a status change of a known client is validated after the lookup and changes nothing when refused")
 	void statusOfAKnownClientIsValidated(String json, String message) throws Exception {
 		when(clients.findByClientId("tp")).thenReturn(client());
@@ -522,11 +529,15 @@ class OAuth2ClientManagementControllerTest {
 				.returns(200, Result::status)
 				.extracting(Result::body, STRING).contains("\"total_elements\":3").contains("\"total_pages\":2");
 		ArgumentCaptor<String> countSql = ArgumentCaptor.forClass(String.class);
-		verify(jdbcTemplate).queryForObject(countSql.capture(), eq(Long.class), eq("active"));
+		// #345 review: filtered by the status in force at one time, the same for the page and the count
+		ArgumentCaptor<java.sql.Timestamp> countNow = ArgumentCaptor.forClass(java.sql.Timestamp.class);
+		verify(jdbcTemplate).queryForObject(countSql.capture(), eq(Long.class), countNow.capture(), eq("active"));
 		assertThat(countSql.getValue()).startsWith("SELECT COUNT(*) FROM oauth2_registered_client c")
-				.contains("WHERE 1=1 AND c.client_status = ?").doesNotContain("ORDER BY", "LIMIT");
+				.contains("WHERE 1=1 AND " + ClientStatusService.STATUS_IN_FORCE_SQL + " = ?")
+				.doesNotContain("ORDER BY", "LIMIT");
 		verify(jdbcTemplate).query(contains("ORDER BY c.client_name DESC, c.client_id LIMIT ? OFFSET ?"),
-				eq(new Object[] {"active", 2, 2L}), any(RowMapper.class));
+				argThat((Object[] page) -> java.util.Arrays.equals(page,
+						new Object[] {countNow.getValue(), "active", 2, 2L})), any(RowMapper.class));
 	}
 
 	@ParameterizedTest(name = "{0}")

@@ -381,6 +381,10 @@ public class ClientManagementDTOs {
         @JsonProperty("last_used_at")
         private Instant lastUsedAt;
 
+        /** When a running lock or timed suspension ends (#345 review); null when there is none. */
+        @JsonProperty("locked_until")
+        private Instant lockedUntil;
+
         @JsonProperty("failure_count")
         private Integer failureCount;
 
@@ -435,6 +439,9 @@ public class ClientManagementDTOs {
 
         public Instant getLastUsedAt() { return lastUsedAt; }
         public void setLastUsedAt(Instant lastUsedAt) { this.lastUsedAt = lastUsedAt; }
+
+        public Instant getLockedUntil() { return lockedUntil; }
+        public void setLockedUntil(Instant lockedUntil) { this.lockedUntil = lockedUntil; }
 
         public Integer getFailureCount() { return failureCount; }
         public void setFailureCount(Integer failureCount) { this.failureCount = failureCount; }

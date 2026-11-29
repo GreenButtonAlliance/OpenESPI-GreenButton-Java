@@ -55,12 +55,15 @@ public class ClientCertificateService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ClientCertificateAuthenticationConfig config;
+    private final ClientStatusService clientStatus;
 
     @Autowired
     public ClientCertificateService(JdbcTemplate jdbcTemplate, 
-                                  ClientCertificateAuthenticationConfig config) {
+                                  ClientCertificateAuthenticationConfig config,
+                                  ClientStatusService clientStatus) {
         this.jdbcTemplate = jdbcTemplate;
         this.config = config;
+        this.clientStatus = clientStatus;
     }
 
     /**
@@ -356,16 +359,13 @@ public class ClientCertificateService {
         }
     }
 
-    private boolean isClientActive(String clientId) {
+    /**
+     * #345 review: the same rule as the token endpoint ({@link ClientStatusService}), so a running lock refuses the
+     * certificate and a timed suspension that has ended does not.
+     */
+    boolean isClientActive(String clientId) {
         try {
-            String sql = """
-                SELECT client_status FROM oauth2_registered_client 
-                WHERE client_id = ?
-                """;
-
-            String status = jdbcTemplate.queryForObject(sql, String.class, clientId);
-            return "active".equals(status);
-
+            return clientStatus.isActiveClientId(clientId);
         } catch (Exception e) {
             logger.debug("Client not found or inactive: {}", clientId);
             return false;

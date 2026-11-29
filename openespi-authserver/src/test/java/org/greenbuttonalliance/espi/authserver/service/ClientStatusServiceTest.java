@@ -73,27 +73,39 @@ class ClientStatusServiceTest {
 		return id;
 	}
 
-	@ParameterizedTest(name = "status {0}, locked until now{1} min -> active {2}")
+	@ParameterizedTest(name = "status {0}, locked until now{1} min -> {2}")
 	@CsvSource(nullValues = "none", value = {
-			"none,      none, true",   // the column default, 'active'
-			"active,    none, true",
-			"suspended, none, false",
-			"revoked,   none, false",
-			"active,    60,   false",  // locked for another hour
-			"active,    -1,   true",   // the lock ended a minute ago
-			"active,    0,    true",   // a lock that ends now has ended
-			"suspended, 60,   false",  // suspended with lock_duration_minutes, for another hour
-			"suspended, -1,   true",   // a timed suspension ends when its lock does (#345 review)
-			"suspended, 0,    true",
-			"revoked,   60,   false",
-			"revoked,   -1,   false"   // a revocation never ends on its own
+			"none,      none, active",     // the column default, 'active'
+			"active,    none, active",
+			"suspended, none, suspended",  // until set active again
+			"revoked,   none, revoked",
+			"active,    60,   suspended",  // locked for another hour
+			"active,    -1,   active",     // the lock ended a minute ago
+			"active,    0,    active",     // a lock that ends now has ended
+			"suspended, 60,   suspended",  // suspended with lock_duration_minutes, for another hour
+			"suspended, -1,   active",     // a timed suspension ends when its lock does (#345 review)
+			"suspended, 0,    active",
+			"revoked,   60,   revoked",
+			"revoked,   -1,   revoked"     // a revocation never ends on its own
 	})
-	@DisplayName("active, or suspended with a lock that has ended, and no lock running")
-	void activeOnlyWhenActiveAndUnlocked(String status, Long lockMinutes, boolean expected) {
-		String id = insertClient(status, lockMinutes == null ? null : NOW.plus(Duration.ofMinutes(lockMinutes)));
+	@DisplayName("the status in force, in Java and in the list's SQL; only an active one lets the client in")
+	void statusInForce(String status, Long lockMinutes, String inForce) {
+		Instant lockedUntil = lockMinutes == null ? null : NOW.plus(Duration.ofMinutes(lockMinutes));
+		String id = insertClient(status, lockedUntil);
+		boolean active = ClientStatusService.ACTIVE.equals(inForce);
 
-		assertThat(new boolean[] {clientStatus.isActiveId(id), clientStatus.isActiveClientId("cid-" + id)})
-				.containsExactly(expected, expected);
+		assertThat(new Object[] {
+				ClientStatusService.statusInForce(status, lockedUntil == null ? null : Timestamp.from(lockedUntil), NOW),
+				jdbc.queryForObject("SELECT " + ClientStatusService.STATUS_IN_FORCE_SQL
+						+ " FROM oauth2_registered_client c WHERE c.id = ?", String.class, Timestamp.from(NOW), id),
+				clientStatus.isActiveId(id), clientStatus.isActiveClientId("cid-" + id)})
+				.containsExactly(inForce, inForce, active, active);
+	}
+
+	@Test
+	@DisplayName("a stored status other than active or suspended is never active")
+	void anyOtherStatusIsNeverActive() {
+		assertThat(ClientStatusService.statusInForce("paused", null, NOW)).isEqualTo("paused");
 	}
 
 	@Test
