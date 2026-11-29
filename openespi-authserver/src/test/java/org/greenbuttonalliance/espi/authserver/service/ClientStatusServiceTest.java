@@ -79,12 +79,12 @@ class ClientStatusServiceTest {
 			"active,    none, active",
 			"suspended, none, suspended",  // until set active again
 			"revoked,   none, revoked",
-			"active,    60,   suspended",  // locked for another hour
-			"active,    -1,   active",     // the lock ended a minute ago
+			"active,    60,   suspended",  // a timed suspension or lock, for another hour
+			"active,    -1,   active",     // a timed suspension ends when its lock does: it ended a minute ago
 			"active,    0,    active",     // a lock that ends now has ended
-			"suspended, 60,   suspended",  // suspended with lock_duration_minutes, for another hour
-			"suspended, -1,   active",     // a timed suspension ends when its lock does (#345 review)
-			"suspended, 0,    active",
+			"suspended, 60,   suspended",
+			"suspended, -1,   suspended",  // #345 review: a lock never ends a stored suspension
+			"suspended, 0,    suspended",
 			"revoked,   60,   revoked",
 			"revoked,   -1,   revoked"     // a revocation never ends on its own
 	})
@@ -103,9 +103,30 @@ class ClientStatusServiceTest {
 	}
 
 	@Test
-	@DisplayName("a stored status other than active or suspended is never active")
-	void anyOtherStatusIsNeverActive() {
-		assertThat(ClientStatusService.statusInForce("paused", null, NOW)).isEqualTo("paused");
+	@DisplayName("a stored status other than active or suspended is revoked, in Java and in the list's SQL")
+	void anyOtherStatusIsRevoked() {
+		assertThat(new Object[] {ClientStatusService.statusInForce("paused", null, NOW),
+				jdbc.queryForObject("SELECT " + ClientStatusService.STATUS_IN_FORCE_SQL
+						+ " FROM (SELECT 'paused' AS client_status, CAST(NULL AS TIMESTAMP) AS locked_until) c",
+						String.class, Timestamp.from(NOW))})
+				.containsExactly(ClientStatusService.REVOKED, ClientStatusService.REVOKED);
+	}
+
+	@Test
+	@DisplayName("#345 review: a lock written onto an open-ended suspension does not end it when the lock passes")
+	void aLockNeverEndsAStoredSuspension() {
+		String id = insertClient(ClientStatusService.SUSPENDED, null);
+		jdbc.update("UPDATE oauth2_registered_client SET locked_until = ? WHERE id = ?",
+				Timestamp.from(NOW.minus(Duration.ofMinutes(1))), id);
+
+		assertThat(new boolean[] {clientStatus.isActiveId(id), clientStatus.isActiveClientId("cid-" + id)})
+				.containsExactly(false, false);
+	}
+
+	@Test
+	@DisplayName("now() is the service's clock, which client management reports and sets locks by")
+	void nowIsTheClock() {
+		assertThat(clientStatus.now()).isEqualTo(NOW);
 	}
 
 	@Test

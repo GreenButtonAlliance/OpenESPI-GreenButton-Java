@@ -38,10 +38,16 @@ import java.util.Objects;
  *
  * <p>Asked at client authentication (the token, introspection and revocation endpoints), at the authorization
  * endpoint, and when a token is introspected. A client with no row is not active. A NULL {@code client_status}
- * means the column default, {@code active}. A {@code suspended} client is not active until it is set active again or,
- * if it was suspended with {@code lock_duration_minutes}, until its {@code locked_until} passes. A {@code revoked}
- * client is not active until it is set active again. A database error is not caught: the request fails rather than
- * letting the client through.</p>
+ * means the column default, {@code active}. A stored {@code suspended} or {@code revoked} client is not active until
+ * it is set active again. A database error is not caught: the request fails rather than letting the client
+ * through.</p>
+ *
+ * <p>The two columns (#345 review): {@code client_status} is what only an administrator's status change ends, and
+ * {@code locked_until} is a lock that ends on its own. A lock only ever restricts: it suspends an {@code active}
+ * client while it runs and never ends a stored {@code suspended} or {@code revoked} status, so nothing that writes
+ * {@code locked_until} can let a client in. A suspension with {@code lock_duration_minutes} is therefore stored as
+ * {@code active} with a lock, and a suspension without it as {@code suspended} with none. Anything else that sets
+ * a lock, such as a failure lockout (#353), may only extend one, never shorten it.</p>
  */
 @Service
 public class ClientStatusService {
@@ -60,8 +66,7 @@ public class ClientStatusService {
 	 */
 	public static final String STATUS_IN_FORCE_SQL = "(CASE"
 			+ " WHEN c.client_status IS NOT NULL AND c.client_status NOT IN ('active', 'suspended') THEN 'revoked'"
-			+ " WHEN c.locked_until > ? THEN 'suspended'"
-			+ " WHEN c.client_status = 'suspended' AND c.locked_until IS NULL THEN 'suspended'"
+			+ " WHEN c.client_status = 'suspended' OR c.locked_until > ? THEN 'suspended'"
 			+ " ELSE 'active' END)";
 
 	static final String BY_CLIENT_ID_SQL =
@@ -103,30 +108,34 @@ public class ClientStatusService {
 	}
 
 	private boolean allows(String status, Timestamp lockedUntil) {
-		return ACTIVE.equals(statusInForce(status, lockedUntil, clock.instant()));
+		return ACTIVE.equals(statusInForce(status, lockedUntil, now()));
+	}
+
+	/** The time the status in force is decided at; client management reports and sets locks by it (#345 review). */
+	public Instant now() {
+		return clock.instant();
 	}
 
 	/**
 	 * The status a client has at {@code now}, as the Authorization Server applies it and client management reports
 	 * it (#345 review):
 	 * <ul>
-	 *   <li>{@code revoked} until the client is set active again; it never ends on its own;</li>
-	 *   <li>{@code suspended} while {@code locked_until} is in the future, whatever the stored status, or when the
-	 *       stored status is {@code suspended} with no {@code locked_until} (a suspension without
-	 *       {@code lock_duration_minutes} lasts until the client is set active again);</li>
+	 *   <li>{@code revoked} for a stored {@code revoked}, or any stored value other than {@code active} or
+	 *       {@code suspended}, until the client is set active again; it never ends on its own;</li>
+	 *   <li>{@code suspended} for a stored {@code suspended}, whatever its lock, until the client is set active
+	 *       again; or while {@code locked_until} is in the future (a timed suspension, stored as {@code active});</li>
 	 *   <li>otherwise {@code active}: the stored status is {@code active} (or NULL, the column default) with no lock
-	 *       running, or a timed suspension whose lock has passed.</li>
+	 *       running.</li>
 	 * </ul>
-	 * Any other stored value is returned as it is, so it is never active.
 	 */
 	public static String statusInForce(String status, Timestamp lockedUntil, Instant now) {
 		if (status != null && !ACTIVE.equals(status) && !SUSPENDED.equals(status)) {
-			return status;
+			return REVOKED;
 		}
-		if (lockedUntil != null && lockedUntil.toInstant().isAfter(now)) {
+		if (SUSPENDED.equals(status) || lockedUntil != null && lockedUntil.toInstant().isAfter(now)) {
 			return SUSPENDED;
 		}
-		return SUSPENDED.equals(status) && lockedUntil == null ? SUSPENDED : ACTIVE;
+		return ACTIVE;
 	}
 
 	/**

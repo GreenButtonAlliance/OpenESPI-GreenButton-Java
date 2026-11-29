@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -54,7 +55,7 @@ import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -134,6 +135,7 @@ public class OAuth2ClientManagementController {
 
     private final Validator validator;
     private final AuditLogDao auditLog;
+    private final ClientStatusService clientStatus;
     private final String updateStatusSql;
 
     @Autowired
@@ -142,24 +144,31 @@ public class OAuth2ClientManagementController {
             JdbcTemplate jdbcTemplate,
             PasswordEncoder passwordEncoder,
             Validator validator,
-            AuditLogDao auditLog) {
-        this(registeredClientRepository, jdbcTemplate, passwordEncoder, validator, auditLog,
+            AuditLogDao auditLog,
+            ClientStatusService clientStatus) {
+        this(registeredClientRepository, jdbcTemplate, passwordEncoder, validator, auditLog, clientStatus,
                 ClientStatusService.statusParameterFor(jdbcTemplate));
     }
 
-    /** @param statusParameter the {@code client_status} parameter for the database in use (#345) */
+    /**
+     * @param clientStatus whose clock the statuses reported and the locks set use, the same as enforcement's
+     *                     (#345 review)
+     * @param statusParameter the {@code client_status} parameter for the database in use (#345)
+     */
     public OAuth2ClientManagementController(
             RegisteredClientRepository registeredClientRepository,
             JdbcTemplate jdbcTemplate,
             PasswordEncoder passwordEncoder,
             Validator validator,
             AuditLogDao auditLog,
+            ClientStatusService clientStatus,
             String statusParameter) {
         this.registeredClientRepository = registeredClientRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
         this.auditLog = auditLog;
+        this.clientStatus = clientStatus;
         this.updateStatusSql = "UPDATE oauth2_registered_client SET client_status = " + statusParameter
                 + ", updated_by = ?, locked_until = ? WHERE client_id = ?";
     }
@@ -197,8 +206,9 @@ public class OAuth2ClientManagementController {
         String direction = "desc".equalsIgnoreCase(sortDirection) ? "DESC" : "ASC";
 
         try {
-            // #345 review: one time for the filter and the statuses reported, so they agree
-            Instant now = Instant.now();
+            // #345 review: one time for the filter and the statuses reported, so they agree, from the clock
+            // enforcement uses
+            Instant now = clientStatus.now();
 
             // #344: one FROM ... WHERE for the page and its count, so the count no longer depends on a regex
             StringBuilder from = new StringBuilder("""
@@ -570,7 +580,13 @@ public class OAuth2ClientManagementController {
                 FROM oauth2_registered_client WHERE client_id = ?
                 """;
             
-            Map<String, Object> complianceData = jdbcTemplate.queryForMap(complianceSql, clientId);
+            // #345 review: locked_until is read with getTimestamp, as the list reads it, whatever type the driver
+            // would give it in a column map
+            Map<String, Object> complianceData = jdbcTemplate.queryForObject(complianceSql, (rs, rowNum) -> {
+                Map<String, Object> row = new ColumnMapRowMapper().mapRow(rs, rowNum);
+                row.put("locked_until", rs.getTimestamp("locked_until"));
+                return row;
+            }, clientId);
 
             // Build detailed response
             ClientDetails details = mapToClientDetails(client, espiInfo, complianceData);
@@ -692,14 +708,20 @@ public class OAuth2ClientManagementController {
             // Update status in database. #345: on PostgreSQL client_status is an enum, so the text is cast to it.
             String sql = updateStatusSql;
 
-            // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant)
+            // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant).
+            // #345 review: in whole seconds, as MySQL stores it, so the audit records the time stored.
             Timestamp lockUntil = null;
             if (request.getLockDurationMinutes() != null) {
-                lockUntil = Timestamp.from(Instant.now().plus(Duration.ofMinutes(request.getLockDurationMinutes())));
+                lockUntil = Timestamp.from(clientStatus.now().truncatedTo(ChronoUnit.SECONDS)
+                        .plus(Duration.ofMinutes(request.getLockDurationMinutes())));
             }
 
+            // #345 review: a timed suspension is stored as active with a lock, so that a lock never ends a stored
+            // suspension (see ClientStatusService); a suspension without a lock is stored as suspended
+            String storedStatus = lockUntil != null ? ClientStatusService.ACTIVE : request.getStatus();
+
             // #344 review: a client deleted since the lookup is not found, and nothing is audited
-            if (jdbcTemplate.update(sql, request.getStatus(), updatedBy(request.getUpdatedBy(), principal),
+            if (jdbcTemplate.update(sql, storedStatus, updatedBy(request.getUpdatedBy(), principal),
                     lockUntil, clientId) == 0) {
                 return ResponseEntity.notFound().build();
             }
@@ -980,18 +1002,11 @@ public class OAuth2ClientManagementController {
         if (complianceData != null) {
             details.setEspiVersion((String) complianceData.get("espi_version"));
             details.setSecurityLevel((String) complianceData.get("security_level"));
-            // #345 review: the status in force, and when its lock ends. MySQL's driver may read a timestamp as a
-            // LocalDateTime.
+            // #345 review: the status in force, and when its lock ends
             Object storedStatus = complianceData.get("client_status");
-            Timestamp lockedUntil = switch (complianceData.get("locked_until")) {
-                case null -> null;
-                case Timestamp timestamp -> timestamp;
-                case LocalDateTime localDateTime -> Timestamp.valueOf(localDateTime);
-                case Object other -> throw new IllegalStateException(
-                        "locked_until read as " + other.getClass().getName());
-            };
+            Timestamp lockedUntil = (Timestamp) complianceData.get("locked_until");
             details.setStatus(ClientStatusService.statusInForce(
-                    storedStatus != null ? storedStatus.toString() : null, lockedUntil, Instant.now()));
+                    storedStatus != null ? storedStatus.toString() : null, lockedUntil, clientStatus.now()));
             details.setLockedUntil(lockedUntil != null ? lockedUntil.toInstant() : null);
             details.setRateLimitPerMinute((Integer) complianceData.get("rate_limit_per_minute"));
             details.setMaxConcurrentSessions((Integer) complianceData.get("max_concurrent_sessions"));

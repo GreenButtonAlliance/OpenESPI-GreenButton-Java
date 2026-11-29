@@ -232,13 +232,19 @@ Update a client's status (activate, suspend, revoke).
 
 `reason`, `lock_duration_minutes` and `updated_by` are optional. `lock_duration_minutes` (1 to 43200) applies only
 with `suspended`, and with any other status it is refused with 400 `invalid_request`. The suspension then ends on its
-own when that time has passed. Without it, a suspension lasts until the client is set `active` again. A `revoked`
-client stays revoked until it is set `active` again. The audit record of the change holds `lock_duration_minutes`
-and the resulting `locked_until`.
+own when that time has passed (`locked_until`, in whole seconds). Without it, a suspension lasts until the client is
+set `active` again. A `revoked` client stays revoked until it is set `active` again. The audit record of the change
+holds the status asked for, `lock_duration_minutes` and the resulting `locked_until`.
 
-Client details and the list report the status in force, not the one stored: a client whose timed suspension has
-ended is `active`, and an `active` client with a lock still running is `suspended`. Both also give `locked_until`
-(null when there is none), and the list's `status` filter uses the same rule.
+**A lock only ever restricts.** In the database, `client_status` is what only a status change ends, and
+`locked_until` is a lock that ends on its own: it suspends an `active` client while it runs and never ends a stored
+`suspended` or `revoked`. So a suspension with `lock_duration_minutes` is stored as `client_status = 'active'` with
+`locked_until` set, and a suspension without it as `suspended` with no lock. Anything else that sets a lock, such as
+a failure lockout (#353), may only extend one, never shorten it.
+
+Client details and the list report the status in force, not the one stored: a client on a timed suspension is
+`suspended` until its lock ends and `active` after. Both also give `locked_until` when the client has one; it is
+left out when there is none. The list's `status` filter uses the same rule.
 
 **What a status does (#345).** It takes effect on the client's next request, on every database:
 

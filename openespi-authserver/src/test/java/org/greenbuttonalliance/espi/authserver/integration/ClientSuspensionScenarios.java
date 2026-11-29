@@ -170,10 +170,14 @@ interface ClientSuspensionScenarios {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"status\":\"suspended\",\"lock_duration_minutes\":30}"))
 				.andExpect(status().isOk());
-		Timestamp lockedUntil = jdbcTemplate().queryForObject(
-				"SELECT locked_until FROM oauth2_registered_client WHERE client_id = ?", Timestamp.class, clientId);
-		assertThat(lockedUntil.toInstant())
-				.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)));
+		// #345 review: stored as active with a lock, in whole seconds, since a lock never ends a stored suspension
+		jdbcTemplate().query("SELECT client_status, locked_until FROM oauth2_registered_client WHERE client_id = ?",
+				rs -> {
+					assertThat(rs.getString("client_status")).isEqualTo("active");
+					assertThat(rs.getTimestamp("locked_until").toInstant())
+							.isBetween(Instant.now().plus(Duration.ofMinutes(29)), Instant.now().plus(Duration.ofMinutes(31)))
+							.matches(instant -> instant.getNano() == 0, "in whole seconds");
+				}, clientId);
 		requestToken(clientId).andExpect(status().isUnauthorized());
 		assertStatusReported(clientId, "suspended");
 
@@ -181,8 +185,24 @@ interface ClientSuspensionScenarios {
 		jdbcTemplate().update("UPDATE oauth2_registered_client SET locked_until = ? WHERE client_id = ?",
 				Timestamp.from(Instant.now().minus(Duration.ofMinutes(1))), clientId);
 		requestToken(clientId).andExpect(status().isOk());
-		// #345 review: client management reports the status in force, not the stored 'suspended'
 		assertStatusReported(clientId, "active");
+	}
+
+	@Test
+	@DisplayName("#345 review: a lock written onto a suspension without lock_duration_minutes does not end it")
+	default void lockNeverEndsAnOpenEndedSuspension() throws Exception {
+		String clientId = registerClient("open-ended-suspension");
+		mockMvc().perform(put("/api/v1/oauth2/clients/" + clientId + "/status").with(csrf())
+						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN"))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"status\":\"suspended\"}"))
+				.andExpect(status().isOk());
+		// a lock from elsewhere (the database, or a future failure lockout, #353) that has already passed
+		jdbcTemplate().update("UPDATE oauth2_registered_client SET locked_until = ? WHERE client_id = ?",
+				Timestamp.from(Instant.now().minus(Duration.ofMinutes(1))), clientId);
+
+		requestToken(clientId).andExpect(status().isUnauthorized());
+		assertStatusReported(clientId, "suspended");
 	}
 
 	/**

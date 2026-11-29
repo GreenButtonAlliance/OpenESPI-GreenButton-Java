@@ -361,13 +361,14 @@ public class ClientCertificateService {
 
     /**
      * #345 review: the same rule as the token endpoint ({@link ClientStatusService}), so a running lock refuses the
-     * certificate and a timed suspension that has ended does not.
+     * certificate and a timed suspension that has ended does not. An unknown client is simply not active; a failure
+     * to read the status refuses the certificate and is logged as one, not as an unknown client.
      */
     boolean isClientActive(String clientId) {
         try {
             return clientStatus.isActiveClientId(clientId);
         } catch (Exception e) {
-            logger.debug("Client not found or inactive: {}", clientId);
+            logger.warn("Could not read the status of client {}; the certificate is refused", clientId, e);
             return false;
         }
     }

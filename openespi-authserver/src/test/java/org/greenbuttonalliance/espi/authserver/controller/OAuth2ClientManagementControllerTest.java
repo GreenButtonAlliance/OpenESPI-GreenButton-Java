@@ -40,7 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 
@@ -50,7 +52,6 @@ import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.assertj.core.api.InstanceOfAssertFactories.collection;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -76,6 +77,9 @@ class OAuth2ClientManagementControllerTest {
 
 	private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
+	/** The clock client management shares with enforcement (#345 review); not on a whole second. */
+	private static final Instant NOW = Instant.parse("2030-01-01T12:00:00.750Z");
+
 	private final RegisteredClientRepository clients = mock(RegisteredClientRepository.class);
 	private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
 	private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
@@ -96,7 +100,8 @@ class OAuth2ClientManagementControllerTest {
 		when(jdbcTemplate.update(contains("UPDATE oauth2_registered_client"), any(Object[].class))).thenReturn(1);
 		mockMvc = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
-						new AuditLogDao(jdbcTemplate, "?"), "?")).build();
+						new AuditLogDao(jdbcTemplate, "?"),
+						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)), "?")).build();
 		log.start();
 		controllerLogger.addAppender(log);
 	}
@@ -425,13 +430,16 @@ class OAuth2ClientManagementControllerTest {
 		assertThat(perform(put(CLIENTS + "/tp/status").principal(() -> "admin-1"), """
 				{"status":"suspended","lock_duration_minutes":5,"updated_by":"claimed"}
 				""")).returns(200, Result::status);
-		// the lock time is a java.sql.Timestamp, which every JDBC driver binds
-		verify(jdbcTemplate).update(contains("UPDATE oauth2_registered_client"), eq("suspended"), eq("claimed"),
-				any(java.sql.Timestamp.class), eq("tp"));
-		// #345 review: a timed suspension ends on its own, so the audit records its length and end
+		// the lock time is a java.sql.Timestamp, which every JDBC driver binds. #345 review: a timed suspension is
+		// stored as active with a lock, since a lock never ends a stored suspension; the lock is from the shared
+		// clock, in whole seconds as MySQL stores it
+		verify(jdbcTemplate).update(contains("UPDATE oauth2_registered_client"), eq("active"), eq("claimed"),
+				eq(java.sql.Timestamp.from(Instant.parse("2030-01-01T12:05:00Z"))), eq("tp"));
+		// #345 review: a timed suspension ends on its own, so the audit records the status asked for, its length and
+		// the end stored
 		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_status_update"), eq("tp"),
-				eq("admin-1"), eq(true), matches("\\{\"new_status\":\"suspended\",\"updated_by\":\"claimed\","
-						+ "\"lock_duration_minutes\":5,\"locked_until\":\"\\d{4}-\\d{2}-\\d{2}T[^\"]+Z\"}"));
+				eq("admin-1"), eq(true), eq("{\"new_status\":\"suspended\",\"updated_by\":\"claimed\","
+						+ "\"lock_duration_minutes\":5,\"locked_until\":\"2030-01-01T12:05:00Z\"}"));
 	}
 
 	@Test
@@ -532,6 +540,7 @@ class OAuth2ClientManagementControllerTest {
 		// #345 review: filtered by the status in force at one time, the same for the page and the count
 		ArgumentCaptor<java.sql.Timestamp> countNow = ArgumentCaptor.forClass(java.sql.Timestamp.class);
 		verify(jdbcTemplate).queryForObject(countSql.capture(), eq(Long.class), countNow.capture(), eq("active"));
+		assertThat(countNow.getValue()).isEqualTo(java.sql.Timestamp.from(NOW));
 		assertThat(countSql.getValue()).startsWith("SELECT COUNT(*) FROM oauth2_registered_client c")
 				.contains("WHERE 1=1 AND " + ClientStatusService.STATUS_IN_FORCE_SQL + " = ?")
 				.doesNotContain("ORDER BY", "LIMIT");

@@ -381,7 +381,7 @@ public class ClientManagementDTOs {
         @JsonProperty("last_used_at")
         private Instant lastUsedAt;
 
-        /** When a running lock or timed suspension ends (#345 review); null when there is none. */
+        /** When a running lock or timed suspension ends (#345 review); null, and left out of the JSON, when there is none. */
         @JsonProperty("locked_until")
         private Instant lockedUntil;
 

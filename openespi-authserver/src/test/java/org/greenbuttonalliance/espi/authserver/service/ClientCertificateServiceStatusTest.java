@@ -16,9 +16,14 @@
 
 package org.greenbuttonalliance.espi.authserver.service;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.greenbuttonalliance.espi.authserver.config.ClientCertificateAuthenticationConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -47,9 +52,24 @@ class ClientCertificateServiceStatusTest {
 		when(clientStatus.isActiveClientId("broken-client"))
 				.thenThrow(new DataAccessResourceFailureException("database down"));
 
-		assertThat(new boolean[] {service.isClientActive("active-client"), service.isClientActive("locked-client"),
-				service.isClientActive("broken-client")})
-				.containsExactly(true, false, false);
+		ListAppender<ILoggingEvent> log = new ListAppender<>();
+		Logger logger = (Logger) LoggerFactory.getLogger(ClientCertificateService.class);
+		log.start();
+		logger.addAppender(log);
+		try {
+			assertThat(new boolean[] {service.isClientActive("active-client"), service.isClientActive("locked-client"),
+					service.isClientActive("broken-client")})
+					.containsExactly(true, false, false);
+		} finally {
+			logger.detachAppender(log);
+		}
 		verifyNoInteractions(jdbcTemplate);
+		// #345 review: the database error is logged as a warning with its exception, not as an unknown client
+		assertThat(log.list).singleElement()
+				.returns(Level.WARN, ILoggingEvent::getLevel)
+				.returns("Could not read the status of client broken-client; the certificate is refused",
+						ILoggingEvent::getFormattedMessage)
+				.extracting(event -> event.getThrowableProxy().getClassName())
+				.isEqualTo(DataAccessResourceFailureException.class.getName());
 	}
 }
