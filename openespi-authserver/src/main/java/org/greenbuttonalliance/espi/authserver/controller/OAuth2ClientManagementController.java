@@ -46,6 +46,7 @@ import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
 import org.greenbuttonalliance.espi.authserver.repository.EnumParameters;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
 import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
+import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 
 import jakarta.validation.ConstraintViolation;
@@ -102,30 +103,19 @@ public class OAuth2ClientManagementController {
     private final PasswordEncoder passwordEncoder;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    // ESPI 4.0 compliant scopes. HistoryLength is in seconds (REQ.21.6.1.2.1):
-    // 34128000 = 395 days (about 13 months), 604800 = 7 days.
-    private static final Set<String> ESPI_SCOPES = Set.of(
-        "openid", "profile", "email",
-        "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
-        "FB=4_5_15;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000",
-        "FB=4_5_15;IntervalDuration=3600;BlockDuration=daily;HistoryLength=604800",
-        "FB=4_5_16;IntervalDuration=900;BlockDuration=daily;HistoryLength=604800",
-        "FB=34_35",   // Third Party client access token (client_credentials)
-        "FB=36_40",   // registration access token renewal
-        "DataCustodian_Admin_Access",
-        "ThirdParty_Admin_Access"
-    );
-
     /**
-     * The client authentication methods a client created through this API can use at the token endpoint (#332).
-     * {@code tls_client_auth} needs the client's certificate subject DN in its settings, and
-     * {@code client_secret_jwt} / {@code private_key_jwt} a JWK Set, none of which this API sets; any other
-     * value is not a method at all.
+     * The client authentication methods a client created through this API can use at the token endpoint (#332):
+     * the shared validator's ({@link ClientMetadataValidator#AUTHENTICATION_METHODS}, #344).
      */
-    static final Set<String> SUPPORTED_AUTHENTICATION_METHODS = Set.of(
-        ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue(),
-        ClientAuthenticationMethod.CLIENT_SECRET_POST.getValue(),
-        ClientAuthenticationMethod.NONE.getValue());
+    static final Set<String> SUPPORTED_AUTHENTICATION_METHODS = ClientMetadataValidator.AUTHENTICATION_METHODS;
+
+    /** The scopes a client created without any gets. */
+    static final List<String> DEFAULT_SCOPES = List.of("openid", "profile",
+        "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000");
+
+    /** The grant types a client created without any gets. */
+    static final List<String> DEFAULT_GRANT_TYPES = List.of(AuthorizationGrantType.AUTHORIZATION_CODE.getValue(),
+        AuthorizationGrantType.REFRESH_TOKEN.getValue());
 
     /**
      * The columns the client list may be sorted by (#344), by the name a request gives. The ORDER BY is built only
@@ -158,6 +148,7 @@ public class OAuth2ClientManagementController {
     private final ClientStatusService clientStatus;
     private final ClientAdminService clientAdmin;
     private final RegisteredClientAdminDao clientAdminDao;
+    private final ClientMetadataValidator clientMetadataValidator;
     private final String securityLevelParameter;
 
     @Autowired
@@ -169,15 +160,17 @@ public class OAuth2ClientManagementController {
             AuditLogDao auditLog,
             ClientStatusService clientStatus,
             ClientAdminService clientAdmin,
-            RegisteredClientAdminDao clientAdminDao) {
+            RegisteredClientAdminDao clientAdminDao,
+            ClientMetadataValidator clientMetadataValidator) {
         this(registeredClientRepository, jdbcTemplate, passwordEncoder, validator, auditLog, clientStatus,
-                clientAdmin, clientAdminDao, EnumParameters.forDatabase(jdbcTemplate));
+                clientAdmin, clientAdminDao, clientMetadataValidator, EnumParameters.forDatabase(jdbcTemplate));
     }
 
     /**
-     * @param clientStatus whose clock the statuses reported and the locks set use, the same as enforcement's
-     *                     (#345 review)
-     * @param enums        the enum column parameters for the database in use (#351)
+     * @param clientStatus            whose clock the statuses reported and the locks set use, the same as
+     *                                enforcement's (#345 review)
+     * @param clientMetadataValidator the rules shared with {@code /oauth2/register} (#344, D2)
+     * @param enums                   the enum column parameters for the database in use (#351)
      */
     public OAuth2ClientManagementController(
             RegisteredClientRepository registeredClientRepository,
@@ -188,7 +181,9 @@ public class OAuth2ClientManagementController {
             ClientStatusService clientStatus,
             ClientAdminService clientAdmin,
             RegisteredClientAdminDao clientAdminDao,
+            ClientMetadataValidator clientMetadataValidator,
             EnumParameters enums) {
+        this.clientMetadataValidator = clientMetadataValidator;
         this.registeredClientRepository = registeredClientRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.passwordEncoder = passwordEncoder;
@@ -507,8 +502,8 @@ public class OAuth2ClientManagementController {
                     clientBuilder.authorizationGrantType(new AuthorizationGrantType(grantType));
                 }
             } else {
-                clientBuilder.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE);
-                clientBuilder.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN);
+                DEFAULT_GRANT_TYPES.forEach(grantType ->
+                        clientBuilder.authorizationGrantType(new AuthorizationGrantType(grantType)));
             }
 
             // Configure redirect URIs
@@ -530,10 +525,7 @@ public class OAuth2ClientManagementController {
                     clientBuilder.scope(scope);
                 }
             } else {
-                // Default ESPI scopes
-                clientBuilder.scope("openid")
-                           .scope("profile")
-                           .scope("FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000");
+                DEFAULT_SCOPES.forEach(clientBuilder::scope);
             }
 
             // Configure client settings
@@ -664,14 +656,6 @@ public class OAuth2ClientManagementController {
             if (request.getClientName() != null && !StringUtils.hasText(request.getClientName())) {
                 throw new IllegalArgumentException("client_name must not be blank");
             }
-            // #332 review: the same redirect URI check as create, so an update cannot set one create would refuse
-            if (request.getRedirectUris() != null) {
-                for (String uri : request.getRedirectUris()) {
-                    if (!isValidRedirectUri(uri)) {
-                        throw new IllegalArgumentException("Invalid redirect_uri: " + printable(uri));
-                    }
-                }
-            }
 
             // The ESPI columns and who updated the client (#332 review: also when updated_by is the only one given).
             // Left alone when none is given, so a change of name, redirect URIs or scopes alone writes only those.
@@ -684,7 +668,9 @@ public class OAuth2ClientManagementController {
 
             // #348: applied to the client as it is once its row is locked, in one transaction with the ESPI
             // columns; a client deleted since the lookup is not found, rather than re-inserted by save
-            if (!clientAdmin.update(clientId, current -> updated(current, request), compliance,
+            // #344 (D2): the client as it would be saved meets the same rules as a new one, so an update cannot set
+            // a redirect URI or scope a create would refuse. A refusal rolls the update back and answers 400.
+            if (!clientAdmin.update(clientId, current -> validated(updated(current, request)), compliance,
                     updatedBy(request.getUpdatedBy(), principal))) {
                 return ResponseEntity.notFound().build();
             }
@@ -874,6 +860,13 @@ public class OAuth2ClientManagementController {
         return data;
     }
 
+    /** The client, once it meets the administrator's rules of the shared validator (#344, D2). */
+    private RegisteredClient validated(RegisteredClient client) {
+        clientMetadataValidator.validate(ClientMetadataValidator.ClientMetadata.of(client),
+                ClientMetadataValidator.Policy.ADMINISTRATOR);
+        return client;
+    }
+
     /** The client with the update's name, redirect URIs and scopes, each only when given. */
     static RegisteredClient updated(RegisteredClient client, UpdateClientRequest request) {
         RegisteredClient.Builder builder = RegisteredClient.from(client);
@@ -906,61 +899,22 @@ public class OAuth2ClientManagementController {
                     + " letters, digits, '_' or '-': \"" + printable(prefix) + "\"");
         }
 
-        // #332: only the authentication methods a client created here can use
-        if (request.getAuthenticationMethods() != null) {
-            for (String method : request.getAuthenticationMethods()) {
-                if (method == null || !SUPPORTED_AUTHENTICATION_METHODS.contains(method)) {
-                    throw new IllegalArgumentException("Unsupported authentication_methods value: "
-                            + (method == null ? "null" : printable(method)) + " (supported: "
-                            + String.join(", ", new TreeSet<>(SUPPORTED_AUTHENTICATION_METHODS)) + ")");
-                }
-            }
-        }
-
-        // A public client has no credentials, so it cannot use client_credentials
-        if (isPublicOnly(request) && request.getGrantTypes() != null
-                && request.getGrantTypes().contains(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue())) {
-            throw new IllegalArgumentException(
-                    "A public client (authentication method none only) cannot use the client_credentials grant");
-        }
-
-        // Validate scopes are ESPI-compliant: a null or blank one is refused (#344), any other non-ESPI one logged
+        // #344: the rules shared with /oauth2/register (ClientMetadataValidator, D2), applied to the client as it
+        // would be created, the defaults included: grant types, authentication methods (#332), redirect and
+        // post-logout redirect URIs (https only where required, #298), and scopes it could be granted
         refuseBlankScopes(request.getScopes());
-        if (request.getScopes() != null) {
-            for (String scope : request.getScopes()) {
-                if (!ESPI_SCOPES.contains(scope)) {
-                    logger.warn("Non-ESPI scope requested: {}", printable(scope));
-                }
-            }
-        }
+        clientMetadataValidator.validate(createMetadata(request), ClientMetadataValidator.Policy.ADMINISTRATOR);
+    }
 
-        // Validate grant types (#332 review: request values reach the log and the response only as printable())
-        if (request.getGrantTypes() != null) {
-            Set<String> allowedGrantTypes = Set.of("authorization_code", "client_credentials", "refresh_token");
-            for (String grantType : request.getGrantTypes()) {
-                if (grantType == null || !allowedGrantTypes.contains(grantType)) {
-                    throw new IllegalArgumentException("Unsupported grant_type for ESPI: " + printable(grantType));
-                }
-            }
-        }
-
-        // Validate redirect URIs: http or https. Plain http is still accepted for any host, in every profile;
-        // refusing it outside local/dev (except loopback) is part of #298.
-        if (request.getRedirectUris() != null) {
-            for (String uri : request.getRedirectUris()) {
-                if (!isValidRedirectUri(uri)) {
-                    throw new IllegalArgumentException("Invalid redirect_uri: " + printable(uri));
-                }
-            }
-        }
-        // #344 review: the same check for the post-logout redirect URIs, which were saved unchecked
-        if (request.getPostLogoutRedirectUris() != null) {
-            for (String uri : request.getPostLogoutRedirectUris()) {
-                if (!isValidRedirectUri(uri)) {
-                    throw new IllegalArgumentException("Invalid post_logout_redirect_uri: " + printable(uri));
-                }
-            }
-        }
+    /** The metadata of the client a create request would make, with the defaults it gets for what it leaves out. */
+    static ClientMetadataValidator.ClientMetadata createMetadata(CreateClientRequest request) {
+        List<String> methods = request.getAuthenticationMethods() == null || request.getAuthenticationMethods().isEmpty()
+                ? List.of(ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue())
+                : request.getAuthenticationMethods();
+        return new ClientMetadataValidator.ClientMetadata(
+                request.getGrantTypes() != null ? request.getGrantTypes() : DEFAULT_GRANT_TYPES, methods,
+                request.getRedirectUris(), request.getPostLogoutRedirectUris(),
+                request.getScopes() != null ? request.getScopes() : DEFAULT_SCOPES, List.of());
     }
 
     /**
@@ -996,19 +950,6 @@ public class OAuth2ClientManagementController {
      */
     static String escapeLike(String value) {
         return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
-    }
-
-    private boolean isValidRedirectUri(String uri) {
-        if (!StringUtils.hasText(uri)) {
-            return false;
-        }
-        
-        if (!uri.startsWith("http://") && !uri.startsWith("https://")) {
-            return false;
-        }
-        
-        // Additional validation can be added here
-        return true;
     }
 
     private String generateClientId(String prefix) {

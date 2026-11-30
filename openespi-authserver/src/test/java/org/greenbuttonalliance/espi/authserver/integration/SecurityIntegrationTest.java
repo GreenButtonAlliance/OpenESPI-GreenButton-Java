@@ -448,12 +448,15 @@ class SecurityIntegrationTest extends AbstractAuthserverIntegrationTest {
         @Test
         @DisplayName("Should require CSRF for state-changing admin operations on the session chain")
         void shouldRequireCsrfForAdminOperations() throws Exception {
-            mockMvc.perform(delete("/admin/oauth2/tokens/test-token")
+            // #360: the token goes in the form body, not the URL
+            mockMvc.perform(post("/admin/oauth2/tokens/revoke")
+                            .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("token=test-token")
                             .with(adminWithBothFactors("sec-it-admin", "ROLE_ADMIN")))
                     .andExpect(status().isForbidden());
 
             // With a CSRF token the request reaches the controller (unknown token -> 404)
-            mockMvc.perform(delete("/admin/oauth2/tokens/test-token")
+            mockMvc.perform(post("/admin/oauth2/tokens/revoke")
+                            .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("token=test-token")
                             .with(adminWithBothFactors("sec-it-admin", "ROLE_ADMIN"))
                             .with(csrf()))
                     .andExpect(status().isNotFound());

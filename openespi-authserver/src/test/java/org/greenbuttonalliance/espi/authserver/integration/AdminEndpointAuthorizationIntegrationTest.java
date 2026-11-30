@@ -160,8 +160,10 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 	static Stream<AdminCall> adminCalls() {
 		return Stream.of(
 				// OAuthAdminController (/admin/oauth2/tokens)
-				new AdminCall("DELETE /admin/oauth2/tokens/{token} (csrf)",
-						victim -> delete("/admin/oauth2/tokens/ghsa-mh65-no-such-token").with(csrf())),
+				new AdminCall("POST /admin/oauth2/tokens/revoke (csrf)",
+						victim -> post("/admin/oauth2/tokens/revoke").with(csrf())
+								.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+								.content("token=ghsa-mh65-no-such-token")),
 				// OAuth2ClientManagementController (/admin/oauth2/clients, #344)
 				new AdminCall("GET /admin/oauth2/clients",
 						victim -> get("/admin/oauth2/clients")),
@@ -328,7 +330,10 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 				"42", null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
 		SecurityContextHolder.setContext(context);
 		try {
-			assertThatThrownBy(() -> oauthAdminController.revokeToken("ghsa-mh65-no-such-token"))
+			assertThatThrownBy(() -> oauthAdminController.revokeToken(
+					new org.springframework.util.LinkedMultiValueMap<>(java.util.Map.of("token",
+							List.of("ghsa-mh65-no-such-token"))),
+					new org.springframework.mock.web.MockHttpServletRequest()))
 					.isInstanceOf(AuthorizationDeniedException.class);
 			assertThatThrownBy(() -> clientManagementController.revokeClientTokens(victimClientId, null))
 					.isInstanceOf(AuthorizationDeniedException.class);

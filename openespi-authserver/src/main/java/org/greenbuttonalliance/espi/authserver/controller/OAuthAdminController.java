@@ -25,8 +25,12 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.PathVariable;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -37,7 +41,8 @@ import java.util.Map;
  * OAuth2 token administration.
  *
  * Endpoint:
- * - DELETE /admin/oauth2/tokens/{tokenId}: Revoke one access token, with the authorization it belongs to
+ * - POST /admin/oauth2/tokens/revoke (form body {@code token}): Revoke one access token, with the authorization it
+ *   belongs to. It was {@code DELETE /admin/oauth2/tokens/{tokenId}}, which put the token in the URL (#360).
  *
  * The client endpoints moved to {@code OAuth2ClientManagementController} (/admin/oauth2/clients, #344). The token
  * and authorization lists that answered with hard-coded sample data were removed (#344, owner decision D1).
@@ -62,14 +67,26 @@ public class OAuthAdminController {
     }
 
     /**
-     * Revoke a specific access token
+     * Revoke a specific access token, with the authorization it belongs to.
      *
-     * Immediately revokes the specified token, making it invalid for API access.
+     * POST /admin/oauth2/tokens/revoke, form-encoded {@code token=...}
+     *
+     * #360: the token is taken from the form body, as RFC 7009's {@code /oauth2/revoke} takes it, never from the
+     * URL, which access logs, proxies and browser history keep. A request with a query string is refused.
      */
-    @DeleteMapping("/tokens/{tokenId}")
-    public ResponseEntity<Map<String, String>> revokeToken(@PathVariable String tokenId) {
+    @PostMapping(path = "/tokens/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ResponseEntity<Map<String, String>> revokeToken(@RequestBody MultiValueMap<String, String> form,
+                                                           HttpServletRequest request) {
+        if (request.getQueryString() != null) {
+            return ResponseEntity.badRequest().body(Map.of("status", "error",
+                    "message", "Send the token in the form body, not in the URL"));
+        }
+        String token = form.getFirst("token");
+        if (!StringUtils.hasText(token)) {
+            return ResponseEntity.badRequest().body(Map.of("status", "error", "message", "token is required"));
+        }
         try {
-            OAuth2Authorization authorization = authorizationService.findByToken(tokenId, OAuth2TokenType.ACCESS_TOKEN);
+            OAuth2Authorization authorization = authorizationService.findByToken(token, OAuth2TokenType.ACCESS_TOKEN);
 
             if (authorization == null) {
                 return ResponseEntity.notFound().build();

@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.greenbuttonalliance.espi.authserver.repository.EnumParameters;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
 import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
+import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
@@ -87,6 +88,9 @@ class OAuth2ClientManagementControllerTest {
 
 	private static final EnumParameters POSTGRESQL = EnumParameters.forDatabase("PostgreSQL");
 
+	/** The rules shared with /oauth2/register (#344, D2), as on local and dev: http redirect URIs allowed. */
+	private static final ClientMetadataValidator METADATA = new ClientMetadataValidator(false);
+
 	/** The clock client management shares with enforcement (#345 review); not on a whole second. */
 	private static final Instant NOW = Instant.parse("2030-01-01T12:00:00.750Z");
 
@@ -116,7 +120,7 @@ class OAuth2ClientManagementControllerTest {
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
 						new AuditLogDao(jdbcTemplate, "?"),
 						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)),
-						new ClientAdminService(clients, dao), dao, H2)).build();
+						new ClientAdminService(clients, dao), dao, METADATA, H2)).build();
 		log.start();
 		controllerLogger.addAppender(log);
 	}
@@ -815,7 +819,7 @@ class OAuth2ClientManagementControllerTest {
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
 						new AuditLogDao(jdbcTemplate, "?"),
 						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)),
-						new ClientAdminService(clients, dao), dao, POSTGRESQL)).build();
+						new ClientAdminService(clients, dao), dao, METADATA, POSTGRESQL)).build();
 
 		assertThat(postgres.perform(get(CLIENTS + "?securityLevel=high")).andReturn().getResponse().getStatus())
 				.isEqualTo(200);
@@ -831,6 +835,47 @@ class OAuth2ClientManagementControllerTest {
 				.extracting(type -> type.getDeclaredField("securityLevel")
 						.getAnnotation(jakarta.validation.constraints.Pattern.class).regexp())
 				.containsOnly(expected);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@CsvSource(delimiter = '|', value = {
+			"{\"client_name\":\"TP\",\"grant_types\":[\"client_credentials\"],\"scopes\":[\"FB=4_5_15\"]}|cannot be granted",
+			"{\"client_name\":\"TP\",\"redirect_uris\":[\"https://tp.example/cb\"],\"scopes\":[\"DataCustodian_Admin_Access\"]}|cannot be granted",
+			"{\"client_name\":\"TP\",\"scopes\":[\"FB=4_5_15\"]}|redirect_uris is required",
+			"{\"client_name\":\"TP\",\"redirect_uris\":[\"https://tp.example/cb#x\"]}|fragment"})
+	@DisplayName("#344 (D2): create refuses what /oauth2/register's shared rules refuse: a scope the client's grants"
+			+ " cannot get, an authorization_code client without a redirect URI, a redirect URI with a fragment")
+	void createAppliesTheSharedRules(String json, String message) throws Exception {
+		assertThat(create(json)).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request").contains(message);
+		verify(clients, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("#344 (D2): an update is checked as the client it would save, so it cannot add a scope its grants cannot get")
+	void updateAppliesTheSharedRulesToTheUpdatedClient() throws Exception {
+		assertThat(update("{\"scopes\":[\"FB=4_5_15\",\"DataCustodian_Admin_Access\"]}")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("cannot be granted");
+		verify(clients, never()).save(any());
+		verify(jdbcTemplate, never()).update(contains("INSERT INTO oauth2_audit_log"), any(Object[].class));
+	}
+
+	@Test
+	@DisplayName("#298: where https redirect URIs are required, create refuses an http one")
+	void createRefusesHttpWhereHttpsIsRequired() throws Exception {
+		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2);
+		MockMvc httpsOnly = MockMvcBuilders.standaloneSetup(
+				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
+						new AuditLogDao(jdbcTemplate, "?"),
+						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)),
+						new ClientAdminService(clients, dao), dao, new ClientMetadataValidator(true), H2)).build();
+
+		MockHttpServletResponse response = httpsOnly.perform(post(CLIENTS).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"client_name\":\"TP\",\"redirect_uris\":[\"http://tp.example/cb\"]}"))
+				.andReturn().getResponse();
+		assertThat(response).returns(400, MockHttpServletResponse::getStatus);
+		assertThat(response.getContentAsString()).contains("https is required");
+		verify(clients, never()).save(any());
 	}
 
 	/** Only the client {@code clientId} can be locked (and has the id {@code id-tp}); any other is not there. */

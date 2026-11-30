@@ -31,7 +31,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.hamcrest.Matchers.not;
@@ -43,6 +45,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -70,6 +73,12 @@ class OAuthAdminControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(new OAuthAdminController(authorizationService)).build();
     }
 
+    /** #360: the token in a form body, as RFC 7009 sends it. */
+    private static MockHttpServletRequestBuilder revoke(String token) {
+        return post("/admin/oauth2/tokens/revoke").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .content("token=" + token);
+    }
+
     @Test
     @DisplayName("Should revoke token successfully, without echoing the token")
     void shouldRevokeTokenSuccessfully() throws Exception {
@@ -77,7 +86,7 @@ class OAuthAdminControllerTest {
         when(authorizationService.findByToken("test-token", OAuth2TokenType.ACCESS_TOKEN))
                 .thenReturn(authorization);
 
-        mockMvc.perform(delete("/admin/oauth2/tokens/test-token"))
+        mockMvc.perform(revoke("test-token"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("revoked"))
                 .andExpect(jsonPath("$.message").value("Token successfully revoked"))
@@ -93,7 +102,7 @@ class OAuthAdminControllerTest {
         when(authorizationService.findByToken("non-existent", OAuth2TokenType.ACCESS_TOKEN))
                 .thenReturn(null);
 
-        mockMvc.perform(delete("/admin/oauth2/tokens/non-existent"))
+        mockMvc.perform(revoke("non-existent"))
                 .andExpect(status().isNotFound());
 
         verify(authorizationService, never()).remove(any());
@@ -105,11 +114,25 @@ class OAuthAdminControllerTest {
         when(authorizationService.findByToken("error-token", OAuth2TokenType.ACCESS_TOKEN))
                 .thenThrow(new RuntimeException("Database error"));
 
-        mockMvc.perform(delete("/admin/oauth2/tokens/error-token"))
+        mockMvc.perform(revoke("error-token"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value("error"))
                 // #344 review: the exception's text is not returned
                 .andExpect(jsonPath("$.message").value("Failed to revoke token"));
+    }
+
+    @Test
+    @DisplayName("#360: the token is taken only from the form body; one in the URL is refused and never looked up")
+    void tokenInTheUrlIsRefused() throws Exception {
+        mockMvc.perform(post("/admin/oauth2/tokens/revoke").queryParam("token", "url-token")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/admin/oauth2/tokens/url-token"))
+                .andExpect(status().is4xxClientError());
+        mockMvc.perform(post("/admin/oauth2/tokens/revoke").contentType(MediaType.APPLICATION_FORM_URLENCODED))
+                .andExpect(status().isBadRequest());
+
+        verify(authorizationService, never()).findByToken(any(), any());
     }
 
     @ParameterizedTest(name = "{0}")
