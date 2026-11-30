@@ -311,7 +311,7 @@ scope=DataCustodian_Admin_Access
 
 ### Administrative APIs
 
-- `DELETE /admin/oauth2/tokens/{tokenId}` - Revoke token
+- `POST /admin/oauth2/tokens/revoke` - Revoke one access token, sent as `token` in a form body, never in the URL (#360)
 - `GET /admin/oauth2/clients` - List registered clients (paged, filtered)
 - `POST /admin/oauth2/clients` - Create a client
 - `GET /admin/oauth2/clients/{clientId}` - Get specific client

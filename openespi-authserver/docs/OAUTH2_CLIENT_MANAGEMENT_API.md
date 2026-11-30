@@ -51,7 +51,7 @@ Authorization: Bearer <access_token>
       "authentication_methods": ["client_secret_basic"],
       "grant_types": ["client_credentials"],
       "redirect_uris": [],
-      "scopes": ["DataCustodian_Admin_Access", "Upload_Admin_Access"],
+      "scopes": ["DataCustodian_Admin_Access"],
       "espi_version": "4.0",
       "security_level": "maximum",
       "status": "active",
@@ -132,6 +132,26 @@ The `client_id` is `client_name_prefix` (default `espi_client` when absent or nu
 milliseconds (13 digits), `_` and 8 hex digits. ESPI's `client_id` has at most 64 characters, so the prefix may have
 1-41 letters, digits, `_` or `-`; any other prefix, including an empty or blank one, is refused with 400
 `invalid_request`.
+
+**The rules every client meets (#344).** A new client, and a client as an update would save it, must meet the
+rules RFC 7591 registration (`/oauth2/register`) applies too; they are one validator (`ClientMetadataValidator`).
+A violation is 400 `invalid_request` and nothing is saved:
+
+- **grant types:** `authorization_code`, `client_credentials` and `refresh_token` only (default
+  `authorization_code` and `refresh_token`);
+- **authentication methods:** `client_secret_basic`, `client_secret_post` and `none` only, as above;
+- **redirect URIs:** at least one for an `authorization_code` client. Each one, and each post-logout redirect URI,
+  is an absolute `http` or `https` URI with a host and no fragment, and `https` only where
+  `espi.security.require-https-redirect-uris` is set (the `prod` and `espi40` profiles, #298);
+- **scopes:** none blank, and each one the client could be granted through its own grant types, by the rule the
+  token endpoint applies: an administrative scope (`FB=34_35`, `FB=36_40`, `DataCustodian_Admin_Access`,
+  `ThirdParty_Admin_Access`, ...) for `client_credentials`, a customer scope (`openid`, `profile`, or an ESPI
+  Function Block scope a customer can grant) for `authorization_code`. A client is never registered with a scope
+  it could never be given (default scopes: `openid`, `profile` and
+  `FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000`).
+
+Registration adds only the Third Party's own limits: `authorization_code` (with `refresh_token` if wanted),
+`client_secret_basic`, and the ESPI Third Party scopes.
 
 ### 3. Get Client Details
 
@@ -315,6 +335,23 @@ Delete the client with its authorizations, consents and ESPI application info.
 An unknown client, or one deleted meanwhile, is 404. The delete is audited (`client_deleted`) under the signed-in
 administrator, with the number of authorizations deleted.
 
+### 8. Revoke One Access Token
+
+Revoke an access token, with the authorization it belongs to. The token goes in a form body, as RFC 7009 sends it,
+never in the URL, which access logs, proxies and browser history keep (#360); a request with a query string is 400.
+
+**Endpoint:** `POST /admin/oauth2/tokens/revoke`
+
+```http
+POST /admin/oauth2/tokens/revoke
+Content-Type: application/x-www-form-urlencoded
+
+token=<access token>
+```
+
+**Response:** `{"status":"revoked","message":"Token successfully revoked"}`. An unknown token is 404, and the
+response never repeats the token.
+
 An update, a status change, a token revocation and a delete of the same client never interleave: each locks the
 client's row, so one that finds the client deleted meanwhile is 404, and an update never brings a deleted client
 back (#348).
@@ -361,18 +398,15 @@ Concurrent session limits:
 {
   "status": "error",
   "error": "invalid_request",
-  "message": "Client name is required"
+  "message": "redirect_uris is required for an authorization_code client"
 }
 ```
 
+The message quotes a request value only as printable ASCII, at most 64 characters.
+
 ### Not Found (404)
-```json
-{
-  "status": "error",
-  "error": "not_found",
-  "message": "Client not found"
-}
-```
+
+An unknown client, or one deleted meanwhile, is 404 with no body.
 
 ### Server Error (500)
 ```json

@@ -2,28 +2,25 @@ openapi: 3.0.3
 info:
   title: OpenESPI Authorization Server API
   description: |
-    OAuth2/OIDC Authorization Server for Green Button Alliance ESPI 4.0 compliant applications.
-    
+    OAuth 2.0 Authorization Server for Green Button (NAESB REQ.21 ESPI) Third Parties and Data Custodians.
+    It issues opaque access tokens only, validated by introspection; there is no OpenID Connect (#134).
+
     This API provides:
-    - OAuth2 client management
+    - the admin client API (/admin/oauth2/clients): create, read, update, suspend, delete clients and revoke
+      their tokens, checked against server behaviour by ClientManagementOpenApiTest (#343)
     - DataCustodian integration
-    - OIDC UserInfo endpoint with ESPI claims
-    - NAESB ESPI 4.0 compliance features
-    
+    - the standard OAuth 2.0 endpoints, and RFC 7591 registration at /oauth2/register
+
+    Only the admin client API's paths and schemas are kept in step with the server. The rest of this file
+    (DataCustodian integration, /userinfo, the OAuth 2.0 endpoints) has not been checked against it (#343).
+
     ## Security
-    
-    - **TLS 1.3 ONLY**: All communications must use TLS 1.3
-    - **Certificate Authentication**: Support for X.509 client certificates
-    - **Bearer Token**: Required for API access
-    - **Perfect Forward Secrecy**: All cipher suites support PFS
-    
-    ## ESPI Compliance
-    
-    This server is certified for NAESB ESPI 4.0 compliance and supports:
-    - Green Button Connect My Data (CMD)
-    - Function Block 4.5.15+ 
-    - Certificate-based client authentication
-    - ESPI-specific scope validation
+
+    - **HTTPS with TLS 1.3 only** before any deployment (#298)
+    - **Bearer tokens** are opaque. The admin APIs take an administrator's session (password and passkey) or an
+      authserver.admin bearer token
+    - **Client authentication**: client_secret_basic, client_secret_post, or none (public clients with PKCE).
+      Certificate (tls_client_auth) clients cannot be created through the admin API
   version: 1.0.0
   contact:
     name: Green Button Alliance
@@ -42,7 +39,6 @@ servers:
 
 security:
   - BearerAuth: []
-  - ClientCertificate: []
 
 paths:
   # OAuth2 Client Management API
@@ -86,13 +82,15 @@ paths:
             default: asc
         - name: status
           in: query
-          description: Filter by client status
+          description: >-
+            Filter by the status in force (a client on a timed suspension is suspended until its lock ends).
+            An empty value means no filter; any other value, including a blank one, is 400.
           schema:
             type: string
             enum: [active, suspended, revoked]
         - name: securityLevel
           in: query
-          description: Filter by security level
+          description: Filter by security level. An empty value means no filter; any other value is 400 (#351).
           schema:
             type: string
             enum: [standard, high, maximum]
@@ -103,29 +101,35 @@ paths:
             type: string
         - name: search
           in: query
-          description: Search term for client name or ID
+          description: Text the client name or client ID contains; '%' and '_' match only themselves
           schema:
             type: string
       responses:
         '200':
-          description: Successful response
+          description: One page of clients
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClientListResponse'
+                $ref: '#/components/schemas/PagedClientResponse'
         '400':
-          description: A sort field, sort direction, page or size outside the values above (invalid_request)
+          $ref: '#/components/responses/ClientBadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimit'
+        '500':
+          description: The list could not be read (no body)
     post:
       tags:
         - OAuth2 Client Management
       summary: Create new OAuth2 client
-      description: Register a new OAuth2 client
+      description: >-
+        Register a new OAuth2 client. The client must meet the rules shared with RFC 7591 registration
+        (#344): grant types authorization_code, client_credentials and refresh_token only; an authorization_code
+        client needs a redirect URI; redirect URIs are absolute http(s) URIs with a host and no fragment, https
+        only where espi.security.require-https-redirect-uris is set; every scope must be one the client could be
+        granted through its own grant types (an administrative scope for client_credentials, a customer scope for
+        authorization_code).
       security:
         - BearerAuth: []
       requestBody:
@@ -142,13 +146,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreateClientResponse'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/ClientBadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ClientServerError'
 
   /admin/oauth2/clients/{clientId}:
     get:
@@ -167,29 +171,32 @@ paths:
             type: string
       responses:
         '200':
-          description: Successful response
+          description: The client
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ClientResponse'
+                $ref: '#/components/schemas/ClientDetails'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/ClientNotFound'
+        '500':
+          $ref: '#/components/responses/ClientServerError'
     put:
       tags:
         - OAuth2 Client Management
       summary: Update client
-      description: Update an existing OAuth2 client
+      description: >-
+        Change a client's name, redirect URIs, scopes and ESPI limits. The client as it would be saved must meet
+        the same rules as a new one. The change is applied to the client as it is once its row is locked, so it
+        never undoes another administrator's update, and a client deleted meanwhile is 404 (#348). Audited as
+        client_updated with the names of the fields set.
       security:
         - BearerAuth: []
       parameters:
-        - name: clientId
-          in: path
-          required: true
-          description: Client identifier
-          schema:
-            type: string
+        - $ref: '#/components/parameters/ClientId'
       requestBody:
         required: true
         content:
@@ -204,15 +211,153 @@ paths:
               schema:
                 $ref: '#/components/schemas/SuccessResponse'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/ClientBadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-    # No DELETE here (#344 review): a client is deleted with DELETE /admin/oauth2/clients/{clientId}
-    # (OAuthAdminController), permanently, revoking every token issued to it.
+          $ref: '#/components/responses/ClientNotFound'
+        '500':
+          $ref: '#/components/responses/ClientServerError'
+    delete:
+      tags:
+        - OAuth2 Client Management
+      summary: Delete client
+      description: >-
+        Delete the client with its authorizations (so every token issued to it stops working), consents and ESPI
+        application info. Audited as client_deleted with the number of authorizations deleted.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      responses:
+        '200':
+          description: Client deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteClientResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ClientNotFound'
+        '500':
+          $ref: '#/components/responses/ClientServerError'
+
+  /admin/oauth2/clients/{clientId}/status:
+    put:
+      tags:
+        - OAuth2 Client Management
+      summary: Suspend, revoke or reactivate a client
+      description: >-
+        A client that is not active gets no token, no authorization and no active introspection (#345).
+        lock_duration_minutes applies only with suspended, and then the suspension ends on its own. Audited as
+        client_status_update.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientStatusRequest'
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ClientBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ClientNotFound'
+        '500':
+          $ref: '#/components/responses/ClientServerError'
+
+  /admin/oauth2/clients/{clientId}/tokens:
+    delete:
+      tags:
+        - OAuth2 Client Management
+      summary: Revoke all of a client's tokens
+      description: >-
+        Delete all of the client's authorizations, so none of its access or refresh tokens works any longer and
+        introspection reports them inactive (#349). The client stays registered. Audited as client_tokens_revoked.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      responses:
+        '200':
+          description: Tokens revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokeClientTokensResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ClientNotFound'
+        '500':
+          $ref: '#/components/responses/ClientServerError'
+
+  /admin/oauth2/tokens/revoke:
+    post:
+      tags:
+        - OAuth2 Client Management
+      summary: Revoke one access token
+      description: >-
+        Revoke an access token, with the authorization it belongs to. The token goes in the form body, as RFC 7009
+        sends it, never in the URL, which access logs keep (#360); a request with a query string is 400.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: The access token to revoke
+      responses:
+        '200':
+          description: Token revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRevokeResponse'
+        '400':
+          description: No token, or a query string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such access token (no body)
+        '500':
+          description: The token could not be revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRevokeResponse'
 
   # DataCustodian Integration API
   /api/v1/datacustodian/verify-user:
@@ -521,104 +666,165 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      bearerFormat: opaque
     ClientCredentials:
       type: http
       scheme: basic
     ClientCertificate:
       type: mutualTLS
 
+  parameters:
+    ClientId:
+      name: clientId
+      in: path
+      required: true
+      description: The client's OAuth2 client_id
+      schema:
+        type: string
+
   schemas:
-    # OAuth2 Client Management Schemas
-    ClientListResponse:
+    # OAuth2 Client Management Schemas: the JSON the admin client API (/admin/oauth2/clients) reads and writes
+    # (ClientManagementDTOs); ClientManagementOpenApiTest keeps them in step (#332, #343). A field left out of a
+    # response is null.
+    PagedClientResponse:
       type: object
       properties:
-        content:
+        clients:
           type: array
           items:
-            $ref: '#/components/schemas/ClientSummary'
-        pageable:
-          $ref: '#/components/schemas/Pageable'
-        totalElements:
+            $ref: '#/components/schemas/ClientDetails'
+        page:
+          type: integer
+        size:
+          type: integer
+        total_elements:
           type: integer
           format: int64
-        totalPages:
+        total_pages:
           type: integer
-        first:
-          type: boolean
-        last:
-          type: boolean
 
-    ClientSummary:
+    ClientDetails:
       type: object
       properties:
-        clientId:
+        id:
           type: string
-        clientName:
+          description: The client's primary key
+        client_id:
           type: string
-        espiCompliant:
-          type: boolean
-        securityLevel:
+        client_name:
           type: string
-          enum: [LOW, MEDIUM, HIGH]
-        certificationStatus:
-          type: string
-          enum: [PENDING, CERTIFIED, EXPIRED, REVOKED]
-        createdAt:
-          type: string
-          format: date-time
-        lastUsed:
-          type: string
-          format: date-time
-
-    ClientResponse:
-      type: object
-      properties:
-        clientId:
-          type: string
-        clientName:
-          type: string
-        clientSecret:
-          type: string
-          description: "[PROTECTED] - Only returned on creation"
-        redirectUris:
+        authentication_methods:
           type: array
           items:
             type: string
-            format: uri
+            enum: [client_secret_basic, client_secret_post, none]
+        grant_types:
+          type: array
+          items:
+            type: string
+            enum: [authorization_code, client_credentials, refresh_token]
+        redirect_uris:
+          type: array
+          items:
+            type: string
         scopes:
           type: array
           items:
             type: string
-        authorizationGrantTypes:
-          type: array
-          items:
-            type: string
-            enum: [authorization_code, refresh_token, client_credentials]
-        clientAuthenticationMethods:
-          type: array
-          items:
-            type: string
-            enum: [client_secret_basic, client_secret_post, tls_client_auth]
-        espiCompliant:
-          type: boolean
-        securityLevel:
+        espi_version:
           type: string
-          enum: [LOW, MEDIUM, HIGH]
-        certificationStatus:
+        security_level:
           type: string
-          enum: [PENDING, CERTIFIED, EXPIRED, REVOKED]
-        createdAt:
+          enum: [standard, high, maximum]
+        status:
+          type: string
+          enum: [active, suspended, revoked]
+          description: The status in force (#345), not the one stored
+        rate_limit_per_minute:
+          type: integer
+        max_concurrent_sessions:
+          type: integer
+        created_by:
+          type: string
+        last_used_at:
           type: string
           format: date-time
-        updatedAt:
+        locked_until:
           type: string
           format: date-time
-        lastUsed:
+          description: When a timed suspension ends; present only while it decides the status
+        business_category:
           type: string
-          format: date-time
-        usageMetrics:
-          $ref: '#/components/schemas/UsageMetrics'
+        certification_status:
+          type: string
+          enum: [self_certified, third_party_certified, gba_certified]
+        service_territory:
+          type: string
+
+    UpdateClientStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [active, suspended, revoked]
+        reason:
+          type: string
+          maxLength: 200
+        lock_duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 43200
+          description: Only with suspended; the suspension then ends on its own
+        updated_by:
+          type: string
+          maxLength: 100
+
+    DeleteClientResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [deleted]
+        client_id:
+          type: string
+        authorizations_deleted:
+          type: integer
+
+    RevokeClientTokensResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [revoked]
+        client_id:
+          type: string
+        authorizations_deleted:
+          type: integer
+
+    TokenRevokeResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [revoked, error]
+        message:
+          type: string
+
+    ClientManagementError:
+      type: object
+      description: The admin client API's error body (ClientManagementDTOs.ErrorResponse); its message quotes no secret
+      properties:
+        status:
+          type: string
+          enum: [error]
+        error:
+          type: string
+          enum: [invalid_request, server_error]
+        message:
+          type: string
 
     # The client-management request and response schemas below use the JSON names the server reads and
     # writes (ClientManagementDTOs); ClientManagementOpenApiTest keeps them in step (#332). A request naming
@@ -794,47 +1000,6 @@ components:
           enum: [success]
         message:
           type: string
-
-    UsageMetrics:
-      type: object
-      properties:
-        totalTokensIssued:
-          type: integer
-          format: int64
-        totalAuthorizationsGranted:
-          type: integer
-          format: int64
-        totalRefreshTokensUsed:
-          type: integer
-          format: int64
-        averageTokenLifetime:
-          type: integer
-          description: Average token lifetime in seconds
-        lastTokenIssuedAt:
-          type: string
-          format: date-time
-        peakUsageHour:
-          type: integer
-          minimum: 0
-          maximum: 23
-        weeklyStats:
-          $ref: '#/components/schemas/WeeklyStats'
-
-    WeeklyStats:
-      type: object
-      properties:
-        currentWeek:
-          $ref: '#/components/schemas/WeekStats'
-        previousWeek:
-          $ref: '#/components/schemas/WeekStats'
-
-    WeekStats:
-      type: object
-      properties:
-        authorizationsGranted:
-          type: integer
-        tokensIssued:
-          type: integer
 
     # DataCustodian Integration Schemas
     VerifyUserRequest:
@@ -1190,22 +1355,8 @@ components:
           type: string
           enum: [access_token, refresh_token]
 
-    # Common Schemas
-    Pageable:
-      type: object
-      properties:
-        sort:
-          type: object
-          properties:
-            sorted:
-              type: boolean
-            orderBy:
-              type: string
-        pageNumber:
-          type: integer
-        pageSize:
-          type: integer
-
+    # Common Schemas. Not checked against the server (#343): the OAuth2 endpoints answer RFC 6749 errors
+    # (error, error_description, error_uri); the other fields here are not sent.
     ErrorResponse:
       type: object
       properties:
@@ -1224,22 +1375,34 @@ components:
         correlationId:
           type: string
 
-    ValidationErrorResponse:
-      allOf:
-        - $ref: '#/components/schemas/ErrorResponse'
-        - type: object
-          properties:
-            details:
-              type: array
-              items:
-                type: object
-                properties:
-                  field:
-                    type: string
-                  message:
-                    type: string
-
   responses:
+    ClientBadRequest:
+      description: A request the admin client API refuses (invalid_request); nothing is changed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ClientManagementError'
+          example:
+            status: "error"
+            error: "invalid_request"
+            message: "redirect_uris is required for an authorization_code client"
+
+    ClientNotFound:
+      description: >-
+        No such client, or one deleted meanwhile (no body). An unknown client is 404 whatever the body holds, as
+        long as it is JSON of the right shape.
+
+    ClientServerError:
+      description: The change could not be made; the cause is logged, not returned
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ClientManagementError'
+          example:
+            status: "error"
+            error: "server_error"
+            message: "Failed to update client"
+
     BadRequest:
       description: Bad request
       content:
@@ -1283,55 +1446,6 @@ components:
           example:
             error: "client_not_found"
             error_description: "The specified client was not found"
-            timestamp: "2024-01-16T15:30:00Z"
-
-    Conflict:
-      description: Conflict
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-          example:
-            error: "client_already_exists"
-            error_description: "A client with this ID already exists"
-            timestamp: "2024-01-16T15:30:00Z"
-
-    ValidationError:
-      description: Validation error
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ValidationErrorResponse'
-          example:
-            error: "validation_error"
-            error_description: "Request validation failed"
-            timestamp: "2024-01-16T15:30:00Z"
-            details:
-              - field: "clientName"
-                message: "Client name is required"
-
-    RateLimit:
-      description: Rate limit exceeded
-      headers:
-        X-RateLimit-Limit:
-          schema:
-            type: integer
-          description: Request limit per hour
-        X-RateLimit-Remaining:
-          schema:
-            type: integer
-          description: Remaining requests in current window
-        X-RateLimit-Reset:
-          schema:
-            type: integer
-          description: Unix timestamp when limit resets
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-          example:
-            error: "rate_limit_exceeded"
-            error_description: "Too many requests"
             timestamp: "2024-01-16T15:30:00Z"
 
     InsufficientScope:

@@ -32,7 +32,8 @@ This guide provides detailed information about NAESB ESPI 4.0 compliance feature
 
 #### 3. Certificate-based Client Authentication
 - **Requirement**: Support for X.509 client certificate authentication
-- **Implementation**: `tls_client_auth` method available
+- **Implementation**: not available yet: no `tls_client_auth` client can be created, by the admin client API or by
+  RFC 7591 registration (#332, #343; see "Client Registration for Certificate Auth" below)
 - **Certificate Requirements**:
   - Valid X.509 certificate
   - Proper certificate chain validation
