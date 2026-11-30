@@ -753,7 +753,7 @@ class OAuth2ClientManagementControllerTest {
 	@Test
 	@DisplayName("#344: deleting a client deletes it with its authorizations, audited with the administrator and the count")
 	void deleteRemovesTheClient() throws Exception {
-		when(clients.findByClientId("tp")).thenReturn(client());
+		lockOnly("tp");
 		when(jdbcTemplate.update("DELETE FROM oauth2_authorization WHERE registered_client_id = ?", "id-tp"))
 				.thenReturn(3);
 		when(jdbcTemplate.update("DELETE FROM oauth2_registered_client WHERE id = ?", "id-tp")).thenReturn(1);
@@ -761,25 +761,28 @@ class OAuth2ClientManagementControllerTest {
 		assertThat(perform(delete(CLIENTS + "/tp").principal(() -> "admin-1"), "")).returns(200, Result::status)
 				.extracting(Result::body, STRING).contains("\"status\":\"deleted\"").contains("\"client_id\":\"tp\"")
 				.contains("\"authorizations_deleted\":3");
+		// #344 review: the delete locks the client named in the path, by client_id
+		verify(jdbcTemplate).queryForList("SELECT id FROM oauth2_registered_client WHERE client_id = ? FOR UPDATE",
+				String.class, "tp");
 		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_deleted"), eq("tp"),
 				eq("admin-1"), eq(true), eq("{\"authorizations_deleted\":3}"));
 	}
 
 	@Test
-	@DisplayName("#344: deleting an unknown client, or one deleted by another request meanwhile, is 404 and not audited")
+	@DisplayName("#344: deleting a client that is not there (unknown, or deleted meanwhile: the lock finds no row) is"
+			+ " 404 and not audited")
 	void deleteOfAMissingClientIsNotFound() throws Exception {
-		when(clients.findByClientId("tp")).thenReturn(client());
-		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of());
+		lockOnly("tp");
 
-		assertThat(List.of(perform(delete(CLIENTS + "/does-not-exist"), ""), perform(delete(CLIENTS + "/tp"), "")))
-				.extracting(Result::status).containsExactly(404, 404);
+		assertThat(perform(delete(CLIENTS + "/does-not-exist"), "")).returns(404, Result::status);
+		verify(jdbcTemplate).queryForList(contains("FOR UPDATE"), eq(String.class), eq("does-not-exist"));
 		verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
 	}
 
 	@Test
 	@DisplayName("#344: a failed delete is 500 without the exception's text")
 	void failedDeleteDoesNotLeakTheError() throws Exception {
-		when(clients.findByClientId("tp")).thenReturn(client());
+		lockOnly("tp");
 		when(jdbcTemplate.update("DELETE FROM oauth2_authorization WHERE registered_client_id = ?", "id-tp"))
 				.thenThrow(new org.springframework.dao.DataAccessResourceFailureException("connection to db-7 lost"));
 
@@ -828,6 +831,13 @@ class OAuth2ClientManagementControllerTest {
 				.extracting(type -> type.getDeclaredField("securityLevel")
 						.getAnnotation(jakarta.validation.constraints.Pattern.class).regexp())
 				.containsOnly(expected);
+	}
+
+	/** Only the client {@code clientId} can be locked (and has the id {@code id-tp}); any other is not there. */
+	private void lockOnly(String clientId) {
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of());
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), eq(clientId)))
+				.thenReturn(List.of("id-tp"));
 	}
 
 	private static RegisteredClient client() {

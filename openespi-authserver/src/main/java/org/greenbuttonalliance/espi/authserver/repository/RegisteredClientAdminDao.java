@@ -40,7 +40,7 @@ import java.util.Optional;
  * <p>Kept narrow on purpose: the standard {@code RegisteredClientRepository} (Spring's stock
  * {@code JdbcRegisteredClientRepository}) saves and finds the client itself.
  *
- * <p>{@link #deleteById} and {@link #deleteAuthorizations} delete the client's {@code oauth2_authorization} rows
+ * <p>{@link #deleteByClientId} and {@link #deleteAuthorizations} delete the client's {@code oauth2_authorization} rows
  * directly in SQL, not through {@code OAuth2AuthorizationService}. That is safe only because the authorizations are
  * kept in those database rows by the JDBC authorization service, with no cache in front of it. A caching service or
  * another authorization store would need the delete to go through it instead (#344 review).
@@ -69,7 +69,7 @@ public class RegisteredClientAdminDao {
     /** The ESPI version a client created through the admin API is recorded with. */
     static final String ESPI_VERSION = "4.0";
 
-    /** What {@link #deleteById} removed: the client rows (0 or 1) and the authorizations (its grants). */
+    /** What {@link #deleteByClientId} removed: the client rows (0 or 1) and the authorizations (its grants). */
     public record Deleted(int clients, int authorizations) {
     }
 

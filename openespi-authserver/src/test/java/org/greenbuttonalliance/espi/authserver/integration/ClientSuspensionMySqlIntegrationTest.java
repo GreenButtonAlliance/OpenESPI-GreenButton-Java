@@ -134,11 +134,13 @@ class ClientSuspensionMySqlIntegrationTest extends AbstractAuthserverIntegration
 	private RegisteredClientAdminDao clientAdminDao;
 
 	/**
-	 * #344 review: every writer locks the client by client_id first, so an update and a delete of the same client
-	 * wait for each other in one order and never deadlock. An update that waited on a delete finds the client gone.
+	 * #344 review: an update that waits on a delete of the same client finds the client gone once the delete
+	 * commits, rather than re-inserting it. The delete here has run all its statements before the update starts, so
+	 * this does not exercise the deadlock that a delete locking by id first could meet; that lock order (every
+	 * writer locks by client_id first) is checked by {@code RegisteredClientAdminDaoTest}.
 	 */
 	@Test
-	@DisplayName("#348: an update waiting on a delete of the same client finds it gone, without a deadlock")
+	@DisplayName("#348: an update waiting on a delete of the same client finds it gone")
 	void updateWaitingOnADeleteFindsTheClientGone() throws Exception {
 		String clientId = "delete-race-" + UUID.randomUUID().toString().substring(0, 8);
 		registeredClientRepository.save(RegisteredClient.withId(UUID.randomUUID().toString())
