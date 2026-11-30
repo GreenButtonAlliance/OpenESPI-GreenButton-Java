@@ -2,7 +2,7 @@
 
 ## Overview
 
-The OAuth2 Client Management API provides comprehensive CRUD operations for managing OAuth2 clients in the ESPI 4.0 Authorization Server. This API is designed for enterprise-grade deployments with support for bulk operations and NAESB ESPI 4.0 compliance.
+The OAuth2 Client Management API provides comprehensive CRUD operations for managing OAuth2 clients in the ESPI 4.0 Authorization Server. It also records the NAESB ESPI 4.0 data the Authorization Server keeps about each client.
 
 ## Authentication
 
@@ -11,8 +11,10 @@ All endpoints require `ROLE_ADMIN` or `ROLE_DC_ADMIN` authority.
 ## Base URL
 
 ```
-/api/v1/oauth2/clients
+/admin/oauth2/clients
 ```
+
+This is the Authorization Server's one admin client API (#344). It was `/api/v1/oauth2/clients` until #344 part 3, and the client delete was `OAuthAdminController`'s; both are here now. Review date: if no operator tool or admin portal uses this API by 2027-06-30, it is deprecated and retired.
 
 ## Endpoints
 
@@ -20,7 +22,7 @@ All endpoints require `ROLE_ADMIN` or `ROLE_DC_ADMIN` authority.
 
 Retrieve a paginated list of OAuth2 clients with filtering and sorting capabilities.
 
-**Endpoint:** `GET /api/v1/oauth2/clients`
+**Endpoint:** `GET /admin/oauth2/clients`
 
 **Parameters:**
 - `page` (optional): Page number (default: 0)
@@ -28,13 +30,13 @@ Retrieve a paginated list of OAuth2 clients with filtering and sorting capabilit
 - `sortBy` (optional): Sort field - client_id, client_name, client_id_issued_at or last_used_at (default: client_id); any other value is 400
 - `sortDirection` (optional): Sort direction - asc/desc (default: asc); any other value is 400
 - `status` (optional): Filter by the status in force - active/suspended/revoked (see Update Client Status); any other value is 400
-- `securityLevel` (optional): Filter by security level - standard/high/maximum
+- `securityLevel` (optional): Filter by security level - standard/high/maximum; any other value is 400
 - `espiVersion` (optional): Filter by ESPI version
 - `search` (optional): Text the client name or client ID contains; `%` and `_` match only themselves
 
 **Example Request:**
 ```http
-GET /api/v1/oauth2/clients?page=0&size=10&status=active&search=utility
+GET /admin/oauth2/clients?page=0&size=10&status=active&search=utility
 Authorization: Bearer <access_token>
 ```
 
@@ -57,7 +59,6 @@ Authorization: Bearer <access_token>
       "max_concurrent_sessions": 50,
       "created_by": "migration_v3_0_0",
       "last_used_at": "2024-01-15T10:30:00Z",
-      "failure_count": 0,
       "business_category": "Electric Utility",
       "certification_status": "self_certified",
       "service_territory": "State of California"
@@ -74,7 +75,7 @@ Authorization: Bearer <access_token>
 
 Create a new OAuth2 client with ESPI 4.0 compliance features.
 
-**Endpoint:** `POST /api/v1/oauth2/clients`
+**Endpoint:** `POST /admin/oauth2/clients`
 
 **Request Body:**
 ```json
@@ -136,7 +137,7 @@ milliseconds (13 digits), `_` and 8 hex digits. ESPI's `client_id` has at most 6
 
 Retrieve detailed information about a specific client.
 
-**Endpoint:** `GET /api/v1/oauth2/clients/{clientId}`
+**Endpoint:** `GET /admin/oauth2/clients/{clientId}`
 
 **Example Response:**
 ```json
@@ -162,7 +163,6 @@ Retrieve detailed information about a specific client.
   "max_concurrent_sessions": 10,
   "created_by": "admin_user",
   "last_used_at": "2024-01-15T11:45:00Z",
-  "failure_count": 0,
   "business_category": "Energy Data Platform",
   "certification_status": "gba_certified",
   "service_territory": "North America"
@@ -173,7 +173,7 @@ Retrieve detailed information about a specific client.
 
 Update an existing client's configuration.
 
-**Endpoint:** `PUT /api/v1/oauth2/clients/{clientId}`
+**Endpoint:** `PUT /admin/oauth2/clients/{clientId}`
 
 **Request Body:**
 ```json
@@ -210,7 +210,7 @@ refused with 400 `invalid_request` (#332).
 
 Update a client's status (activate, suspend, revoke).
 
-**Endpoint:** `PUT /api/v1/oauth2/clients/{clientId}/status`
+**Endpoint:** `PUT /admin/oauth2/clients/{clientId}/status`
 
 **Request Body:**
 ```json
@@ -239,8 +239,8 @@ holds the status asked for, `lock_duration_minutes` and the resulting `locked_un
 **A lock only ever restricts.** In the database, `client_status` is what only a status change ends, and
 `locked_until` is a lock that ends on its own: it suspends an `active` client while it runs and never ends a stored
 `suspended` or `revoked`. So a suspension with `lock_duration_minutes` is stored as `client_status = 'active'` with
-`locked_until` set, and a suspension without it as `suspended` with no lock. Anything else that sets a lock, such as
-a failure lockout (#353), may only extend one, never shorten it. A status change is the administrator's act and
+`locked_until` set, and a suspension without it as `suspended` with no lock. There is no failure lockout (#353);
+anything added later that sets a lock may only extend one, never shorten it. A status change is the administrator's act and
 replaces the client's earlier state, whatever it was: a timed suspension of a `revoked` client ends when its lock
 does, as setting the client `active` would end the revocation at once.
 
@@ -267,8 +267,9 @@ means no filter; any other value, including a blank one, is 400 `invalid_request
 - **`active`** again, or the end of a timed suspension: the client works again at once, and its unexpired tokens
   introspect as active again.
 
-While they last, `revoked` and `suspended` act the same. To end a client's tokens for good, delete the client
-(`DELETE /admin/oauth2/clients/{clientId}`, which deletes its authorizations).
+While they last, `revoked` and `suspended` act the same. To end a client's tokens for good, revoke them
+(`DELETE /admin/oauth2/clients/{clientId}/tokens`) or delete the client (`DELETE /admin/oauth2/clients/{clientId}`);
+both delete its authorizations.
 
 An unknown client
 is 404 whatever the body holds, as long as it is JSON of the right shape; the body's values are checked after the
@@ -276,6 +277,47 @@ client is found (#344). The audit record names the signed-in administrator; `upd
 the client and kept in the audit record's data, and without it the client records the administrator.
 
 The earlier `POST /api/v1/oauth2/clients/bulk` was removed (#344): change clients one at a time.
+
+### 6. Revoke a Client's Tokens
+
+Delete all of the client's authorizations, so that none of its access or refresh tokens works any longer and the
+Data Custodian's introspection reports them inactive (#349). The client stays registered and can be authorized again.
+
+**Endpoint:** `DELETE /admin/oauth2/clients/{clientId}/tokens`
+
+**Response:**
+```json
+{
+  "status": "revoked",
+  "client_id": "utility_admin_portal",
+  "authorizations_deleted": 3
+}
+```
+
+An unknown client, or one deleted meanwhile, is 404. The revocation is audited (`client_tokens_revoked`) under the
+signed-in administrator, with the number of authorizations deleted.
+
+### 7. Delete Client
+
+Delete the client with its authorizations, consents and ESPI application info.
+
+**Endpoint:** `DELETE /admin/oauth2/clients/{clientId}`
+
+**Response:**
+```json
+{
+  "status": "deleted",
+  "client_id": "utility_admin_portal",
+  "authorizations_deleted": 3
+}
+```
+
+An unknown client, or one deleted meanwhile, is 404. The delete is audited (`client_deleted`) under the signed-in
+administrator, with the number of authorizations deleted.
+
+An update, a status change, a token revocation and a delete of the same client never interleave: each locks the
+client's row, so one that finds the client deleted meanwhile is 404, and an update never brings a deleted client
+back (#348).
 
 ## ESPI 4.0 Compliance Features
 
@@ -372,8 +414,6 @@ espi:
     client-management:
       default-rate-limit-per-minute: 100
       default-max-concurrent-sessions: 5
-      max-failures-before-lock: 10
-      default-lock-duration-minutes: 60
       enable-automatic-cleanup: true
       enable-security-monitoring: true
 ```

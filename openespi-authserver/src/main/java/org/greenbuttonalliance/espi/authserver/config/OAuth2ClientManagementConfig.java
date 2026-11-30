@@ -58,15 +58,8 @@ public class OAuth2ClientManagementConfig {
     @Max(1000)
     private Integer defaultMaxConcurrentSessions = 5;
 
-    @NotNull
-    @Min(1)
-    @Max(100)
-    private Integer maxFailuresBeforeLock = 10;
-
-    @NotNull
-    @Min(1)
-    @Max(43200) // 30 days in minutes
-    private Integer defaultLockDurationMinutes = 60;
+    // #353: max-failures-before-lock and default-lock-duration-minutes were removed. Nothing read them: there is
+    // no failure lockout, and a suspension without lock_duration_minutes lasts until the client is set active.
 
     private boolean enableAutomaticCleanup = true;
     private boolean enableSecurityMonitoring = true;
@@ -102,22 +95,6 @@ public class OAuth2ClientManagementConfig {
 
     public void setDefaultMaxConcurrentSessions(Integer defaultMaxConcurrentSessions) {
         this.defaultMaxConcurrentSessions = defaultMaxConcurrentSessions;
-    }
-
-    public Integer getMaxFailuresBeforeLock() {
-        return maxFailuresBeforeLock;
-    }
-
-    public void setMaxFailuresBeforeLock(Integer maxFailuresBeforeLock) {
-        this.maxFailuresBeforeLock = maxFailuresBeforeLock;
-    }
-
-    public Integer getDefaultLockDurationMinutes() {
-        return defaultLockDurationMinutes;
-    }
-
-    public void setDefaultLockDurationMinutes(Integer defaultLockDurationMinutes) {
-        this.defaultLockDurationMinutes = defaultLockDurationMinutes;
     }
 
     public boolean isEnableAutomaticCleanup() {

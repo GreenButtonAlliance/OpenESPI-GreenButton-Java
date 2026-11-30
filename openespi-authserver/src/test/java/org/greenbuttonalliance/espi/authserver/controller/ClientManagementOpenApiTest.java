@@ -91,7 +91,7 @@ class ClientManagementOpenApiTest {
 	@DisplayName("#344: the list's sortBy enum is exactly the server's sort columns, and its size maximum the server's")
 	void listParametersMatchTheServer() throws Exception {
 		List<Map<String, Object>> parameters = (List<Map<String, Object>>)
-				child(spec(), "paths", "/api/v1/oauth2/clients", "get").get("parameters");
+				child(spec(), "paths", "/admin/oauth2/clients", "get").get("parameters");
 		Map<String, Map<String, Object>> schemas = new java.util.HashMap<>();
 		parameters.forEach(parameter -> schemas.put((String) parameter.get("name"),
 				(Map<String, Object>) parameter.get("schema")));
@@ -109,9 +109,9 @@ class ClientManagementOpenApiTest {
 		Map<String, Object> paths = child(spec(), "paths");
 
 		assertThat(List.of(
-				child(paths, "/api/v1/oauth2/clients", "post", "responses", "201", "content", "application/json",
+				child(paths, "/admin/oauth2/clients", "post", "responses", "201", "content", "application/json",
 						"schema").get("$ref"),
-				child(paths, "/api/v1/oauth2/clients/{clientId}", "put", "responses", "200", "content",
+				child(paths, "/admin/oauth2/clients/{clientId}", "put", "responses", "200", "content",
 						"application/json", "schema").get("$ref")))
 				.containsExactly("#/components/schemas/CreateClientResponse", "#/components/schemas/SuccessResponse");
 	}

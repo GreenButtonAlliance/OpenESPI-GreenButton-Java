@@ -117,10 +117,10 @@ class AuthorizationPurgeVendorPortabilityTest {
 			jdbc.update("INSERT INTO espi_application_info (client_id, client_name) VALUES (?, ?)",
 					"h2_delete_party", "h2_delete_party");
 
-			// deleteById relies on its caller's transaction, which Spring's proxy gives it in the AS
+			// deleteByClientId relies on its caller's transaction, which Spring's proxy gives it in the AS
 			RegisteredClientAdminDao.Deleted deleted = new TransactionTemplate(
 					new DataSourceTransactionManager(dataSource))
-					.execute(status -> new RegisteredClientAdminDao(jdbc).deleteById("h2-delete"));
+					.execute(status -> new RegisteredClientAdminDao(jdbc).deleteByClientId("h2_delete_party"));
 
 			assertThat(List.of(deleted.clients(), deleted.authorizations(),
 					count("SELECT COUNT(*) FROM oauth2_registered_client WHERE id = 'h2-delete'"),

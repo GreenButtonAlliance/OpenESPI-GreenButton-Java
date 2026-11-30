@@ -78,7 +78,8 @@ public class ClientManagementDTOs {
         @JsonProperty("client_name_prefix")
         private String clientNamePrefix;
 
-        @Size(max = 1000, message = "Client description must not exceed 1000 characters")
+        // #351: stored as espi_application_info.third_party_application_description, varchar(500) on MySQL and H2
+        @Size(max = 500, message = "Client description must not exceed 500 characters")
         @JsonProperty("client_description")
         private String clientDescription;
 
@@ -208,7 +209,7 @@ public class ClientManagementDTOs {
     }
 
     /**
-     * The fields {@code PUT /api/v1/oauth2/clients/{clientId}} applies. Client settings (PKCE, consent),
+     * The fields {@code PUT /admin/oauth2/clients/{clientId}} applies. Client settings (PKCE, consent),
      * authentication methods and grant types are not updatable here: a request naming them is refused (#332).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -389,9 +390,6 @@ public class ClientManagementDTOs {
         @JsonProperty("locked_until")
         private Instant lockedUntil;
 
-        @JsonProperty("failure_count")
-        private Integer failureCount;
-
         @JsonProperty("business_category")
         private String businessCategory;
 
@@ -446,9 +444,6 @@ public class ClientManagementDTOs {
 
         public Instant getLockedUntil() { return lockedUntil; }
         public void setLockedUntil(Instant lockedUntil) { this.lockedUntil = lockedUntil; }
-
-        public Integer getFailureCount() { return failureCount; }
-        public void setFailureCount(Integer failureCount) { this.failureCount = failureCount; }
 
         public String getBusinessCategory() { return businessCategory; }
         public void setBusinessCategory(String businessCategory) { this.businessCategory = businessCategory; }

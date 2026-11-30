@@ -141,7 +141,7 @@ curl -X POST http://localhost:8080/oauth2/token \
 ```bash
 # Get client list
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  http://localhost:8080/api/v1/oauth2/clients
+  http://localhost:8080/admin/oauth2/clients
 
 # Check user info
 curl -H "Authorization: Bearer YOUR_TOKEN" \

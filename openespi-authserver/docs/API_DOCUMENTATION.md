@@ -40,11 +40,11 @@ User-Agent: YourApp/1.0
 
 ## OAuth2 Client Management API
 
-### Base Path: `/api/v1/oauth2/clients`
+### Base Path: `/admin/oauth2/clients`
 
 #### 1. List OAuth2 Clients
 
-**Endpoint**: `GET /api/v1/oauth2/clients`
+**Endpoint**: `GET /admin/oauth2/clients`
 
 **Description**: Retrieve a paginated list of registered OAuth2 clients
 
@@ -58,7 +58,7 @@ User-Agent: YourApp/1.0
 
 **Request Example**:
 ```http
-GET /api/v1/oauth2/clients?page=0&size=10&sort=clientName&direction=ASC&espiCompliant=true
+GET /admin/oauth2/clients?page=0&size=10&sort=clientName&direction=ASC&espiCompliant=true
 Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
 Accept: application/json
 ```
@@ -111,7 +111,7 @@ Accept: application/json
 
 #### 2. Get Client by ID
 
-**Endpoint**: `GET /api/v1/oauth2/clients/{clientId}`
+**Endpoint**: `GET /admin/oauth2/clients/{clientId}`
 
 **Description**: Retrieve a specific OAuth2 client by ID
 
@@ -120,7 +120,7 @@ Accept: application/json
 
 **Request Example**:
 ```http
-GET /api/v1/oauth2/clients/espi-third-party-001
+GET /admin/oauth2/clients/espi-third-party-001
 Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
 Accept: application/json
 ```
@@ -158,7 +158,7 @@ Accept: application/json
 
 #### 3. Create New Client
 
-**Endpoint**: `POST /api/v1/oauth2/clients`
+**Endpoint**: `POST /admin/oauth2/clients`
 
 **Description**: Register a new OAuth2 client
 
@@ -203,7 +203,7 @@ only method is `none` is public: it gets no `client_secret`, always requires PKC
 
 #### 4. Update Client
 
-**Endpoint**: `PUT /api/v1/oauth2/clients/{clientId}`
+**Endpoint**: `PUT /admin/oauth2/clients/{clientId}`
 
 **Description**: Update an existing OAuth2 client
 
@@ -226,7 +226,7 @@ methods and grant types cannot be changed here: a request naming them, or any ot
 
 #### 5. Delete Client
 
-**Endpoint**: `DELETE /admin/oauth2/clients/{clientId}` (the client management API has no delete of its own)
+**Endpoint**: `DELETE /admin/oauth2/clients/{clientId}`
 
 **Description**: Permanently deletes an OAuth2 client, with its consents, its authorizations (so every token
 issued to it stops working at once), its ESPI application information, consent details and metrics. It cannot be
@@ -245,7 +245,8 @@ authorizations deleted. A client that does not exist, or was deleted meanwhile, 
 }
 ```
 
-The earlier `POST /api/v1/oauth2/clients/bulk` was removed (#344).
+The earlier `POST /api/v1/oauth2/clients/bulk` was removed (#344). The client API itself moved from
+`/api/v1/oauth2/clients` to `/admin/oauth2/clients` (#344).
 
 ## DataCustodian Integration API
 
@@ -625,7 +626,7 @@ token=eyJhbGciOiJSUzI1NiIs...&token_type_hint=access_token
   "error_description": "Human-readable error description",
   "error_uri": "https://docs.greenbuttonalliance.org/errors/error_code",
   "timestamp": "2024-01-16T15:30:00Z",
-  "path": "/api/v1/oauth2/clients",
+  "path": "/admin/oauth2/clients",
   "correlationId": "abc-123-def-456"
 }
 ```
@@ -675,7 +676,7 @@ token=eyJhbGciOiJSUzI1NiIs...&token_type_hint=access_token
   "error": "validation_error",
   "error_description": "Request validation failed",
   "timestamp": "2024-01-16T15:30:00Z",
-  "path": "/api/v1/oauth2/clients",
+  "path": "/admin/oauth2/clients",
   "correlationId": "abc-123-def-456",
   "details": [
     {

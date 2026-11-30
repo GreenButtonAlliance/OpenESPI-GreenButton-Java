@@ -75,7 +75,7 @@ graph TB
 | Endpoint Category | Base Path | Purpose |
 |------------------|-----------|---------|
 | **OAuth2 Standard** | `/oauth2/*` | Standard OAuth2 endpoints |
-| **Client Management** | `/api/v1/oauth2/clients` | OAuth2 client registration and management |
+| **Client Management** | `/admin/oauth2/clients` | OAuth2 client registration and management |
 | **DataCustodian Integration** | `/api/v1/datacustodian` | Integration with OpenESPI DataCustodian |
 | **OIDC UserInfo** | `/userinfo` | OpenID Connect user information with ESPI claims |
 

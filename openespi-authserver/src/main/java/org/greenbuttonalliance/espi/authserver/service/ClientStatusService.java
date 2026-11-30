@@ -19,21 +19,17 @@ package org.greenbuttonalliance.espi.authserver.service;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.JdbcUtils;
 import org.springframework.stereotype.Service;
 
-import java.sql.DatabaseMetaData;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
 
 /**
  * Whether a registered client may use the Authorization Server now (#345): the {@linkplain #statusInForce status in
  * force} of its {@code client_status} and {@code locked_until}, set through
- * {@code PUT /api/v1/oauth2/clients/{clientId}/status}, is {@code active}. Read from the database on every call, so
+ * {@code PUT /admin/oauth2/clients/{clientId}/status}, is {@code active}. Read from the database on every call, so
  * a suspension, a reactivation and the end of a lock take effect on the next request.
  *
  * <p>Asked at client authentication (the token, introspection and revocation endpoints), at the authorization
@@ -150,30 +146,5 @@ public class ClientStatusService {
 	public static Timestamp lockInForce(String status, Timestamp lockedUntil, Instant now) {
 		boolean storedActive = status == null || ACTIVE.equals(status);
 		return storedActive && lockedUntil != null && lockedUntil.toInstant().isAfter(now) ? lockedUntil : null;
-	}
-
-	/**
-	 * The parameter that writes {@code client_status} on the database {@code jdbcTemplate} uses. Read once, when the
-	 * caller is created, as {@code AuthorizationPurgeService.jsonParameterFor} is (#344 review).
-	 *
-	 * @throws IllegalStateException if the database product cannot be read
-	 */
-	public static String statusParameterFor(JdbcTemplate jdbcTemplate) {
-		try {
-			return statusParameterFor(JdbcUtils.extractDatabaseMetaData(
-					Objects.requireNonNull(jdbcTemplate.getDataSource(), "dataSource"),
-					DatabaseMetaData::getDatabaseProductName));
-		} catch (Exception e) {
-			throw new IllegalStateException("Could not determine the database product for client_status", e);
-		}
-	}
-
-	/**
-	 * PostgreSQL's {@code client_status} is the enum type {@code client_status_type} (V2), which refuses a text
-	 * parameter, so the text is cast to it (#345). MySQL's ENUM and H2's text column take the text as it is.
-	 */
-	public static String statusParameterFor(String databaseProductName) {
-		String product = databaseProductName == null ? "" : databaseProductName.toLowerCase(Locale.ROOT);
-		return product.contains("postgres") ? "CAST(? AS client_status_type)" : "?";
 	}
 }

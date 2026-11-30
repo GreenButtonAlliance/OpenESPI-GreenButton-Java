@@ -24,6 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.greenbuttonalliance.espi.authserver.repository.EnumParameters;
+import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
+import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
@@ -62,6 +65,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -74,9 +78,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("OAuth2ClientManagementController (#332)")
 class OAuth2ClientManagementControllerTest {
 
-	private static final String CLIENTS = "/api/v1/oauth2/clients";
+	private static final String CLIENTS = "/admin/oauth2/clients";
 
 	private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
+
+	/** The enum parameters of a database other than PostgreSQL: plain text. */
+	private static final EnumParameters H2 = EnumParameters.forDatabase("H2");
+
+	private static final EnumParameters POSTGRESQL = EnumParameters.forDatabase("PostgreSQL");
 
 	/** The clock client management shares with enforcement (#345 review); not on a whole second. */
 	private static final Instant NOW = Instant.parse("2030-01-01T12:00:00.750Z");
@@ -99,10 +108,15 @@ class OAuth2ClientManagementControllerTest {
 		when(passwordEncoder.encode(anyString())).thenAnswer(call -> "{encoded}" + call.getArgument(0));
 		// a client found by the lookup is still there when it is updated, unless a test says otherwise
 		when(jdbcTemplate.update(contains("UPDATE oauth2_registered_client"), any(Object[].class))).thenReturn(1);
+		// ... and its row can be locked (#348)
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of("id-tp"));
+		// the real service and DAO over the mocked database, so the SQL they send is what is verified
+		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2);
 		mockMvc = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
 						new AuditLogDao(jdbcTemplate, "?"),
-						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)), "?")).build();
+						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)),
+						new ClientAdminService(clients, dao), dao, H2)).build();
 		log.start();
 		controllerLogger.addAppender(log);
 	}
@@ -152,9 +166,9 @@ class OAuth2ClientManagementControllerTest {
 				.extracting(RegisteredClient::getClientSettings).extracting(ClientSettings::isRequireProofKey)
 				.isEqualTo(true);
 		verify(passwordEncoder, never()).encode(anyString());
-		// token_endpoint_auth_method, the 7th value of espi_application_info's INSERT, records the public client's none
-		verify(jdbcTemplate).update(contains("INSERT INTO espi_application_info"), any(), any(), any(), any(), any(),
-				any(), eq("none"), any(), any(), any(), any(), any(), any());
+		// token_endpoint_auth_method, the 4th value of espi_application_info's INSERT, records the public client's none
+		verify(jdbcTemplate).update(contains("INSERT INTO espi_application_info"), any(), any(), any(), eq("none"),
+				any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
@@ -645,6 +659,185 @@ class OAuth2ClientManagementControllerTest {
 		assertThat(saved()).satisfies(c -> assertThat(c.getClientName()).isEqualTo("Renamed"))
 				.extracting(RegisteredClient::getRedirectUris, collection(String.class))
 				.containsExactly("https://tp.example/new-cb");
+	}
+
+	@Test
+	@DisplayName("#348: an update of a client deleted after the lookup is 404, and the client is not re-inserted")
+	void updateOfAClientDeletedMeanwhileIsNotFound() throws Exception {
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of());
+
+		assertThat(update("{\"client_name\":\"Renamed\",\"rate_limit_per_minute\":5}")).returns(404, Result::status);
+		verify(clients, never()).save(any());
+		verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
+	}
+
+	@Test
+	@DisplayName("#348: the update is applied to the client as it is once locked, keeping another update made meanwhile")
+	void updateAppliesToTheClientReadAfterTheLock() throws Exception {
+		RegisteredClient changedMeanwhile = RegisteredClient.from(client()).scopes(scopes -> {
+			scopes.clear();
+			scopes.add("FB=4_5_16");
+		}).build();
+		when(clients.findByClientId("tp")).thenReturn(client(), changedMeanwhile);
+
+		assertThat(perform(put(CLIENTS + "/tp"), "{\"client_name\":\"Renamed\"}")).returns(200, Result::status);
+		assertThat(saved()).satisfies(c -> assertThat(c.getClientName()).isEqualTo("Renamed"))
+				.extracting(RegisteredClient::getScopes, collection(String.class)).containsExactly("FB=4_5_16");
+	}
+
+	@Test
+	@DisplayName("#344 review: an update is audited under the signed-in administrator, with the fields it set")
+	void updateIsAudited() throws Exception {
+		when(clients.findByClientId("tp")).thenReturn(client());
+
+		assertThat(perform(put(CLIENTS + "/tp").principal(() -> "admin-1"), """
+				{"scopes":["FB=4_5_16"],"redirect_uris":["https://tp.example/new-cb"],"updated_by":"claimed"}
+				""")).returns(200, Result::status);
+		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_updated"), eq("tp"),
+				eq("admin-1"), eq(true), eq("{\"fields\":[\"redirect_uris\",\"scopes\"],\"updated_by\":\"claimed\"}"));
+	}
+
+	@Test
+	@DisplayName("#344 review: every update records the client's name in the ESPI application info too")
+	void updateKeepsTheApplicationInfoName() throws Exception {
+		assertThat(List.of(update("{\"client_name\":\"Renamed\"}"), update("{\"scopes\":[\"FB=4_5_16\"]}")))
+				.extracting(Result::status).containsExactly(200, 200);
+		// the second update keeps the client's name (here the id, Spring's default), and writes it again, so a
+		// name that differed before is repaired
+		verify(jdbcTemplate).update("UPDATE espi_application_info SET client_name = ? WHERE client_id = ?",
+				"Renamed", "tp");
+		verify(jdbcTemplate).update("UPDATE espi_application_info SET client_name = ? WHERE client_id = ?",
+				"id-tp", "tp");
+	}
+
+	@Test
+	@DisplayName("#349: revoking a client's tokens deletes its authorizations, audited with the administrator and the count")
+	void revokingTokensDeletesTheClientsAuthorizations() throws Exception {
+		when(clients.findByClientId("tp")).thenReturn(client());
+		when(jdbcTemplate.update("DELETE FROM oauth2_authorization WHERE registered_client_id = ?", "id-tp"))
+				.thenReturn(3);
+
+		assertThat(perform(delete(CLIENTS + "/tp/tokens").principal(() -> "admin-1"), ""))
+				.returns(200, Result::status)
+				.extracting(Result::body, STRING).contains("\"status\":\"revoked\"").contains("\"client_id\":\"tp\"")
+				.contains("\"authorizations_deleted\":3");
+		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_tokens_revoked"), eq("tp"),
+				eq("admin-1"), eq(true), eq("{\"authorizations_deleted\":3}"));
+		verify(clients, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("#349: revoking the tokens of an unknown client, or one deleted after the lookup, is 404 and not audited")
+	void revokingTokensOfAMissingClientIsNotFound() throws Exception {
+		when(clients.findByClientId("tp")).thenReturn(client());
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of());
+
+		assertThat(List.of(perform(delete(CLIENTS + "/does-not-exist/tokens"), ""),
+				perform(delete(CLIENTS + "/tp/tokens"), "")))
+				.extracting(Result::status).containsExactly(404, 404);
+		verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
+	}
+
+	@Test
+	@DisplayName("#349: a failed token revocation is 500 without the exception's text")
+	void failedTokenRevocationDoesNotLeakTheError() throws Exception {
+		when(clients.findByClientId("tp")).thenReturn(client());
+		when(jdbcTemplate.update("DELETE FROM oauth2_authorization WHERE registered_client_id = ?", "id-tp"))
+				.thenThrow(new org.springframework.dao.DataAccessResourceFailureException("connection to db-7 lost"));
+
+		assertThat(perform(delete(CLIENTS + "/tp/tokens"), "")).returns(500, Result::status)
+				.extracting(Result::body, STRING).contains("Failed to revoke client tokens").doesNotContain("db-7");
+		verify(jdbcTemplate, never()).update(contains("INSERT INTO oauth2_audit_log"), any(Object[].class));
+	}
+
+	@Test
+	@DisplayName("#344: deleting a client deletes it with its authorizations, audited with the administrator and the count")
+	void deleteRemovesTheClient() throws Exception {
+		lockOnly("tp");
+		when(jdbcTemplate.update("DELETE FROM oauth2_authorization WHERE registered_client_id = ?", "id-tp"))
+				.thenReturn(3);
+		when(jdbcTemplate.update("DELETE FROM oauth2_registered_client WHERE id = ?", "id-tp")).thenReturn(1);
+
+		assertThat(perform(delete(CLIENTS + "/tp").principal(() -> "admin-1"), "")).returns(200, Result::status)
+				.extracting(Result::body, STRING).contains("\"status\":\"deleted\"").contains("\"client_id\":\"tp\"")
+				.contains("\"authorizations_deleted\":3");
+		// #344 review: the delete locks the client named in the path, by client_id
+		verify(jdbcTemplate).queryForList("SELECT id FROM oauth2_registered_client WHERE client_id = ? FOR UPDATE",
+				String.class, "tp");
+		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_deleted"), eq("tp"),
+				eq("admin-1"), eq(true), eq("{\"authorizations_deleted\":3}"));
+	}
+
+	@Test
+	@DisplayName("#344: deleting a client that is not there (unknown, or deleted meanwhile: the lock finds no row) is"
+			+ " 404 and not audited")
+	void deleteOfAMissingClientIsNotFound() throws Exception {
+		lockOnly("tp");
+
+		assertThat(perform(delete(CLIENTS + "/does-not-exist"), "")).returns(404, Result::status);
+		verify(jdbcTemplate).queryForList(contains("FOR UPDATE"), eq(String.class), eq("does-not-exist"));
+		verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
+	}
+
+	@Test
+	@DisplayName("#344: a failed delete is 500 without the exception's text")
+	void failedDeleteDoesNotLeakTheError() throws Exception {
+		lockOnly("tp");
+		when(jdbcTemplate.update("DELETE FROM oauth2_authorization WHERE registered_client_id = ?", "id-tp"))
+				.thenThrow(new org.springframework.dao.DataAccessResourceFailureException("connection to db-7 lost"));
+
+		assertThat(perform(delete(CLIENTS + "/tp"), "")).returns(500, Result::status)
+				.extracting(Result::body, STRING).contains("Failed to delete client").doesNotContain("db-7");
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"securityLevel=bogus", "securityLevel=High", "securityLevel=standard,high"})
+	@DisplayName("#351: the list refuses a security level it does not have, before any query")
+	void listRefusesAnUnknownSecurityLevel(String query) throws Exception {
+		assertThat(perform(get(CLIENTS + "?" + query), "")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request").contains("securityLevel");
+		verifyNoInteractions(jdbcTemplate);
+	}
+
+	@ParameterizedTest(name = "''{0}''")
+	@ValueSource(strings = {" ", "\t"})
+	@DisplayName("#351: the list refuses a blank security level, as it does a blank status")
+	void listRefusesABlankSecurityLevel(String level) throws Exception {
+		assertThat(perform(get(CLIENTS).param("securityLevel", level), "")).returns(400, Result::status);
+		verifyNoInteractions(jdbcTemplate);
+	}
+
+	@Test
+	@DisplayName("#351: on PostgreSQL the list's security level filter is cast to the column's enum type")
+	void securityLevelFilterIsCastOnPostgreSql() throws Exception {
+		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, POSTGRESQL);
+		MockMvc postgres = MockMvcBuilders.standaloneSetup(
+				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
+						new AuditLogDao(jdbcTemplate, "?"),
+						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)),
+						new ClientAdminService(clients, dao), dao, POSTGRESQL)).build();
+
+		assertThat(postgres.perform(get(CLIENTS + "?securityLevel=high")).andReturn().getResponse().getStatus())
+				.isEqualTo(200);
+		verify(jdbcTemplate).queryForObject(contains("AND c.security_level = CAST(? AS security_level_type)"),
+				eq(Long.class), eq("high"));
+	}
+
+	@Test
+	@DisplayName("#351: the list's security levels are exactly those the create and update requests' @Pattern takes")
+	void securityLevelFilterMatchesTheRequests() throws Exception {
+		String expected = "^(" + String.join("|", OAuth2ClientManagementController.SECURITY_LEVELS) + ")$";
+		assertThat(List.of(ClientManagementDTOs.CreateClientRequest.class, ClientManagementDTOs.UpdateClientRequest.class))
+				.extracting(type -> type.getDeclaredField("securityLevel")
+						.getAnnotation(jakarta.validation.constraints.Pattern.class).regexp())
+				.containsOnly(expected);
+	}
+
+	/** Only the client {@code clientId} can be locked (and has the id {@code id-tp}); any other is not there. */
+	private void lockOnly(String clientId) {
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of());
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), eq(clientId)))
+				.thenReturn(List.of("id-tp"));
 	}
 
 	private static RegisteredClient client() {

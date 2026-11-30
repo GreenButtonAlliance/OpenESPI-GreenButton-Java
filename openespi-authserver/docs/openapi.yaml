@@ -46,7 +46,7 @@ security:
 
 paths:
   # OAuth2 Client Management API
-  /api/v1/oauth2/clients:
+  /admin/oauth2/clients:
     get:
       tags:
         - OAuth2 Client Management
@@ -150,7 +150,7 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
-  /api/v1/oauth2/clients/{clientId}:
+  /admin/oauth2/clients/{clientId}:
     get:
       tags:
         - OAuth2 Client Management
@@ -643,7 +643,7 @@ components:
             Absent or null gives the default espi_client; an empty or blank value is refused.
         client_description:
           type: string
-          maxLength: 1000
+          maxLength: 500
         authentication_methods:
           type: array
           description: >-
@@ -1250,7 +1250,7 @@ components:
             error: "invalid_request"
             error_description: "The request is malformed"
             timestamp: "2024-01-16T15:30:00Z"
-            path: "/api/v1/oauth2/clients"
+            path: "/admin/oauth2/clients"
 
     Unauthorized:
       description: Unauthorized
