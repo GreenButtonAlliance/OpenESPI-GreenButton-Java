@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The admin client API's writes to {@code oauth2_registered_client} and {@code espi_application_info} that are not
@@ -55,6 +56,12 @@ public class RegisteredClientAdminDao {
 
     static final String LOCK_BY_ID_SQL =
             "SELECT " + ID_COLUMN + " FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ? FOR UPDATE";
+
+    static final String LOCK_BY_CLIENT_ID_SQL =
+            "SELECT " + ID_COLUMN + " FROM oauth2_registered_client WHERE client_id = ? FOR UPDATE";
+
+    static final String RENAME_APPLICATION_INFO_SQL =
+            "UPDATE espi_application_info SET client_name = ? WHERE client_id = ?";
 
     static final String DELETE_AUTHORIZATIONS_SQL =
             "DELETE FROM oauth2_authorization WHERE registered_client_id = ?";
@@ -114,16 +121,28 @@ public class RegisteredClientAdminDao {
     }
 
     /**
-     * Locks the client's row until the transaction ends, so that no other administrator's update, status change,
-     * token revocation or delete of the same client runs meanwhile (#348, #349). Must run in the caller's
-     * transaction; outside one the lock would end at once.
+     * Locks the client's row until the transaction ends, so that no other administrator's update, token revocation
+     * or delete of the same client runs meanwhile (#348, #349). Must run in the caller's transaction, and as its
+     * <b>first</b> statement (#344 review): on MySQL (InnoDB, REPEATABLE READ) the first plain read of a
+     * transaction fixes the snapshot every later plain read sees, so a client read before the lock would be read
+     * again, after it, as it was before another administrator's committed change.
      *
-     * @param id the primary-key {@code id}, not the OAuth2 {@code client_id}
-     * @return whether the client still exists
+     * @param clientId the OAuth2 {@code client_id}
+     * @return the client's primary-key {@code id}, or empty if there is no such client
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean lockById(String id) {
-        return !jdbcTemplate.queryForList(LOCK_BY_ID_SQL, String.class, id).isEmpty();
+    public Optional<String> lockByClientId(String clientId) {
+        return jdbcTemplate.queryForList(LOCK_BY_CLIENT_ID_SQL, String.class, clientId).stream().findFirst();
+    }
+
+    /**
+     * Records a client's new name in its ESPI application info as well (#344 review), so the two never differ.
+     * Must run in the transaction that renamed the client. A client with no application info (one not created
+     * through the admin API) changes nothing.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void renameApplicationInfo(String clientId, String clientName) {
+        jdbcTemplate.update(RENAME_APPLICATION_INFO_SQL, clientName, clientId);
     }
 
     /**

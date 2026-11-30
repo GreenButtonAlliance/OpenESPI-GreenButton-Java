@@ -109,7 +109,7 @@ class OAuth2ClientManagementControllerTest {
 		// a client found by the lookup is still there when it is updated, unless a test says otherwise
 		when(jdbcTemplate.update(contains("UPDATE oauth2_registered_client"), any(Object[].class))).thenReturn(1);
 		// ... and its row can be locked (#348)
-		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of("locked"));
+		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of("id-tp"));
 		// the real service and DAO over the mocked database, so the SQL they send is what is verified
 		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2);
 		mockMvc = MockMvcBuilders.standaloneSetup(
@@ -683,6 +683,28 @@ class OAuth2ClientManagementControllerTest {
 		assertThat(perform(put(CLIENTS + "/tp"), "{\"client_name\":\"Renamed\"}")).returns(200, Result::status);
 		assertThat(saved()).satisfies(c -> assertThat(c.getClientName()).isEqualTo("Renamed"))
 				.extracting(RegisteredClient::getScopes, collection(String.class)).containsExactly("FB=4_5_16");
+	}
+
+	@Test
+	@DisplayName("#344 review: an update is audited under the signed-in administrator, with the fields it set")
+	void updateIsAudited() throws Exception {
+		when(clients.findByClientId("tp")).thenReturn(client());
+
+		assertThat(perform(put(CLIENTS + "/tp").principal(() -> "admin-1"), """
+				{"scopes":["FB=4_5_16"],"redirect_uris":["https://tp.example/new-cb"],"updated_by":"claimed"}
+				""")).returns(200, Result::status);
+		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_updated"), eq("tp"),
+				eq("admin-1"), eq(true), eq("{\"fields\":[\"redirect_uris\",\"scopes\"],\"updated_by\":\"claimed\"}"));
+	}
+
+	@Test
+	@DisplayName("#344 review: a rename is recorded in the ESPI application info too; an update without one leaves it")
+	void renameKeepsTheApplicationInfoName() throws Exception {
+		assertThat(List.of(update("{\"client_name\":\"Renamed\"}"), update("{\"scopes\":[\"FB=4_5_16\"]}")))
+				.extracting(Result::status).containsExactly(200, 200);
+		verify(jdbcTemplate).update("UPDATE espi_application_info SET client_name = ? WHERE client_id = ?",
+				"Renamed", "tp");
+		verify(jdbcTemplate).update(contains("UPDATE espi_application_info"), any(Object[].class));
 	}
 
 	@Test

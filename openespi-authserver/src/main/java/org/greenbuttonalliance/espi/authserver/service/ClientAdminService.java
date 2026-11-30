@@ -28,6 +28,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.function.UnaryOperator;
 
@@ -35,9 +36,11 @@ import java.util.function.UnaryOperator;
  * The admin client API's changes to a client that write more than one row, each in one transaction (#344):
  * creating a client with its ESPI data, updating it, and revoking its tokens.
  *
- * <p>An update and a token revocation lock the client's row first ({@link RegisteredClientAdminDao#lockById}), as a
- * delete does. A client deleted meanwhile is then not found (#348, #349), rather than an update re-inserting it:
- * Spring's {@code JdbcRegisteredClientRepository.save} INSERTs when it finds no row with the client's id.
+ * <p>An update and a token revocation lock the client's row first ({@link RegisteredClientAdminDao#lockByClientId}),
+ * as a delete does, before any other statement of their transaction. A client deleted meanwhile is then not found
+ * (#348, #349), rather than an update re-inserting it: Spring's {@code JdbcRegisteredClientRepository.save} INSERTs
+ * when it finds no row with the client's id. And an update applies to the client as it is once locked, never to
+ * an earlier read of it, on MySQL's REPEATABLE READ too (#344 review).
  */
 @Service
 public class ClientAdminService {
@@ -75,11 +78,21 @@ public class ClientAdminService {
 	@Transactional
 	public boolean update(String clientId, UnaryOperator<RegisteredClient> change, Compliance compliance,
 						  String updatedBy) {
-		RegisteredClient client = lockedClient(clientId);
+		// #344 review: the lock is the transaction's first statement, so the client is read after it (see
+		// RegisteredClientAdminDao.lockByClientId)
+		if (dao.lockByClientId(clientId).isEmpty()) {
+			return false;
+		}
+		RegisteredClient client = registeredClientRepository.findByClientId(clientId);
 		if (client == null) {
 			return false;
 		}
-		registeredClientRepository.save(change.apply(client));
+		RegisteredClient updated = change.apply(client);
+		registeredClientRepository.save(updated);
+		// #344 review: the application info keeps the client's name
+		if (!Objects.equals(updated.getClientName(), client.getClientName())) {
+			dao.renameApplicationInfo(clientId, updated.getClientName());
+		}
 		if (compliance != null) {
 			dao.updateCompliance(clientId, compliance, updatedBy);
 		}
@@ -94,16 +107,8 @@ public class ClientAdminService {
 	 */
 	@Transactional
 	public OptionalInt revokeTokens(String clientId) {
-		RegisteredClient client = lockedClient(clientId);
-		return client == null ? OptionalInt.empty() : OptionalInt.of(dao.deleteAuthorizations(client.getId()));
-	}
-
-	/** The client, read again once its row is locked; null if it does not exist or was deleted meanwhile. */
-	private RegisteredClient lockedClient(String clientId) {
-		RegisteredClient client = registeredClientRepository.findByClientId(clientId);
-		if (client == null || !dao.lockById(client.getId())) {
-			return null;
-		}
-		return registeredClientRepository.findByClientId(clientId);
+		return dao.lockByClientId(clientId)
+				.map(id -> OptionalInt.of(dao.deleteAuthorizations(id)))
+				.orElseGet(OptionalInt::empty);
 	}
 }

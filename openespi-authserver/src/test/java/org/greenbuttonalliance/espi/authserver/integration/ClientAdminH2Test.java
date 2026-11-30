@@ -145,6 +145,9 @@ class ClientAdminH2Test {
 				.containsExactlyInAnyOrderEntriesOf(Map.of("CLIENT_NAME", "Renamed", "SECURITY_LEVEL", "maximum",
 						"RATE_LIMIT_PER_MINUTE", 200, "UPDATED_BY", "admin-2"));
 		assertThat(clients.findByClientId("no-such-client")).isNull();
+		// #344 review: the application info keeps the client's name
+		assertThat(jdbc.queryForObject("SELECT client_name FROM espi_application_info WHERE client_id = ?",
+				String.class, client.getClientId())).isEqualTo("Renamed");
 	}
 
 	@Test

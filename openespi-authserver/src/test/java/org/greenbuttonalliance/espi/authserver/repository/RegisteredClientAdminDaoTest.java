@@ -109,6 +109,18 @@ class RegisteredClientAdminDaoTest {
 	}
 
 	@Test
+	@DisplayName("#344 review: the lock is taken by client_id with FOR UPDATE, and gives the client's id")
+	void locksByClientId() {
+		when(jdbcTemplate.queryForList(RegisteredClientAdminDao.LOCK_BY_CLIENT_ID_SQL, String.class, "tp"))
+				.thenReturn(List.of("id-tp"));
+
+		assertThat(RegisteredClientAdminDao.LOCK_BY_CLIENT_ID_SQL)
+				.isEqualTo("SELECT id FROM oauth2_registered_client WHERE client_id = ? FOR UPDATE");
+		assertThat(List.of(dao.lockByClientId("tp"), dao.lockByClientId("gone")))
+				.containsExactly(java.util.Optional.of("id-tp"), java.util.Optional.empty());
+	}
+
+	@Test
 	@DisplayName("#349: the client's authorizations are deleted by its id, and the count returned")
 	void deletesTheClientsAuthorizations() {
 		when(jdbcTemplate.update(RegisteredClientAdminDao.DELETE_AUTHORIZATIONS_SQL, "id-1")).thenReturn(2);

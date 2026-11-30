@@ -83,9 +83,8 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 │  • /oauth2/register            (RFC 7591 client registration)│
 │                                                             │
 │  Admin Endpoints:                                           │
-│  • /admin/oauth2/tokens        (Token management)          │
+│  • /admin/oauth2/tokens        (Token revocation)          │
 │  • /admin/oauth2/clients       (Client management)         │
-│  • /admin/oauth2/authorizations (Authorization management) │
 ├─────────────────────────────────────────────────────────────┤
 │  ESPI Components:                                           │
 │  • EspiTokenCustomizer         (JWT token enhancement)     │
@@ -312,13 +311,17 @@ scope=DataCustodian_Admin_Access
 
 ### Administrative APIs
 
-- `GET /admin/oauth2/tokens` - List active tokens
 - `DELETE /admin/oauth2/tokens/{tokenId}` - Revoke token
-- `GET /admin/oauth2/clients` - List registered clients
+- `GET /admin/oauth2/clients` - List registered clients (paged, filtered)
+- `POST /admin/oauth2/clients` - Create a client
 - `GET /admin/oauth2/clients/{clientId}` - Get specific client
+- `PUT /admin/oauth2/clients/{clientId}` - Update a client
+- `PUT /admin/oauth2/clients/{clientId}/status` - Suspend, revoke or reactivate a client
 - `DELETE /admin/oauth2/clients/{clientId}` - Delete client
 - `DELETE /admin/oauth2/clients/{clientId}/tokens` - Revoke all client tokens
-- `GET /admin/oauth2/authorizations` - List authorizations
+
+The client API is one controller since #344 (it was `/api/v1/oauth2/clients`); see
+[docs/OAUTH2_CLIENT_MANAGEMENT_API.md](docs/OAUTH2_CLIENT_MANAGEMENT_API.md).
 
 ## Dynamic Client Registration
 

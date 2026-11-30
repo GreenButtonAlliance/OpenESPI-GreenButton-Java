@@ -688,6 +688,10 @@ public class OAuth2ClientManagementController {
                     updatedBy(request.getUpdatedBy(), principal))) {
                 return ResponseEntity.notFound().build();
             }
+            // #344 review: an update can change where codes are sent (redirect URIs) and what may be asked for
+            // (scopes), so it is audited under the signed-in administrator, with the fields it changed
+            auditLog.record("client_updated", clientId, principal == null ? null : principal.getName(), true,
+                    updateAuditData(request));
 
             logger.info("Successfully updated client: {}", clientId);
             return ResponseEntity.ok(new SuccessResponse("Client updated successfully"));
@@ -841,6 +845,38 @@ public class OAuth2ClientManagementController {
     }
 
     // Helper methods
+
+    /**
+     * What an update's audit record holds (#344 review): the names of the fields it set, in name order, and the
+     * body's {@code updated_by}, which is only a claim and so is kept as data, as for a status change.
+     */
+    static Map<String, Object> updateAuditData(UpdateClientRequest request) {
+        List<String> fields = new ArrayList<>();
+        if (request.getClientName() != null) {
+            fields.add("client_name");
+        }
+        if (request.getMaxConcurrentSessions() != null) {
+            fields.add("max_concurrent_sessions");
+        }
+        if (request.getRateLimitPerMinute() != null) {
+            fields.add("rate_limit_per_minute");
+        }
+        if (request.getRedirectUris() != null) {
+            fields.add("redirect_uris");
+        }
+        if (request.getScopes() != null) {
+            fields.add("scopes");
+        }
+        if (request.getSecurityLevel() != null) {
+            fields.add("security_level");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("fields", fields);
+        if (StringUtils.hasText(request.getUpdatedBy())) {
+            data.put("updated_by", request.getUpdatedBy());
+        }
+        return data;
+    }
 
     /** The client with the update's name, redirect URIs and scopes, each only when given. */
     static RegisteredClient updated(RegisteredClient client, UpdateClientRequest request) {

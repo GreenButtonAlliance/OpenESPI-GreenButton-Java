@@ -147,7 +147,7 @@ with 400 `invalid_request`.
 Use the Client Management API for programmatic registration:
 
 ```http
-POST /api/v1/oauth2/clients
+POST /admin/oauth2/clients
 Authorization: Bearer your-admin-token
 Content-Type: application/json
 

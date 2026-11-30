@@ -686,8 +686,7 @@ espi:
 
 These admin REST APIs accept a client_credentials bearer token:
 
-- `/admin/**`
-- `/api/v1/oauth2/clients/**`
+- `/admin/**` (including the client API, `/admin/oauth2/clients`, #344)
 - `/api/v1/certificates/**`
 - `/api/v1/datacustodian/**`
 
@@ -740,7 +739,7 @@ A browser session reaches the admin paths only if it has **all** of the followin
 - the password factor (form login at `/login`)
 - the passkey factor (WebAuthn)
 
-The admin paths are `/admin/**`, `/api/v1/admin/**`, `/api/v1/oauth2/clients/**`, `/api/v1/certificates/**`, `/api/v1/datacustodian/**` and `/connect/**`.
+The admin paths are `/admin/**` (the client API is `/admin/oauth2/clients`, #344), `/api/v1/admin/**`, `/api/v1/certificates/**`, `/api/v1/datacustodian/**` and `/connect/**`.
 
 The MFA requirement applies to these paths only. The OAuth2 protocol endpoints, the delegated customer flow, introspection and the `espi_admin` bearer chain are unaffected.
 

@@ -643,7 +643,7 @@ components:
             Absent or null gives the default espi_client; an empty or blank value is refused.
         client_description:
           type: string
-          maxLength: 1000
+          maxLength: 500
         authentication_methods:
           type: array
           description: >-
