@@ -26,9 +26,9 @@ import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminD
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.function.UnaryOperator;
 
@@ -41,6 +41,10 @@ import java.util.function.UnaryOperator;
  * (#348, #349), rather than an update re-inserting it: Spring's {@code JdbcRegisteredClientRepository.save} INSERTs
  * when it finds no row with the client's id. And an update applies to the client as it is once locked, never to
  * an earlier read of it, on MySQL's REPEATABLE READ too (#344 review).
+ *
+ * <p>The update and the token revocation always run in a transaction of their own ({@code REQUIRES_NEW}, #344
+ * review): joined to a caller's transaction that had already read the client, the lock would no longer be the
+ * first statement, and on MySQL the read after it would see that earlier snapshot.
  */
 @Service
 public class ClientAdminService {
@@ -75,7 +79,7 @@ public class ClientAdminService {
 	 * @param updatedBy  who made the change; recorded with the ESPI columns
 	 * @return false if the client does not exist (or no longer does), in which case nothing is written
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public boolean update(String clientId, UnaryOperator<RegisteredClient> change, Compliance compliance,
 						  String updatedBy) {
 		// #344 review: the lock is the transaction's first statement, so the client is read after it (see
@@ -89,10 +93,9 @@ public class ClientAdminService {
 		}
 		RegisteredClient updated = change.apply(client);
 		registeredClientRepository.save(updated);
-		// #344 review: the application info keeps the client's name
-		if (!Objects.equals(updated.getClientName(), client.getClientName())) {
-			dao.renameApplicationInfo(clientId, updated.getClientName());
-		}
+		// #344 review: the application info keeps the client's name, written on every update so a name that
+		// differed before is repaired too
+		dao.renameApplicationInfo(clientId, updated.getClientName());
 		if (compliance != null) {
 			dao.updateCompliance(clientId, compliance, updatedBy);
 		}
@@ -105,7 +108,7 @@ public class ClientAdminService {
 	 *
 	 * @return how many authorizations were deleted, or empty if the client does not exist
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public OptionalInt revokeTokens(String clientId) {
 		return dao.lockByClientId(clientId)
 				.map(id -> OptionalInt.of(dao.deleteAuthorizations(id)))

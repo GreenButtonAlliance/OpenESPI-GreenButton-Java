@@ -275,7 +275,7 @@ class MySqlTestcontainersIntegrationTest {
             clientRepository.save(client);
 
             // When
-            registeredClientAdminDao.deleteById(client.getId());
+            registeredClientAdminDao.deleteByClientId(client.getClientId());
             RegisteredClient retrieved = clientRepository.findByClientId(client.getClientId());
 
             // Then
@@ -303,7 +303,7 @@ class MySqlTestcontainersIntegrationTest {
                     "consent-" + client.getId(), client.getId(), "customer-344", AuthorizationPurgeFixtures.SCOPES);
 
             // When
-            RegisteredClientAdminDao.Deleted deleted = registeredClientAdminDao.deleteById(client.getId());
+            RegisteredClientAdminDao.Deleted deleted = registeredClientAdminDao.deleteByClientId(client.getClientId());
 
             // Then
             assertThat(List.of(deleted.clients(), deleted.authorizations(),

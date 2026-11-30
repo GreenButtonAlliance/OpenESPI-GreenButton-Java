@@ -17,6 +17,7 @@
 package org.greenbuttonalliance.espi.authserver.integration;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
 import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -123,6 +124,56 @@ class ClientSuspensionMySqlIntegrationTest extends AbstractAuthserverIntegration
 					.returns("Renamed", RegisteredClient::getClientName)
 					.extracting(RegisteredClient::getRedirectUris, InstanceOfAssertFactories.collection(String.class))
 					.containsExactly("https://tp.example/after");
+		} finally {
+			release.countDown();
+			threads.shutdownNow();
+		}
+	}
+
+	@Autowired
+	private RegisteredClientAdminDao clientAdminDao;
+
+	/**
+	 * #344 review: every writer locks the client by client_id first, so an update and a delete of the same client
+	 * wait for each other in one order and never deadlock. An update that waited on a delete finds the client gone.
+	 */
+	@Test
+	@DisplayName("#348: an update waiting on a delete of the same client finds it gone, without a deadlock")
+	void updateWaitingOnADeleteFindsTheClientGone() throws Exception {
+		String clientId = "delete-race-" + UUID.randomUUID().toString().substring(0, 8);
+		registeredClientRepository.save(RegisteredClient.withId(UUID.randomUUID().toString())
+				.clientId(clientId)
+				.clientSecret("{noop}" + clientId + "-secret")
+				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+				.scope("FB=34_35")
+				.build());
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		CountDownLatch deleted = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		ExecutorService threads = Executors.newFixedThreadPool(2);
+		try {
+			// another administrator deletes the client, and commits when released
+			Future<RegisteredClientAdminDao.Deleted> delete = threads.submit(() -> transaction.execute(status -> {
+				RegisteredClientAdminDao.Deleted result = clientAdminDao.deleteByClientId(clientId);
+				deleted.countDown();
+				try {
+					release.await(30, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return result;
+			}));
+			assertThat(deleted.await(30, TimeUnit.SECONDS)).isTrue();
+
+			Future<Boolean> rename = threads.submit(() -> clientAdmin.update(clientId,
+					current -> RegisteredClient.from(current).clientName("Renamed").build(), null, "admin-344"));
+			waitUntilALockIsAwaited(clientId);
+			release.countDown();
+
+			assertThat(delete.get(30, TimeUnit.SECONDS)).returns(1, RegisteredClientAdminDao.Deleted::clients);
+			assertThat(rename.get(30, TimeUnit.SECONDS)).isFalse();
+			assertThat(registeredClientRepository.findByClientId(clientId)).isNull();
 		} finally {
 			release.countDown();
 			threads.shutdownNow();

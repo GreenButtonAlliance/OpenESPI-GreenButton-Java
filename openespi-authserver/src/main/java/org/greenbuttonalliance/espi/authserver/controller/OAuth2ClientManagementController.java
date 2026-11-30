@@ -791,13 +791,9 @@ public class OAuth2ClientManagementController {
     @DeleteMapping("/{clientId}")
     public ResponseEntity<?> deleteClient(@PathVariable @NotBlank String clientId, Principal principal) {
         try {
-            RegisteredClient client = registeredClientRepository.findByClientId(clientId);
-            if (client == null) {
-                return ResponseEntity.notFound().build();
-            }
-
-            RegisteredClientAdminDao.Deleted deleted = clientAdminDao.deleteById(client.getId());
-            // #344 review: deleted meanwhile (by another administrator) is not a success of this request
+            // #344 review: locked by client_id, as an update and a token revocation lock it, so the two never
+            // deadlock. An unknown client, or one deleted meanwhile by another administrator, is 404.
+            RegisteredClientAdminDao.Deleted deleted = clientAdminDao.deleteByClientId(clientId);
             if (deleted.clients() == 0) {
                 return ResponseEntity.notFound().build();
             }

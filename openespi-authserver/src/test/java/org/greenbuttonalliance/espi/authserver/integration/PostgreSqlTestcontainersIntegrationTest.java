@@ -229,7 +229,7 @@ class PostgreSqlTestcontainersIntegrationTest {
             insertMetricsAndConsentDetails(client);
 
             // When
-            RegisteredClientAdminDao.Deleted deleted = registeredClientAdminDao.deleteById(client.getId());
+            RegisteredClientAdminDao.Deleted deleted = registeredClientAdminDao.deleteByClientId(client.getClientId());
 
             // Then
             assertThat(List.of(deleted.clients(), deleted.authorizations(),

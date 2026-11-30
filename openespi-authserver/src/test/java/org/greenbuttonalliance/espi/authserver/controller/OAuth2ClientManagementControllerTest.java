@@ -698,13 +698,16 @@ class OAuth2ClientManagementControllerTest {
 	}
 
 	@Test
-	@DisplayName("#344 review: a rename is recorded in the ESPI application info too; an update without one leaves it")
-	void renameKeepsTheApplicationInfoName() throws Exception {
+	@DisplayName("#344 review: every update records the client's name in the ESPI application info too")
+	void updateKeepsTheApplicationInfoName() throws Exception {
 		assertThat(List.of(update("{\"client_name\":\"Renamed\"}"), update("{\"scopes\":[\"FB=4_5_16\"]}")))
 				.extracting(Result::status).containsExactly(200, 200);
+		// the second update keeps the client's name (here the id, Spring's default), and writes it again, so a
+		// name that differed before is repaired
 		verify(jdbcTemplate).update("UPDATE espi_application_info SET client_name = ? WHERE client_id = ?",
 				"Renamed", "tp");
-		verify(jdbcTemplate).update(contains("UPDATE espi_application_info"), any(Object[].class));
+		verify(jdbcTemplate).update("UPDATE espi_application_info SET client_name = ? WHERE client_id = ?",
+				"id-tp", "tp");
 	}
 
 	@Test

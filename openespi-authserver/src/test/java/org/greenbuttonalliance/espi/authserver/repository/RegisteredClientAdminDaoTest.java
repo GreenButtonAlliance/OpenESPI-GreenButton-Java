@@ -40,33 +40,27 @@ class RegisteredClientAdminDaoTest {
 	private final RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, EnumParameters.forDatabase("H2"));
 
 	@Test
-	@DisplayName("the client row is read with FOR UPDATE, so a new authorization's foreign-key check waits")
-	void theClientRowIsLocked() {
-		assertThat(RegisteredClientAdminDao.LOCK_BY_ID_SQL)
-				.isEqualTo("SELECT id FROM oauth2_registered_client WHERE id = ? FOR UPDATE");
-	}
-
-	@Test
 	@DisplayName("a client already deleted runs no DELETE and reports nothing deleted")
 	void aClientAlreadyGoneDeletesNothing() {
-		when(jdbcTemplate.queryForList(RegisteredClientAdminDao.LOCK_BY_ID_SQL, String.class, "gone"))
+		when(jdbcTemplate.queryForList(RegisteredClientAdminDao.LOCK_BY_CLIENT_ID_SQL, String.class, "gone"))
 				.thenReturn(List.of());
 
-		assertThat(dao.deleteById("gone")).isEqualTo(new RegisteredClientAdminDao.Deleted(0, 0));
+		assertThat(dao.deleteByClientId("gone")).isEqualTo(new RegisteredClientAdminDao.Deleted(0, 0));
 		verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
 	}
 
 	@Test
-	@DisplayName("the client row is locked, its authorizations deleted and counted, then the client deleted")
+	@DisplayName("#344 review: the client is locked by client_id, as an update locks it, then its authorizations"
+			+ " and the client are deleted by its id")
 	void locksThenDeletesAuthorizationsThenTheClient() {
-		when(jdbcTemplate.queryForList(RegisteredClientAdminDao.LOCK_BY_ID_SQL, String.class, "id-1"))
+		when(jdbcTemplate.queryForList(RegisteredClientAdminDao.LOCK_BY_CLIENT_ID_SQL, String.class, "tp"))
 				.thenReturn(List.of("id-1"));
 		when(jdbcTemplate.update(RegisteredClientAdminDao.DELETE_AUTHORIZATIONS_SQL, "id-1")).thenReturn(3);
 		when(jdbcTemplate.update(RegisteredClientAdminDao.DELETE_BY_ID_SQL, "id-1")).thenReturn(1);
 
-		assertThat(dao.deleteById("id-1")).isEqualTo(new RegisteredClientAdminDao.Deleted(1, 3));
+		assertThat(dao.deleteByClientId("tp")).isEqualTo(new RegisteredClientAdminDao.Deleted(1, 3));
 		var order = inOrder(jdbcTemplate);
-		order.verify(jdbcTemplate).queryForList(RegisteredClientAdminDao.LOCK_BY_ID_SQL, String.class, "id-1");
+		order.verify(jdbcTemplate).queryForList(RegisteredClientAdminDao.LOCK_BY_CLIENT_ID_SQL, String.class, "tp");
 		order.verify(jdbcTemplate).update(eq(RegisteredClientAdminDao.DELETE_AUTHORIZATIONS_SQL), eq("id-1"));
 		order.verify(jdbcTemplate).update(eq(RegisteredClientAdminDao.DELETE_BY_ID_SQL), eq("id-1"));
 	}

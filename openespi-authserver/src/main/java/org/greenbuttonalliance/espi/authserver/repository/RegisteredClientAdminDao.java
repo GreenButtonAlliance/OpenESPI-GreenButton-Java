@@ -54,9 +54,6 @@ public class RegisteredClientAdminDao {
 
     private static final String ID_COLUMN = "id";
 
-    static final String LOCK_BY_ID_SQL =
-            "SELECT " + ID_COLUMN + " FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ? FOR UPDATE";
-
     static final String LOCK_BY_CLIENT_ID_SQL =
             "SELECT " + ID_COLUMN + " FROM oauth2_registered_client WHERE client_id = ? FOR UPDATE";
 
@@ -136,9 +133,11 @@ public class RegisteredClientAdminDao {
     }
 
     /**
-     * Records a client's new name in its ESPI application info as well (#344 review), so the two never differ.
-     * Must run in the transaction that renamed the client. A client with no application info (one not created
-     * through the admin API) changes nothing.
+     * Records a client's name in its ESPI application info as well (#344 review), so an update through the admin
+     * API leaves the two the same. Must run in the transaction that updated the client. A client with no
+     * application info (one not created through the admin API) changes nothing. The seeded default clients' names
+     * are reset at startup in {@code oauth2_registered_client} only ({@code AuthorizationServerConfig.reconcile}),
+     * so an admin rename of one of them can differ there after a restart.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void renameApplicationInfo(String clientId, String clientName) {
@@ -147,7 +146,7 @@ public class RegisteredClientAdminDao {
 
     /**
      * Deletes the client's authorizations, so that none of its access or refresh tokens works any longer (#349).
-     * Must run in the caller's transaction, after {@link #lockById}.
+     * Must run in the caller's transaction, after {@link #lockByClientId}.
      *
      * @return how many authorizations were deleted
      */
@@ -213,31 +212,38 @@ public class RegisteredClientAdminDao {
     }
 
     /**
-     * Deletes a registered client by its primary-key {@code id} (not its OAuth2 {@code client_id}), with
-     * its authorizations, so its tokens no longer work. Step 2 below deletes the authorizations; the
-     * database deletes every other row that refers to the client (V11 {@code cascade_client_deletes},
-     * #344 review): its consents and ESPI application info, on MySQL and PostgreSQL its consent details and
-     * metrics, and on H2 any authorization added between steps 2 and 3.
+     * Deletes a registered client by its OAuth2 {@code client_id}, with its authorizations, so its tokens no
+     * longer work. Step 2 below deletes the authorizations; the database deletes every other row that refers to
+     * the client (V11 {@code cascade_client_deletes}, #344 review): its consents and ESPI application info, on
+     * MySQL and PostgreSQL its consent details and metrics, and on H2 any authorization added between steps 2
+     * and 3.
      *
      * <p>Must run in a transaction, which {@link Transactional} gives it when called through the Spring
      * bean. Outside one each statement commits on its own, the lock ends at once, and a second delete of the
      * same client could leave this one reporting authorizations deleted but 0 clients, which the controller
      * answers with 404 and audits nowhere.
      *
-     * <p>In one transaction: (1) the client row is locked, and if there is none (deleted meanwhile) nothing
-     * else runs; (2) its authorizations are deleted explicitly, and the rows deleted are the audit record's
-     * count; (3) the client row is deleted, and the cascade removes the rest. On MySQL and PostgreSQL a new
-     * authorization's foreign-key check waits on the client row's lock, so no token issued during the delete
-     * is missed by the count or outlives the client. H2 (test and local only) takes no such lock, so there
-     * a token issued between steps 2 and 3 is removed by the cascade but not counted. Step 2 can meet
-     * the purge job on the same rows, as the cascade alone would: the database then cancels one
-     * of the two, and the delete can be retried (#344 review).
+     * <p>In one transaction: (1) the client is locked by {@code client_id}, as {@link #lockByClientId} does, and
+     * if there is none (deleted meanwhile) nothing else runs; (2) its authorizations are deleted explicitly, and
+     * the rows deleted are the audit record's count; (3) the client row is deleted, and the cascade removes the
+     * rest. On MySQL and PostgreSQL a new authorization's foreign-key check waits on the client row's lock, so
+     * no token issued during the delete is missed by the count or outlives the client. H2 (test and local only)
+     * takes no such lock, so there a token issued between steps 2 and 3 is removed by the cascade but not
+     * counted. Step 2 can meet the purge job on the same rows, as the cascade alone would: the database then
+     * cancels one of the two, and the delete can be retried (#344 review).
+     *
+     * <p><b>Lock order (#344 review):</b> every writer of a client locks it by {@code client_id} first. On MySQL
+     * that locking read takes the {@code client_id} index record, then the row; the delete's step 3 needs the
+     * same index record. A delete that locked the row by {@code id} first would take the two in the opposite
+     * order from an update or token revocation, and the two would deadlock.
      */
     @Transactional
-    public Deleted deleteById(String id) {
-        if (jdbcTemplate.queryForList(LOCK_BY_ID_SQL, String.class, id).isEmpty()) {
+    public Deleted deleteByClientId(String clientId) {
+        List<String> locked = jdbcTemplate.queryForList(LOCK_BY_CLIENT_ID_SQL, String.class, clientId);
+        if (locked.isEmpty()) {
             return new Deleted(0, 0);
         }
+        String id = locked.getFirst();
         int authorizations = jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, id);
         return new Deleted(jdbcTemplate.update(DELETE_BY_ID_SQL, id), authorizations);
     }
