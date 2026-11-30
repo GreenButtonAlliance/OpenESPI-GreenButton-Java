@@ -381,6 +381,14 @@ public class ClientManagementDTOs {
         @JsonProperty("last_used_at")
         private Instant lastUsedAt;
 
+        /**
+         * When the client's suspension ends on its own (#345 review): its lock, while it runs on a client stored
+         * active (or NULL, the column default). Null, and left out of the JSON, when there is none
+         * ({@code ClientStatusService.lockInForce}).
+         */
+        @JsonProperty("locked_until")
+        private Instant lockedUntil;
+
         @JsonProperty("failure_count")
         private Integer failureCount;
 
@@ -435,6 +443,9 @@ public class ClientManagementDTOs {
 
         public Instant getLastUsedAt() { return lastUsedAt; }
         public void setLastUsedAt(Instant lastUsedAt) { this.lastUsedAt = lastUsedAt; }
+
+        public Instant getLockedUntil() { return lockedUntil; }
+        public void setLockedUntil(Instant lockedUntil) { this.lockedUntil = lockedUntil; }
 
         public Integer getFailureCount() { return failureCount; }
         public void setFailureCount(Integer failureCount) { this.failureCount = failureCount; }

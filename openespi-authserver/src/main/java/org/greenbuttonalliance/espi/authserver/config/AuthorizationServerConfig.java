@@ -294,7 +294,8 @@ public class AuthorizationServerConfig {
             HttpSecurity http,
             RegisteredClientRepository registeredClientRepository,
             OAuth2AuthorizationService authorizationService,
-            PasswordEncoder passwordEncoder) throws Exception {
+            PasswordEncoder passwordEncoder,
+            org.greenbuttonalliance.espi.authserver.service.ClientStatusService clientStatus) throws Exception {
 
         OAuth2ClientRegistrationAuthenticationProvider registrationProvider =
                 new OAuth2ClientRegistrationAuthenticationProvider(registeredClientRepository, authorizationService);
@@ -315,7 +316,8 @@ public class AuthorizationServerConfig {
                 .csrf(csrf -> csrf.ignoringRequestMatchers(CLIENT_REGISTRATION_ENDPOINT))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .oauth2ResourceServer(rs -> rs.opaqueToken(opaque -> opaque
-                        .introspector(new AuthorizationServiceOpaqueTokenIntrospector(authorizationService))))
+                        .introspector(new AuthorizationServiceOpaqueTokenIntrospector(authorizationService,
+                                clientStatus))))
                 .addFilterAfter(registrationFilter, AuthorizationFilter.class);
         return http.build();
     }
@@ -471,6 +473,9 @@ public class AuthorizationServerConfig {
         var grantContexts = context.getBean(org.greenbuttonalliance.espi.authserver.grant.GrantContextSessionStore.class);
         var singleUseResponseHandler = new org.greenbuttonalliance.espi.authserver.web.delegate
                 .SingleUseCustomerAuthorizationResponseHandler();
+        // #345: a suspended, revoked or locked client gets no authorization, token or active introspection.
+        ClientStatusEnforcement clientStatusEnforcement = new ClientStatusEnforcement(
+                context.getBean(org.greenbuttonalliance.espi.authserver.service.ClientStatusService.class));
         // #305: the customer is signed in only on the replayed /oauth2/authorize that names a live delegation of
         // this session, and only for that request (never saved to the session). After the SecurityContextHolder
         // filter, so the session's context is loaded first and restored afterwards.
@@ -490,8 +495,12 @@ public class AuthorizationServerConfig {
                 // provider and to the pre-validation filter that checks redirect_uri and scope before the customer
                 // is authenticated. Setting it on the provider alone leaves that filter on Spring's default scope
                 // check: a narrowed scope is refused and an administrative scope is delegated to the customer.
-                .authorizationCodeRequestAuthenticationValidator(
-                        org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy.authorizationCodeValidator()));
+                // #345: a client that is not active gets the error of an unknown client_id, checked before the
+                // redirect URI and scope. Spring checks the grant type first, so a client not registered for
+                // authorization_code still gets unauthorized_client.
+                .authorizationCodeRequestAuthenticationValidator(clientStatusEnforcement.authorizationCodeRequest()
+                        .andThen(org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy
+                                .authorizationCodeValidator())));
 
         // Advertise the RFC 7591 endpoint (wired on its own chain, see clientRegistrationSecurityFilterChain)
         // in /.well-known/oauth-authorization-server. The stock clientRegistrationEndpoint(...) configurer
@@ -532,7 +541,12 @@ public class AuthorizationServerConfig {
         // invalid_client with a Basic challenge (RFC 6749 §5.2), whether it sent no credentials or wrong ones.
         OAuth2ClientChallenge clientChallenge = new OAuth2ClientChallenge();
         authorizationServerConfigurer.clientAuthentication(clientAuthentication -> clientAuthentication
+                // #345: a client that is not active fails authentication like a wrong secret.
+                .authenticationProviders(providers -> providers.replaceAll(clientStatusEnforcement::clientAuthentication))
                 .errorResponseHandler(clientChallenge));
+        // #345: a token of a client that is not active introspects as active: false.
+        authorizationServerConfigurer.tokenIntrospectionEndpoint(introspection -> introspection
+                .authenticationProviders(providers -> providers.replaceAll(clientStatusEnforcement::introspection)));
         AuthorizationServerSettings settings = context.getBean(AuthorizationServerSettings.class);
         RequestMatcher clientEndpoints = new OrRequestMatcher(
                 PathPatternRequestMatcher.withDefaults().matcher(settings.getTokenEndpoint()),
@@ -582,9 +596,10 @@ public class AuthorizationServerConfig {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     public SecurityFilterChain actuatorSecurityFilterChain(
-            HttpSecurity http, OAuth2AuthorizationService authorizationService) throws Exception {
+            HttpSecurity http, OAuth2AuthorizationService authorizationService,
+            org.greenbuttonalliance.espi.authserver.service.ClientStatusService clientStatus) throws Exception {
         OpaqueTokenIntrospector introspector = new AdminScopeOpaqueTokenIntrospector(
-                new AuthorizationServiceOpaqueTokenIntrospector(authorizationService));
+                new AuthorizationServiceOpaqueTokenIntrospector(authorizationService, clientStatus));
 
         http
                 .securityMatcher(EndpointRequest.toAnyEndpoint())
@@ -611,9 +626,10 @@ public class AuthorizationServerConfig {
     @Bean
     @Order(2)
     public SecurityFilterChain adminApiBearerSecurityFilterChain(
-            HttpSecurity http, OAuth2AuthorizationService authorizationService) throws Exception {
+            HttpSecurity http, OAuth2AuthorizationService authorizationService,
+            org.greenbuttonalliance.espi.authserver.service.ClientStatusService clientStatus) throws Exception {
         OpaqueTokenIntrospector introspector = new AdminScopeOpaqueTokenIntrospector(
-                new AuthorizationServiceOpaqueTokenIntrospector(authorizationService));
+                new AuthorizationServiceOpaqueTokenIntrospector(authorizationService, clientStatus));
 
         List<RequestMatcher> adminPaths = new ArrayList<>();
         for (String path : ADMIN_BEARER_API_PATHS) {

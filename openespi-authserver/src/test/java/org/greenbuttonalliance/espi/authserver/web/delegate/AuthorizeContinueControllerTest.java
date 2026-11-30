@@ -14,6 +14,7 @@ import org.greenbuttonalliance.espi.authserver.grant.GrantContext;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextSessionStore;
 import org.greenbuttonalliance.espi.handoff.HandoffNonceService;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -90,6 +92,8 @@ class AuthorizeContinueControllerTest {
 	private RegisteredClientRepository registeredClientRepository;
 	@Mock
 	private OAuth2AuthorizationService authorizationService;
+	@Mock
+	private ClientStatusService clientStatus;
 
 	private static final String SECURITY_CONTEXT_KEY = HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 
@@ -108,7 +112,8 @@ class AuthorizeContinueControllerTest {
 
 		AuthorizeContinueController controller = new AuthorizeContinueController(
 				codec, nonceService, delegationStateService, registeredClientRepository,
-				grantContextSessionStore, authorizationService);
+				grantContextSessionStore, authorizationService, clientStatus);
+		lenient().when(clientStatus.isActiveClientId(any())).thenReturn(true);
 
 		// No custom view resolver: Spring's standalone setup handles "redirect:" directives natively
 		// (via RedirectView), and view().name(...) assertions match against the controller's return
@@ -415,6 +420,38 @@ class AuthorizeContinueControllerTest {
 					.andExpect(status().is3xxRedirection())
 					.andExpect(redirectedUrlPattern(
 							"https://tp.example/cb?error=access_denied&error_description=*&state=tp-state-1"));
+
+			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
+		}
+	}
+
+	@Nested
+	@DisplayName("Client no longer active (#345 review)")
+	class InactiveClient {
+
+		@Test
+		@DisplayName("deny for a client suspended during the delegation: 400, no access_denied redirect to it")
+		void denyForInactiveClientIs400() throws Exception {
+			String cid = "corr-inactive-deny";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state", ESPI_SCOPE);
+			when(clientStatus.isActiveClientId("tp-1")).thenReturn(false);
+
+			mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", codec.encode(denyReturn(cid))))
+					.andExpect(status().isBadRequest())
+					.andExpect(view().name("error/400"));
+		}
+
+		@Test
+		@DisplayName("allow for a client suspended during the delegation: 400, no replay and no grant context kept")
+		void allowForInactiveClientIs400() throws Exception {
+			String cid = "corr-inactive-allow";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state", ESPI_SCOPE);
+			when(clientStatus.isActiveClientId("tp-1")).thenReturn(false);
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, ESPI_SCOPE, List.of()))))
+					.andExpect(status().isBadRequest())
+					.andExpect(view().name("error/400"));
 
 			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
 		}

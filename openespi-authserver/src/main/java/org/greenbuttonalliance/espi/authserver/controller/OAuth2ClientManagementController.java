@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -42,6 +43,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.greenbuttonalliance.espi.authserver.dto.ClientManagementDTOs.*;
 import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Valid;
@@ -53,7 +55,7 @@ import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -70,8 +72,8 @@ import java.util.stream.Collectors;
  * - POST /api/v1/oauth2/clients: Create new client
  * - GET /api/v1/oauth2/clients/{clientId}: Get client details
  * - PUT /api/v1/oauth2/clients/{clientId}: Update client
- * - PUT /api/v1/oauth2/clients/{clientId}/status: Update client status. The status is stored but not yet
- *   enforced at the token, authorization or introspection endpoints (#345).
+ * - PUT /api/v1/oauth2/clients/{clientId}/status: Update client status. A client that is not active gets no
+ *   authorization, token or active introspection (#345, ClientStatusEnforcement).
  *
  * The update and status requests are validated after the client is found, so an unknown client is 404 whatever
  * the body holds, as long as it is JSON of the right shape (#344).
@@ -128,11 +130,20 @@ public class OAuth2ClientManagementController {
         "client_id_issued_at", "c.client_id_issued_at",
         "last_used_at", "c.last_used_at");
 
+    /**
+     * The statuses the list's {@code status} filter takes (#345 review): the same as the status update's
+     * {@code @Pattern}, which {@code OAuth2ClientManagementControllerTest} checks.
+     */
+    static final List<String> STATUSES =
+        List.of(ClientStatusService.ACTIVE, ClientStatusService.SUSPENDED, ClientStatusService.REVOKED);
+
     /** The largest page of the client list. */
     static final int MAX_PAGE_SIZE = 100;
 
     private final Validator validator;
     private final AuditLogDao auditLog;
+    private final ClientStatusService clientStatus;
+    private final String updateStatusSql;
 
     @Autowired
     public OAuth2ClientManagementController(
@@ -140,12 +151,33 @@ public class OAuth2ClientManagementController {
             JdbcTemplate jdbcTemplate,
             PasswordEncoder passwordEncoder,
             Validator validator,
-            AuditLogDao auditLog) {
+            AuditLogDao auditLog,
+            ClientStatusService clientStatus) {
+        this(registeredClientRepository, jdbcTemplate, passwordEncoder, validator, auditLog, clientStatus,
+                ClientStatusService.statusParameterFor(jdbcTemplate));
+    }
+
+    /**
+     * @param clientStatus whose clock the statuses reported and the locks set use, the same as enforcement's
+     *                     (#345 review)
+     * @param statusParameter the {@code client_status} parameter for the database in use (#345)
+     */
+    public OAuth2ClientManagementController(
+            RegisteredClientRepository registeredClientRepository,
+            JdbcTemplate jdbcTemplate,
+            PasswordEncoder passwordEncoder,
+            Validator validator,
+            AuditLogDao auditLog,
+            ClientStatusService clientStatus,
+            String statusParameter) {
         this.registeredClientRepository = registeredClientRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
         this.auditLog = auditLog;
+        this.clientStatus = clientStatus;
+        this.updateStatusSql = "UPDATE oauth2_registered_client SET client_status = " + statusParameter
+                + ", updated_by = ?, locked_until = ? WHERE client_id = ?";
     }
 
     /**
@@ -181,6 +213,10 @@ public class OAuth2ClientManagementController {
         String direction = "desc".equalsIgnoreCase(sortDirection) ? "DESC" : "ASC";
 
         try {
+            // #345 review: one time for the filter and the statuses reported, so they agree, from the clock
+            // enforcement uses
+            Instant now = clientStatus.now();
+
             // #344: one FROM ... WHERE for the page and its count, so the count no longer depends on a regex
             StringBuilder from = new StringBuilder("""
                  FROM oauth2_registered_client c
@@ -190,8 +226,15 @@ public class OAuth2ClientManagementController {
             List<Object> params = new ArrayList<>();
 
             // Add filters
+            // #345 review: filtered by the status in force, so a timed suspension that has ended is active
+            // #345 review: only a status the API has; any other value would match nothing, or depend on the
+            // database's collation. An empty status means no filter; a blank one is refused, not ignored.
+            if (status != null && !status.isEmpty() && !STATUSES.contains(status)) {
+                return badRequest("status must be one of: " + String.join(", ", STATUSES));
+            }
             if (StringUtils.hasText(status)) {
-                from.append(" AND c.client_status = ?");
+                from.append(" AND ").append(ClientStatusService.STATUS_IN_FORCE_SQL).append(" = ?");
+                params.add(Timestamp.from(now));
                 params.add(status);
             }
 
@@ -217,7 +260,7 @@ public class OAuth2ClientManagementController {
                 SELECT c.id, c.client_id, c.client_name, c.client_authentication_methods,
                        c.authorization_grant_types, c.redirect_uris, c.scopes,
                        c.espi_version, c.security_level, c.client_status, c.rate_limit_per_minute,
-                       c.max_concurrent_sessions, c.created_by, c.last_used_at, c.failure_count,
+                       c.max_concurrent_sessions, c.created_by, c.last_used_at, c.failure_count, c.locked_until,
                        e.business_category, e.certification_status, e.service_territory
                 """ + from + " ORDER BY " + sortColumn + " " + direction
                     // #344 review: client_id is unique, so equal sort values keep one order from page to page
@@ -244,7 +287,11 @@ public class OAuth2ClientManagementController {
                     client.setScopes(Arrays.asList(rs.getString("scopes").split(",")));
                     client.setEspiVersion(rs.getString("espi_version"));
                     client.setSecurityLevel(rs.getString("security_level"));
-                    client.setStatus(rs.getString("client_status"));
+                    Timestamp lockedUntil = rs.getTimestamp("locked_until");
+                    client.setStatus(ClientStatusService.statusInForce(rs.getString("client_status"), lockedUntil, now));
+                    // #345 review: only a lock that decides the status, so it says when a suspension ends
+                    Timestamp lockInForce = ClientStatusService.lockInForce(rs.getString("client_status"), lockedUntil, now);
+                    client.setLockedUntil(lockInForce != null ? lockInForce.toInstant() : null);
                     client.setRateLimitPerMinute(rs.getInt("rate_limit_per_minute"));
                     client.setMaxConcurrentSessions(rs.getInt("max_concurrent_sessions"));
                     client.setCreatedBy(rs.getString("created_by"));
@@ -543,11 +590,17 @@ public class OAuth2ClientManagementController {
             // Get ESPI 4.0 compliance data
             String complianceSql = """
                 SELECT espi_version, security_level, client_status, rate_limit_per_minute,
-                       max_concurrent_sessions, last_used_at, failure_count
+                       max_concurrent_sessions, last_used_at, failure_count, locked_until
                 FROM oauth2_registered_client WHERE client_id = ?
                 """;
             
-            Map<String, Object> complianceData = jdbcTemplate.queryForMap(complianceSql, clientId);
+            // #345 review: locked_until is read with getTimestamp, as the list reads it, whatever type the driver
+            // would give it in a column map
+            Map<String, Object> complianceData = jdbcTemplate.queryForObject(complianceSql, (rs, rowNum) -> {
+                Map<String, Object> row = new ColumnMapRowMapper().mapRow(rs, rowNum);
+                row.put("locked_until", rs.getTimestamp("locked_until"));
+                return row;
+            }, clientId);
 
             // Build detailed response
             ClientDetails details = mapToClientDetails(client, espiInfo, complianceData);
@@ -661,22 +714,29 @@ public class OAuth2ClientManagementController {
             }
             refuseUnknownFields(request);
             validate(request);
-
-            // Update status in database
-            String sql = """
-                UPDATE oauth2_registered_client 
-                SET client_status = ?, updated_by = ?, locked_until = ?
-                WHERE client_id = ?
-                """;
-
-            // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant)
-            Timestamp lockUntil = null;
-            if ("suspended".equals(request.getStatus()) && request.getLockDurationMinutes() != null) {
-                lockUntil = Timestamp.from(Instant.now().plus(Duration.ofMinutes(request.getLockDurationMinutes())));
+            // #345 review: only a suspension takes a lock; refused rather than dropped (#332)
+            if (request.getLockDurationMinutes() != null && !ClientStatusService.SUSPENDED.equals(request.getStatus())) {
+                throw new IllegalArgumentException("lock_duration_minutes applies only with status suspended");
             }
 
+            // Update status in database. #345: on PostgreSQL client_status is an enum, so the text is cast to it.
+            String sql = updateStatusSql;
+
+            // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant).
+            // #345 review: in whole seconds, as MySQL stores it, so the audit records the time stored.
+            Timestamp lockUntil = null;
+            if (request.getLockDurationMinutes() != null) {
+                lockUntil = Timestamp.from(clientStatus.now().truncatedTo(ChronoUnit.SECONDS)
+                        .plus(Duration.ofMinutes(request.getLockDurationMinutes())));
+            }
+
+            // #345 review: a timed suspension is stored as active with a lock, so that a lock never ends a stored
+            // suspension (see ClientStatusService); a suspension without a lock is stored as suspended. The change
+            // replaces the client's earlier state, whatever it was, as setting it active does.
+            String storedStatus = lockUntil != null ? ClientStatusService.ACTIVE : request.getStatus();
+
             // #344 review: a client deleted since the lookup is not found, and nothing is audited
-            if (jdbcTemplate.update(sql, request.getStatus(), updatedBy(request.getUpdatedBy(), principal),
+            if (jdbcTemplate.update(sql, storedStatus, updatedBy(request.getUpdatedBy(), principal),
                     lockUntil, clientId) == 0) {
                 return ResponseEntity.notFound().build();
             }
@@ -690,6 +750,11 @@ public class OAuth2ClientManagementController {
             }
             if (StringUtils.hasText(request.getUpdatedBy())) {
                 auditData.put("updated_by", request.getUpdatedBy());
+            }
+            // #345 review: a timed suspension ends on its own, so its end is recorded with it
+            if (lockUntil != null) {
+                auditData.put("lock_duration_minutes", request.getLockDurationMinutes());
+                auditData.put("locked_until", lockUntil.toInstant().toString());
             }
             auditLog.record("client_status_update", clientId, principal == null ? null : principal.getName(), true,
                     auditData);
@@ -952,7 +1017,15 @@ public class OAuth2ClientManagementController {
         if (complianceData != null) {
             details.setEspiVersion((String) complianceData.get("espi_version"));
             details.setSecurityLevel((String) complianceData.get("security_level"));
-            details.setStatus((String) complianceData.get("client_status"));
+            // #345 review: the status in force, and when its lock ends
+            Object storedStatus = complianceData.get("client_status");
+            Timestamp lockedUntil = (Timestamp) complianceData.get("locked_until");
+            String stored = storedStatus != null ? storedStatus.toString() : null;
+            Instant now = clientStatus.now();
+            details.setStatus(ClientStatusService.statusInForce(stored, lockedUntil, now));
+            // #345 review: only a lock that decides the status, so it says when a suspension ends
+            Timestamp lockInForce = ClientStatusService.lockInForce(stored, lockedUntil, now);
+            details.setLockedUntil(lockInForce != null ? lockInForce.toInstant() : null);
             details.setRateLimitPerMinute((Integer) complianceData.get("rate_limit_per_minute"));
             details.setMaxConcurrentSessions((Integer) complianceData.get("max_concurrent_sessions"));
             details.setFailureCount((Integer) complianceData.get("failure_count"));

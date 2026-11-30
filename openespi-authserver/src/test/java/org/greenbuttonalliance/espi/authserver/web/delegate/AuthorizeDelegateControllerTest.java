@@ -11,6 +11,7 @@
 package org.greenbuttonalliance.espi.authserver.web.delegate;
 
 import org.greenbuttonalliance.espi.authserver.config.DataCustodianIntegrationConfig;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -83,6 +84,8 @@ class AuthorizeDelegateControllerTest {
 	private OAuth2AuthorizationService authorizationService;
 	@Mock
 	private RegisteredClientRepository registeredClientRepository;
+	@Mock
+	private ClientStatusService clientStatus;
 
 	private DelegationStateService delegationStateService;
 	private MockMvc mockMvc;
@@ -91,9 +94,11 @@ class AuthorizeDelegateControllerTest {
 	void setUp() {
 		delegationStateService = new DelegationStateService();
 		AuthorizeDelegateController controller = new AuthorizeDelegateController(
-				handoffBuilder, dcIntegration, delegationStateService, authorizationService, registeredClientRepository);
+				handoffBuilder, dcIntegration, delegationStateService, authorizationService, registeredClientRepository,
+				clientStatus);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 
+		lenient().when(clientStatus.isActiveClientId(anyString())).thenReturn(true);
 		lenient().when(dcIntegration.getBaseUrl()).thenReturn("https://dc.example/DataCustodian");
 		lenient().when(handoffBuilder.buildSignedToken(anyString(), anyString(), anyString()))
 				.thenReturn("signed-token-stub");
@@ -115,6 +120,21 @@ class AuthorizeDelegateControllerTest {
 	private DelegationStateService.Entry savedState() {
 		List<String> ids = correlationIds();
 		return delegationStateService.consume(ids.get(ids.size() - 1));
+	}
+
+	@Test
+	@DisplayName("#345: a client that is unknown, suspended, revoked or locked is refused, never sent to the DC")
+	void inactiveClientIsRefused() throws Exception {
+		when(clientStatus.isActiveClientId("tp-suspended")).thenReturn(false);
+
+		mockMvc.perform(get("/authorize/delegate")
+						.param("scope", "FB=4_5")
+						.param("client_id", "tp-suspended")
+						.param("state", "tp-state")
+						.param("redirect_uri", "https://tp.example/cb"))
+				.andExpect(status().isBadRequest());
+
+		verify(handoffBuilder, never()).buildSignedToken(anyString(), anyString(), anyString());
 	}
 
 	@Test

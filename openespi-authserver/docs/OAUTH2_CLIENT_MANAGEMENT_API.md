@@ -27,7 +27,7 @@ Retrieve a paginated list of OAuth2 clients with filtering and sorting capabilit
 - `size` (optional): Page size (default: 20, max: 100)
 - `sortBy` (optional): Sort field - client_id, client_name, client_id_issued_at or last_used_at (default: client_id); any other value is 400
 - `sortDirection` (optional): Sort direction - asc/desc (default: asc); any other value is 400
-- `status` (optional): Filter by client status - active/suspended/revoked
+- `status` (optional): Filter by the status in force - active/suspended/revoked (see Update Client Status); any other value is 400
 - `securityLevel` (optional): Filter by security level - standard/high/maximum
 - `espiVersion` (optional): Filter by ESPI version
 - `search` (optional): Text the client name or client ID contains; `%` and `_` match only themselves
@@ -230,8 +230,47 @@ Update a client's status (activate, suspend, revoke).
 }
 ```
 
-`reason`, `lock_duration_minutes` and `updated_by` are optional. The status is stored, but the token, authorization
-and introspection endpoints do not check it yet, so a suspended client still gets tokens (#345). An unknown client
+`reason`, `lock_duration_minutes` and `updated_by` are optional. `lock_duration_minutes` (1 to 43200) applies only
+with `suspended`, and with any other status it is refused with 400 `invalid_request`. The suspension then ends on its
+own when that time has passed (`locked_until`, in whole seconds). Without it, a suspension lasts until the client is
+set `active` again. A `revoked` client stays revoked until it is set `active` again. The audit record of the change
+holds the status asked for, `lock_duration_minutes` and the resulting `locked_until`.
+
+**A lock only ever restricts.** In the database, `client_status` is what only a status change ends, and
+`locked_until` is a lock that ends on its own: it suspends an `active` client while it runs and never ends a stored
+`suspended` or `revoked`. So a suspension with `lock_duration_minutes` is stored as `client_status = 'active'` with
+`locked_until` set, and a suspension without it as `suspended` with no lock. Anything else that sets a lock, such as
+a failure lockout (#353), may only extend one, never shorten it. A status change is the administrator's act and
+replaces the client's earlier state, whatever it was: a timed suspension of a `revoked` client ends when its lock
+does, as setting the client `active` would end the revocation at once.
+
+Client details and the list report the status in force, not the one stored: a client on a timed suspension is
+`suspended` until its lock ends and `active` after. Both also give `locked_until` while it decides the status, that
+is, while a timed suspension or lock is running on a client stored `active` (or NULL, the column default);
+otherwise it is left out, so a `suspended` client without `locked_until` stays suspended until it is set `active`.
+The list's `status` filter uses the same rule, and takes only `active`, `suspended` or `revoked` (an empty value
+means no filter; any other value, including a blank one, is 400 `invalid_request`).
+
+**What a status does (#345).** It takes effect on the client's next request, on every database:
+
+- **`suspended`** (stored; until the client is set `active`) **or `revoked`**, or an `active` client whose `locked_until`
+  is still in the future (a timed suspension, or a lock set by other means; it ends on its own):
+  - the token endpoint refuses the client with 401 `invalid_client`, as for a wrong secret: no new access token, no
+    refresh, no `client_credentials` token. The response does not say why;
+  - the introspection and revocation endpoints refuse the client the same way;
+  - `/oauth2/authorize` answers 400, as for an unknown `client_id`, without redirecting to the client and before the
+    customer is sent to the Data Custodian;
+  - the client's tokens already issued introspect as `active: false`, so the Data Custodian releases no data for
+    them. They are not deleted.
+  A customer still at the Data Custodian when the client is suspended gets an error page, and the client receives
+  neither a code nor `access_denied`.
+- **`active`** again, or the end of a timed suspension: the client works again at once, and its unexpired tokens
+  introspect as active again.
+
+While they last, `revoked` and `suspended` act the same. To end a client's tokens for good, delete the client
+(`DELETE /admin/oauth2/clients/{clientId}`, which deletes its authorizations).
+
+An unknown client
 is 404 whatever the body holds, as long as it is JSON of the right shape; the body's values are checked after the
 client is found (#344). The audit record names the signed-in administrator; `updated_by`, when given, is stored on
 the client and kept in the audit record's data, and without it the client records the administrator.

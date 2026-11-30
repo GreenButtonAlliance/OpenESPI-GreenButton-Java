@@ -15,6 +15,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import org.greenbuttonalliance.espi.authserver.dto.ClientManagementDTOs;
 import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -39,7 +41,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 
@@ -48,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.assertj.core.api.InstanceOfAssertFactories.collection;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -73,6 +78,9 @@ class OAuth2ClientManagementControllerTest {
 
 	private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
+	/** The clock client management shares with enforcement (#345 review); not on a whole second. */
+	private static final Instant NOW = Instant.parse("2030-01-01T12:00:00.750Z");
+
 	private final RegisteredClientRepository clients = mock(RegisteredClientRepository.class);
 	private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
 	private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
@@ -93,7 +101,8 @@ class OAuth2ClientManagementControllerTest {
 		when(jdbcTemplate.update(contains("UPDATE oauth2_registered_client"), any(Object[].class))).thenReturn(1);
 		mockMvc = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
-						new AuditLogDao(jdbcTemplate, "?"))).build();
+						new AuditLogDao(jdbcTemplate, "?"),
+						new ClientStatusService(jdbcTemplate, Clock.fixed(NOW, ZoneOffset.UTC)), "?")).build();
 		log.start();
 		controllerLogger.addAppender(log);
 	}
@@ -422,11 +431,16 @@ class OAuth2ClientManagementControllerTest {
 		assertThat(perform(put(CLIENTS + "/tp/status").principal(() -> "admin-1"), """
 				{"status":"suspended","lock_duration_minutes":5,"updated_by":"claimed"}
 				""")).returns(200, Result::status);
-		// the lock time is a java.sql.Timestamp, which every JDBC driver binds
-		verify(jdbcTemplate).update(contains("UPDATE oauth2_registered_client"), eq("suspended"), eq("claimed"),
-				any(java.sql.Timestamp.class), eq("tp"));
+		// the lock time is a java.sql.Timestamp, which every JDBC driver binds. #345 review: a timed suspension is
+		// stored as active with a lock, since a lock never ends a stored suspension; the lock is from the shared
+		// clock, in whole seconds as MySQL stores it
+		verify(jdbcTemplate).update(contains("UPDATE oauth2_registered_client"), eq("active"), eq("claimed"),
+				eq(java.sql.Timestamp.from(Instant.parse("2030-01-01T12:05:00Z"))), eq("tp"));
+		// #345 review: a timed suspension ends on its own, so the audit records the status asked for, its length and
+		// the end stored
 		verify(jdbcTemplate).update(contains("INSERT INTO oauth2_audit_log"), eq("client_status_update"), eq("tp"),
-				eq("admin-1"), eq(true), eq("{\"new_status\":\"suspended\",\"updated_by\":\"claimed\"}"));
+				eq("admin-1"), eq(true), eq("{\"new_status\":\"suspended\",\"updated_by\":\"claimed\","
+						+ "\"lock_duration_minutes\":5,\"locked_until\":\"2030-01-01T12:05:00Z\"}"));
 	}
 
 	@Test
@@ -503,7 +517,9 @@ class OAuth2ClientManagementControllerTest {
 	@CsvSource(delimiter = '|', value = {
 			"{\"status\":\"bogus\"}|Status must be active, suspended, or revoked",
 			"{}|Status is required",
-			"{\"status\":\"suspended\",\"lockDuration\":5}|Unknown field(s): lockDuration"})
+			"{\"status\":\"suspended\",\"lockDuration\":5}|Unknown field(s): lockDuration",
+			"{\"status\":\"active\",\"lock_duration_minutes\":5}|lock_duration_minutes applies only with status suspended",
+			"{\"status\":\"revoked\",\"lock_duration_minutes\":5}|lock_duration_minutes applies only with status suspended"})
 	@DisplayName("#344: a status change of a known client is validated after the lookup and changes nothing when refused")
 	void statusOfAKnownClientIsValidated(String json, String message) throws Exception {
 		when(clients.findByClientId("tp")).thenReturn(client());
@@ -522,21 +538,50 @@ class OAuth2ClientManagementControllerTest {
 				.returns(200, Result::status)
 				.extracting(Result::body, STRING).contains("\"total_elements\":3").contains("\"total_pages\":2");
 		ArgumentCaptor<String> countSql = ArgumentCaptor.forClass(String.class);
-		verify(jdbcTemplate).queryForObject(countSql.capture(), eq(Long.class), eq("active"));
+		// #345 review: filtered by the status in force at one time, the same for the page and the count
+		ArgumentCaptor<java.sql.Timestamp> countNow = ArgumentCaptor.forClass(java.sql.Timestamp.class);
+		verify(jdbcTemplate).queryForObject(countSql.capture(), eq(Long.class), countNow.capture(), eq("active"));
+		assertThat(countNow.getValue()).isEqualTo(java.sql.Timestamp.from(NOW));
 		assertThat(countSql.getValue()).startsWith("SELECT COUNT(*) FROM oauth2_registered_client c")
-				.contains("WHERE 1=1 AND c.client_status = ?").doesNotContain("ORDER BY", "LIMIT");
+				.contains("WHERE 1=1 AND " + ClientStatusService.STATUS_IN_FORCE_SQL + " = ?")
+				.doesNotContain("ORDER BY", "LIMIT");
 		verify(jdbcTemplate).query(contains("ORDER BY c.client_name DESC, c.client_id LIMIT ? OFFSET ?"),
-				eq(new Object[] {"active", 2, 2L}), any(RowMapper.class));
+				argThat((Object[] page) -> java.util.Arrays.equals(page,
+						new Object[] {countNow.getValue(), "active", 2, 2L})), any(RowMapper.class));
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"sortBy=client_secret", "sortBy=CLIENT_ID", "sortBy=c.client_id", "sortDirection=up", "page=-1",
-			"size=0", "size=101"})
-	@DisplayName("#344: the list refuses a sort column, direction or page size outside its fixed values, before any query")
+			"size=0", "size=101", "status=paused", "status=Suspended"})
+	@DisplayName("#344: the list refuses a sort column, direction, page size or status (#345 review) outside its fixed values, before any query")
 	void listRefusesParametersOutsideItsFixedValues(String query) throws Exception {
 		assertThat(perform(get(CLIENTS + "?" + query), "")).returns(400, Result::status)
 				.extracting(Result::body, STRING).contains("invalid_request");
 		verifyNoInteractions(jdbcTemplate);
+	}
+
+	@ParameterizedTest(name = "''{0}''")
+	@ValueSource(strings = {" ", "\t", "  "})
+	@DisplayName("#345 review: the list refuses a blank status filter, before any query (an empty one means no filter)")
+	void listRefusesABlankStatus(String status) throws Exception {
+		// as a parameter, not in the URI: MockMvc would encode a '%' in the URI again
+		assertThat(perform(get(CLIENTS).param("status", status), "")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request");
+		verifyNoInteractions(jdbcTemplate);
+	}
+
+	@Test
+	@DisplayName("#345 review: the list's status filter takes exactly the statuses the status update's @Pattern takes")
+	void statusFilterMatchesTheStatusUpdate() throws Exception {
+		jakarta.validation.constraints.Pattern pattern = ClientManagementDTOs.UpdateClientStatusRequest.class
+				.getDeclaredField("status").getAnnotation(jakarta.validation.constraints.Pattern.class);
+
+		// the pattern is exactly the list, so a status added to either one alone fails here; its message, which
+		// must be a constant, names every status
+		assertThat(pattern).returns("^(" + String.join("|", OAuth2ClientManagementController.STATUSES) + ")$",
+						jakarta.validation.constraints.Pattern::regexp)
+				.extracting(jakarta.validation.constraints.Pattern::message, STRING)
+				.contains(OAuth2ClientManagementController.STATUSES);
 	}
 
 	@ParameterizedTest(name = "{0}")

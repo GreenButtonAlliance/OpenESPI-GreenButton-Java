@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.authserver.grant.DelegatedConsentService;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContext;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextSessionStore;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.greenbuttonalliance.espi.handoff.HandoffNonceService;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
@@ -79,6 +80,8 @@ import java.util.List;
  *   <li>Build a {@code {redirect_uri}?error=access_denied&state={state}} URL and 302 to it.</li>
  * </ol>
  *
+ * <p>On either path, a client that is no longer active (#345) gets neither: the customer sees the 400 page.</p>
+ *
  * <h2>Failure semantics</h2>
  * <p>Any {@link InvalidHandoffException} from the codec or nonce service surfaces as HTTP 400
  * via the local {@link ExceptionHandler}. The internal log captures the specific sub-cause;
@@ -98,6 +101,7 @@ public class AuthorizeContinueController {
 	private final RegisteredClientRepository registeredClientRepository;
 	private final GrantContextSessionStore grantContextSessionStore;
 	private final OAuth2AuthorizationService authorizationService;
+	private final ClientStatusService clientStatus;
 
 	@GetMapping("/oauth2/authorize/continue")
 	public String continueAfterDelegation(@RequestParam("handoff") String handoffToken,
@@ -110,6 +114,12 @@ public class AuthorizeContinueController {
 			throw new InvalidHandoffException("no delegation state for correlation_id " + payload.correlationId());
 		}
 		removePendingConsentAuthorization(state.pendingAuthorizationId());
+		// #345 review: a client suspended, revoked or locked while the customer was at the DC is neither sent a
+		// code nor redirected to with access_denied.
+		if (!clientStatus.isActiveClientId(state.clientId())) {
+			throw new InvalidHandoffException("client_id " + state.clientId()
+					+ " is unknown, suspended, revoked or locked");
+		}
 
 		if (SignedHandoff.Return.CONSENT_ALLOW.equals(payload.consent())
 				&& payload.approvedScope() != null && !payload.approvedScope().isBlank()) {

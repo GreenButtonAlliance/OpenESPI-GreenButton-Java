@@ -20,6 +20,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.authserver.config.DataCustodianIntegrationConfig;
+import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationTrustResolver;
 import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
@@ -87,6 +88,7 @@ public class AuthorizeDelegateController {
 	private final DelegationStateService delegationStateService;
 	private final OAuth2AuthorizationService authorizationService;
 	private final RegisteredClientRepository registeredClientRepository;
+	private final ClientStatusService clientStatus;
 
 	/**
 	 * Receives Spring AS's redirect when the customer needs to authenticate OR consent. Builds a
@@ -121,6 +123,14 @@ public class AuthorizeDelegateController {
 						   @RequestParam(value = PkceParameterNames.CODE_CHALLENGE_METHOD, required = false)
 						   String codeChallengeMethod,
 						   HttpServletRequest request) {
+
+		// #345: this endpoint is reachable without /oauth2/authorize's checks, so a client that is unknown, suspended,
+		// revoked or locked is refused here too, before the customer is sent to the Data Custodian. The same answer
+		// for each, so the reason is not disclosed.
+		if (!clientStatus.isActiveClientId(clientId)) {
+			log.warn("AS delegation refused: client_id={} is unknown, suspended, revoked or locked", clientId);
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid client_id");
+		}
 
 		String tpState = state;
 		String requestedScope = scope;
