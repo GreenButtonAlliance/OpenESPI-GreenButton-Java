@@ -51,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * active introspection, and works again once reactivated or once its lock ends. Run against MySQL
  * ({@link ClientSuspensionMySqlIntegrationTest}) and PostgreSQL ({@link ClientSuspensionPostgreSqlIntegrationTest}),
  * whose {@code client_status} columns differ (an ENUM, a named enum type). The status is changed through
- * {@code PUT /api/v1/oauth2/clients/{clientId}/status}, as an administrator would. A timed suspension through that
+ * {@code PUT /admin/oauth2/clients/{clientId}/status}, as an administrator would. A timed suspension through that
  * endpoint is stored as an active client with a lock; a lock with no suspension asked for (as a future failure
  * lockout would set, #353) is written directly.
  */
@@ -107,7 +107,7 @@ interface ClientSuspensionScenarios {
 	}
 
 	private void setStatus(String clientId, String status) throws Exception {
-		mockMvc().perform(put("/api/v1/oauth2/clients/" + clientId + "/status").with(csrf())
+		mockMvc().perform(put("/admin/oauth2/clients/" + clientId + "/status").with(csrf())
 						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN"))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"status\":\"" + status + "\",\"reason\":\"#345 test\"}"))
@@ -166,7 +166,7 @@ interface ClientSuspensionScenarios {
 	@DisplayName("a client suspended with lock_duration_minutes gets no token until the lock ends, then gets one")
 	default void timedSuspensionEndsWithItsLock() throws Exception {
 		String clientId = registerClient("timed-suspension");
-		mockMvc().perform(put("/api/v1/oauth2/clients/" + clientId + "/status").with(csrf())
+		mockMvc().perform(put("/admin/oauth2/clients/" + clientId + "/status").with(csrf())
 						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN"))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"status\":\"suspended\",\"lock_duration_minutes\":30}"))
@@ -198,7 +198,7 @@ interface ClientSuspensionScenarios {
 	@DisplayName("#345 review: a lock written onto a suspension without lock_duration_minutes does not end it")
 	default void lockNeverEndsAnOpenEndedSuspension() throws Exception {
 		String clientId = registerClient("open-ended-suspension");
-		mockMvc().perform(put("/api/v1/oauth2/clients/" + clientId + "/status").with(csrf())
+		mockMvc().perform(put("/admin/oauth2/clients/" + clientId + "/status").with(csrf())
 						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN"))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"status\":\"suspended\"}"))
@@ -217,13 +217,13 @@ interface ClientSuspensionScenarios {
 	 * {@code locked_until} exactly when {@code lockReported}, and the other filter values leave it out.
 	 */
 	private void assertStatusReported(String clientId, String status, boolean lockReported) throws Exception {
-		mockMvc().perform(get("/api/v1/oauth2/clients/" + clientId)
+		mockMvc().perform(get("/admin/oauth2/clients/" + clientId)
 						.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN")))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value(status))
 				.andExpect(lockReported ? jsonPath("$.locked_until").isNotEmpty() : jsonPath("$.locked_until").doesNotExist());
 		for (String filter : new String[] {"active", "suspended", "revoked"}) {
-			mockMvc().perform(get("/api/v1/oauth2/clients").queryParam("status", filter).queryParam("search", clientId)
+			mockMvc().perform(get("/admin/oauth2/clients").queryParam("status", filter).queryParam("search", clientId)
 							.with(adminWithBothFactors("suspension-admin", "ROLE_ADMIN")))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.total_elements").value(filter.equals(status) ? 1 : 0))

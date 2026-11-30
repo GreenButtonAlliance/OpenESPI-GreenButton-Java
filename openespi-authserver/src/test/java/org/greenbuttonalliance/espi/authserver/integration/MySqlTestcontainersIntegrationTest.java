@@ -260,7 +260,7 @@ class MySqlTestcontainersIntegrationTest {
             // When
             clientRepository.save(client1);
             clientRepository.save(client2);
-            List<String> allClientIds = registeredClientAdminDao.findAllClientIds();
+            List<String> allClientIds = jdbcTemplate.queryForList("SELECT client_id FROM oauth2_registered_client", String.class);
 
             // Then
             assertThat(allClientIds).hasSize(7); // 2 test clients + 5 default clients (incl. datacustodian introspection, espi_registrar)
@@ -442,7 +442,7 @@ class MySqlTestcontainersIntegrationTest {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("duplicate client identifier");
 
-            List<String> allClientIds = registeredClientAdminDao.findAllClientIds();
+            List<String> allClientIds = jdbcTemplate.queryForList("SELECT client_id FROM oauth2_registered_client", String.class);
             long duplicateCount = allClientIds.stream()
                     .filter("duplicate-client"::equals)
                     .count();
@@ -516,7 +516,7 @@ class MySqlTestcontainersIntegrationTest {
             }
 
             // Retrieve all clients
-            List<String> allClientIds = registeredClientAdminDao.findAllClientIds();
+            List<String> allClientIds = jdbcTemplate.queryForList("SELECT client_id FROM oauth2_registered_client", String.class);
             long endTime = System.currentTimeMillis();
 
             // Then

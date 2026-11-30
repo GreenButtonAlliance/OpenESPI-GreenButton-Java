@@ -128,12 +128,12 @@ public class AuthorizationServerConfig {
      * {@code /connect/**}. The hand-written {@code /connect/register} controller was replaced by the
      * RFC 7591 {@code /oauth2/register} endpoint (#196); the rule stays as defense in depth so no
      * future {@code /connect} handler (or an OIDC registration endpoint enabled by mistake) is ever
-     * reachable by a customer session.
+     * reachable by a customer session. The client API moved from {@code /api/v1/oauth2/clients} to
+     * {@code /admin/oauth2/clients} (#344).
      */
     static final String[] ADMIN_API_PATHS = {
             "/admin/**",
             "/api/v1/admin/**",
-            "/api/v1/oauth2/clients/**",
             "/api/v1/certificates/**",
             "/api/v1/datacustodian/**",
             "/connect/**"
@@ -148,7 +148,6 @@ public class AuthorizationServerConfig {
     static final String[] ADMIN_BEARER_API_PATHS = {
             "/admin/**",
             "/api/v1/admin/**",
-            "/api/v1/oauth2/clients/**",
             "/api/v1/certificates/**",
             "/api/v1/datacustodian/**"
     };

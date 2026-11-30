@@ -604,7 +604,7 @@ class PostgreSqlTestcontainersIntegrationTest {
             }
 
             // Retrieve all clients
-            List<String> allClientIds = registeredClientAdminDao.findAllClientIds();
+            List<String> allClientIds = jdbcTemplate.queryForList("SELECT client_id FROM oauth2_registered_client", String.class);
             long endTime = System.currentTimeMillis();
 
             // Then
@@ -620,7 +620,7 @@ class PostgreSqlTestcontainersIntegrationTest {
 
             // When
             long startTime = System.currentTimeMillis();
-            List<String> clientIds = registeredClientAdminDao.findAllClientIds();
+            List<String> clientIds = jdbcTemplate.queryForList("SELECT client_id FROM oauth2_registered_client", String.class);
             long endTime = System.currentTimeMillis();
 
             // Then

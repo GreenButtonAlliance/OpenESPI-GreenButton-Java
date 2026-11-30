@@ -17,6 +17,7 @@
 package org.greenbuttonalliance.espi.authserver.integration;
 
 import org.greenbuttonalliance.espi.authserver.config.AuthorizationServerConfig;
+import org.greenbuttonalliance.espi.authserver.controller.OAuth2ClientManagementController;
 import org.greenbuttonalliance.espi.authserver.controller.OAuthAdminController;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegationStateService;
@@ -107,6 +108,9 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 	private OAuthAdminController oauthAdminController;
 
 	@Autowired
+	private OAuth2ClientManagementController clientManagementController;
+
+	@Autowired
 	private JdbcTemplate jdbcTemplate;
 
 	@Autowired
@@ -155,16 +159,18 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 
 	static Stream<AdminCall> adminCalls() {
 		return Stream.of(
-				// OAuthAdminController (/admin/oauth2)
+				// OAuthAdminController (/admin/oauth2/tokens)
+				new AdminCall("DELETE /admin/oauth2/tokens/{token} (csrf)",
+						victim -> delete("/admin/oauth2/tokens/ghsa-mh65-no-such-token").with(csrf())),
+				// OAuth2ClientManagementController (/admin/oauth2/clients, #344)
 				new AdminCall("GET /admin/oauth2/clients",
 						victim -> get("/admin/oauth2/clients")),
+				new AdminCall("DELETE /admin/oauth2/clients/{victim}/tokens (csrf)",
+						victim -> delete("/admin/oauth2/clients/" + victim + "/tokens").with(csrf())),
 				new AdminCall("DELETE /admin/oauth2/clients/{victim} (csrf)",
 						victim -> delete("/admin/oauth2/clients/" + victim).with(csrf())),
-				// OAuth2ClientManagementController (/api/v1/oauth2/clients)
-				new AdminCall("GET /api/v1/oauth2/clients",
-						victim -> get("/api/v1/oauth2/clients")),
-				new AdminCall("POST /api/v1/oauth2/clients (csrf)",
-						victim -> post("/api/v1/oauth2/clients").with(csrf())
+				new AdminCall("POST /admin/oauth2/clients (csrf)",
+						victim -> post("/admin/oauth2/clients").with(csrf())
 								.contentType(MediaType.APPLICATION_JSON)
 								.content("""
 										{"client_name":"ghsa-mh65 attacker client",
@@ -322,7 +328,9 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 				"42", null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
 		SecurityContextHolder.setContext(context);
 		try {
-			assertThatThrownBy(() -> oauthAdminController.listClients())
+			assertThatThrownBy(() -> oauthAdminController.revokeToken("ghsa-mh65-no-such-token"))
+					.isInstanceOf(AuthorizationDeniedException.class);
+			assertThatThrownBy(() -> clientManagementController.revokeClientTokens(victimClientId, null))
 					.isInstanceOf(AuthorizationDeniedException.class);
 		} finally {
 			SecurityContextHolder.clearContext();

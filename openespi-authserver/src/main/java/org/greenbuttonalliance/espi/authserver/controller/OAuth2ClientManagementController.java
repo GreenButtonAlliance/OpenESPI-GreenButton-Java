@@ -43,6 +43,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.greenbuttonalliance.espi.authserver.dto.ClientManagementDTOs.*;
 import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
+import org.greenbuttonalliance.espi.authserver.repository.EnumParameters;
+import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
+import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 
 import jakarta.validation.ConstraintViolation;
@@ -60,30 +63,34 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * OAuth2 Client Management Controller for ESPI 4.0
- * 
- * The administrators' API for creating, reading, updating and changing the status of registered clients, with the
- * ESPI data the AS keeps about them ({@code espi_application_info} and the compliance columns). Kept and trimmed
- * down by owner decision (#344): {@code OAuthAdminController} lists, reads and deletes clients, and Third Parties
- * register themselves through RFC 7591 {@code /oauth2/register}.
+ * The Authorization Server's one admin client API (#344): creating, reading, updating, suspending and deleting
+ * registered clients and revoking their tokens, with the ESPI data the AS keeps about them
+ * ({@code espi_application_info} and the compliance columns). Third Parties register themselves through RFC 7591
+ * {@code /oauth2/register} instead.
  *
  * Endpoints:
- * - GET /api/v1/oauth2/clients: List clients with pagination and filtering
- * - POST /api/v1/oauth2/clients: Create new client
- * - GET /api/v1/oauth2/clients/{clientId}: Get client details
- * - PUT /api/v1/oauth2/clients/{clientId}: Update client
- * - PUT /api/v1/oauth2/clients/{clientId}/status: Update client status. A client that is not active gets no
+ * - GET /admin/oauth2/clients: List clients with pagination and filtering
+ * - POST /admin/oauth2/clients: Create new client
+ * - GET /admin/oauth2/clients/{clientId}: Get client details
+ * - PUT /admin/oauth2/clients/{clientId}: Update client
+ * - PUT /admin/oauth2/clients/{clientId}/status: Update client status. A client that is not active gets no
  *   authorization, token or active introspection (#345, ClientStatusEnforcement).
+ * - DELETE /admin/oauth2/clients/{clientId}: Delete client, with its authorizations
+ * - DELETE /admin/oauth2/clients/{clientId}/tokens: Revoke all of the client's tokens (#349)
  *
  * The update and status requests are validated after the client is found, so an unknown client is 404 whatever
- * the body holds, as long as it is JSON of the right shape (#344).
+ * the body holds, as long as it is JSON of the right shape (#344). An update, a status change, a token revocation
+ * or a delete of a client deleted meanwhile is 404 too.
+ *
+ * Review date (#344, owner decision 2026-11-30): if no operator tool or admin portal uses this API by 2027-06-30,
+ * deprecate and retire it.
  *
  * @author Green Button Alliance
  * @version 1.0.0
  * @since Spring Boot 3.5
  */
 @RestController
-@RequestMapping("/api/v1/oauth2/clients")
+@RequestMapping("/admin/oauth2/clients")
 @PreAuthorize("hasRole('ADMIN') or hasRole('DC_ADMIN')")
 @Validated
 public class OAuth2ClientManagementController {
@@ -137,13 +144,21 @@ public class OAuth2ClientManagementController {
     static final List<String> STATUSES =
         List.of(ClientStatusService.ACTIVE, ClientStatusService.SUSPENDED, ClientStatusService.REVOKED);
 
+    /**
+     * The security levels the list's {@code securityLevel} filter takes (#351): the same as the create and update
+     * requests' {@code @Pattern}, which {@code OAuth2ClientManagementControllerTest} checks.
+     */
+    static final List<String> SECURITY_LEVELS = List.of("standard", "high", "maximum");
+
     /** The largest page of the client list. */
     static final int MAX_PAGE_SIZE = 100;
 
     private final Validator validator;
     private final AuditLogDao auditLog;
     private final ClientStatusService clientStatus;
-    private final String updateStatusSql;
+    private final ClientAdminService clientAdmin;
+    private final RegisteredClientAdminDao clientAdminDao;
+    private final String securityLevelParameter;
 
     @Autowired
     public OAuth2ClientManagementController(
@@ -152,15 +167,17 @@ public class OAuth2ClientManagementController {
             PasswordEncoder passwordEncoder,
             Validator validator,
             AuditLogDao auditLog,
-            ClientStatusService clientStatus) {
+            ClientStatusService clientStatus,
+            ClientAdminService clientAdmin,
+            RegisteredClientAdminDao clientAdminDao) {
         this(registeredClientRepository, jdbcTemplate, passwordEncoder, validator, auditLog, clientStatus,
-                ClientStatusService.statusParameterFor(jdbcTemplate));
+                clientAdmin, clientAdminDao, EnumParameters.forDatabase(jdbcTemplate));
     }
 
     /**
      * @param clientStatus whose clock the statuses reported and the locks set use, the same as enforcement's
      *                     (#345 review)
-     * @param statusParameter the {@code client_status} parameter for the database in use (#345)
+     * @param enums        the enum column parameters for the database in use (#351)
      */
     public OAuth2ClientManagementController(
             RegisteredClientRepository registeredClientRepository,
@@ -169,21 +186,24 @@ public class OAuth2ClientManagementController {
             Validator validator,
             AuditLogDao auditLog,
             ClientStatusService clientStatus,
-            String statusParameter) {
+            ClientAdminService clientAdmin,
+            RegisteredClientAdminDao clientAdminDao,
+            EnumParameters enums) {
         this.registeredClientRepository = registeredClientRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
         this.auditLog = auditLog;
         this.clientStatus = clientStatus;
-        this.updateStatusSql = "UPDATE oauth2_registered_client SET client_status = " + statusParameter
-                + ", updated_by = ?, locked_until = ? WHERE client_id = ?";
+        this.clientAdmin = clientAdmin;
+        this.clientAdminDao = clientAdminDao;
+        this.securityLevelParameter = enums.of(EnumParameters.SECURITY_LEVEL_TYPE);
     }
 
     /**
      * List OAuth2 clients with pagination, filtering, and sorting
      * 
-     * GET /api/v1/oauth2/clients
+     * GET /admin/oauth2/clients
      */
     @GetMapping
     public ResponseEntity<?> listClients(
@@ -238,8 +258,13 @@ public class OAuth2ClientManagementController {
                 params.add(status);
             }
 
+            // #351: only a level the API has, as for status; on PostgreSQL the column is an enum, so the text is
+            // cast to it
+            if (securityLevel != null && !securityLevel.isEmpty() && !SECURITY_LEVELS.contains(securityLevel)) {
+                return badRequest("securityLevel must be one of: " + String.join(", ", SECURITY_LEVELS));
+            }
             if (StringUtils.hasText(securityLevel)) {
-                from.append(" AND c.security_level = ?");
+                from.append(" AND c.security_level = ").append(securityLevelParameter);
                 params.add(securityLevel);
             }
 
@@ -260,7 +285,7 @@ public class OAuth2ClientManagementController {
                 SELECT c.id, c.client_id, c.client_name, c.client_authentication_methods,
                        c.authorization_grant_types, c.redirect_uris, c.scopes,
                        c.espi_version, c.security_level, c.client_status, c.rate_limit_per_minute,
-                       c.max_concurrent_sessions, c.created_by, c.last_used_at, c.failure_count, c.locked_until,
+                       c.max_concurrent_sessions, c.created_by, c.last_used_at, c.locked_until,
                        e.business_category, e.certification_status, e.service_territory
                 """ + from + " ORDER BY " + sortColumn + " " + direction
                     // #344 review: client_id is unique, so equal sort values keep one order from page to page
@@ -297,7 +322,6 @@ public class OAuth2ClientManagementController {
                     client.setCreatedBy(rs.getString("created_by"));
                     client.setLastUsedAt(rs.getTimestamp("last_used_at") != null ?
                         rs.getTimestamp("last_used_at").toInstant() : null);
-                    client.setFailureCount(rs.getInt("failure_count"));
                     client.setBusinessCategory(rs.getString("business_category"));
                     client.setCertificationStatus(rs.getString("certification_status"));
                     client.setServiceTerritory(rs.getString("service_territory"));
@@ -445,7 +469,7 @@ public class OAuth2ClientManagementController {
     /**
      * Create new OAuth2 client with ESPI 4.0 compliance
      * 
-     * POST /api/v1/oauth2/clients
+     * POST /admin/oauth2/clients
      */
     @PostMapping
     public ResponseEntity<?> createClient(@Valid @RequestBody CreateClientRequest request) {
@@ -528,14 +552,14 @@ public class OAuth2ClientManagementController {
 
             RegisteredClient registeredClient = clientBuilder.build();
 
-            // Save the client
-            registeredClientRepository.save(registeredClient);
-
-            // Insert ESPI-specific data
-            insertEspiApplicationInfo(registeredClient, request);
-
-            // Insert ESPI 4.0 compliance data
-            insertEspi40ComplianceData(registeredClient, request);
+            // #351: the client, its ESPI application info and its ESPI columns in one transaction, so a failed
+            // write leaves no client behind without its ESPI data
+            clientAdmin.create(registeredClient, applicationInfo(registeredClient, request),
+                    new RegisteredClientAdminDao.Compliance(
+                            request.getSecurityLevel() != null ? request.getSecurityLevel() : "standard",
+                            request.getRateLimitPerMinute() != null ? request.getRateLimitPerMinute() : 100,
+                            request.getMaxConcurrentSessions() != null ? request.getMaxConcurrentSessions() : 5),
+                    request.getCreatedBy() != null ? request.getCreatedBy() : "system");
 
             logger.info("Successfully created client: {} with client_id: {}", printable(request.getClientName()), clientId);
 
@@ -563,7 +587,7 @@ public class OAuth2ClientManagementController {
     /**
      * Get client details by client ID
      * 
-     * GET /api/v1/oauth2/clients/{clientId}
+     * GET /admin/oauth2/clients/{clientId}
      */
     @GetMapping("/{clientId}")
     public ResponseEntity<?> getClient(@PathVariable @NotBlank String clientId) {
@@ -590,7 +614,7 @@ public class OAuth2ClientManagementController {
             // Get ESPI 4.0 compliance data
             String complianceSql = """
                 SELECT espi_version, security_level, client_status, rate_limit_per_minute,
-                       max_concurrent_sessions, last_used_at, failure_count, locked_until
+                       max_concurrent_sessions, last_used_at, locked_until
                 FROM oauth2_registered_client WHERE client_id = ?
                 """;
             
@@ -617,7 +641,7 @@ public class OAuth2ClientManagementController {
     /**
      * Update client configuration
      * 
-     * PUT /api/v1/oauth2/clients/{clientId}
+     * PUT /admin/oauth2/clients/{clientId}
      */
     @PutMapping("/{clientId}")
     public ResponseEntity<?> updateClient(
@@ -649,35 +673,20 @@ public class OAuth2ClientManagementController {
                 }
             }
 
-            // Build updated client
-            RegisteredClient.Builder clientBuilder = RegisteredClient.from(existingClient);
+            // The ESPI columns and who updated the client (#332 review: also when updated_by is the only one given).
+            // Left alone when none is given, so a change of name, redirect URIs or scopes alone writes only those.
+            RegisteredClientAdminDao.Compliance compliance =
+                request.getSecurityLevel() != null || request.getRateLimitPerMinute() != null
+                        || request.getMaxConcurrentSessions() != null || request.getUpdatedBy() != null
+                    ? new RegisteredClientAdminDao.Compliance(request.getSecurityLevel(),
+                        request.getRateLimitPerMinute(), request.getMaxConcurrentSessions())
+                    : null;
 
-            if (request.getClientName() != null) {
-                clientBuilder.clientName(request.getClientName());
-            }
-
-            if (request.getRedirectUris() != null) {
-                clientBuilder.redirectUris(uris -> {
-                    uris.clear();
-                    uris.addAll(request.getRedirectUris());
-                });
-            }
-
-            if (request.getScopes() != null) {
-                clientBuilder.scopes(scopes -> {
-                    scopes.clear();
-                    scopes.addAll(request.getScopes());
-                });
-            }
-
-            RegisteredClient updatedClient = clientBuilder.build();
-            registeredClientRepository.save(updatedClient);
-
-            // Update ESPI 4.0 compliance data and who updated the client (#332 review: also when updated_by is
-            // the only one given). Not written otherwise: the H2 schema has none of these columns (#145).
-            if (request.getSecurityLevel() != null || request.getRateLimitPerMinute() != null ||
-                request.getMaxConcurrentSessions() != null || request.getUpdatedBy() != null) {
-                updateEspi40ComplianceData(clientId, request, principal);
+            // #348: applied to the client as it is once its row is locked, in one transaction with the ESPI
+            // columns; a client deleted since the lookup is not found, rather than re-inserted by save
+            if (!clientAdmin.update(clientId, current -> updated(current, request), compliance,
+                    updatedBy(request.getUpdatedBy(), principal))) {
+                return ResponseEntity.notFound().build();
             }
 
             logger.info("Successfully updated client: {}", clientId);
@@ -697,7 +706,7 @@ public class OAuth2ClientManagementController {
     /**
      * Update client status (activate, suspend, revoke)
      * 
-     * PUT /api/v1/oauth2/clients/{clientId}/status
+     * PUT /admin/oauth2/clients/{clientId}/status
      */
     @PutMapping("/{clientId}/status")
     public ResponseEntity<?> updateClientStatus(
@@ -719,9 +728,6 @@ public class OAuth2ClientManagementController {
                 throw new IllegalArgumentException("lock_duration_minutes applies only with status suspended");
             }
 
-            // Update status in database. #345: on PostgreSQL client_status is an enum, so the text is cast to it.
-            String sql = updateStatusSql;
-
             // #344 review: a java.sql.Timestamp, which every JDBC driver binds (PostgreSQL's may refuse an Instant).
             // #345 review: in whole seconds, as MySQL stores it, so the audit records the time stored.
             Timestamp lockUntil = null;
@@ -735,9 +741,10 @@ public class OAuth2ClientManagementController {
             // replaces the client's earlier state, whatever it was, as setting it active does.
             String storedStatus = lockUntil != null ? ClientStatusService.ACTIVE : request.getStatus();
 
-            // #344 review: a client deleted since the lookup is not found, and nothing is audited
-            if (jdbcTemplate.update(sql, storedStatus, updatedBy(request.getUpdatedBy(), principal),
-                    lockUntil, clientId) == 0) {
+            // #344 review: a client deleted since the lookup is not found, and nothing is audited. #345: on
+            // PostgreSQL client_status is an enum, so the DAO casts the text to it.
+            if (clientAdminDao.updateStatus(clientId, storedStatus, updatedBy(request.getUpdatedBy(), principal),
+                    lockUntil) == 0) {
                 return ResponseEntity.notFound().build();
             }
 
@@ -772,7 +779,89 @@ public class OAuth2ClientManagementController {
         }
     }
 
+    /**
+     * Delete a client, with its authorizations (moved from {@code OAuthAdminController}, #344)
+     *
+     * DELETE /admin/oauth2/clients/{clientId}
+     */
+    @DeleteMapping("/{clientId}")
+    public ResponseEntity<?> deleteClient(@PathVariable @NotBlank String clientId, Principal principal) {
+        try {
+            RegisteredClient client = registeredClientRepository.findByClientId(clientId);
+            if (client == null) {
+                return ResponseEntity.notFound().build();
+            }
+
+            RegisteredClientAdminDao.Deleted deleted = clientAdminDao.deleteById(client.getId());
+            // #344 review: deleted meanwhile (by another administrator) is not a success of this request
+            if (deleted.clients() == 0) {
+                return ResponseEntity.notFound().build();
+            }
+            // #344 review: a delete revokes every grant the client holds, so it is audited with who did it
+            auditLog.record("client_deleted", clientId, principal == null ? null : principal.getName(), true,
+                    Map.of("authorizations_deleted", deleted.authorizations()));
+
+            return ResponseEntity.ok(Map.of("status", "deleted", "client_id", clientId,
+                    "authorizations_deleted", deleted.authorizations()));
+
+        } catch (Exception e) {
+            // #344 review: the exception's text (SQL, constraint and column names) stays in the log
+            logger.error("Failed to delete client", e);
+            return ResponseEntity.internalServerError()
+                    .body(new ErrorResponse("server_error", "Failed to delete client"));
+        }
+    }
+
+    /**
+     * Revoke all of a client's tokens (#349): its authorizations are deleted, so none of its access or refresh
+     * tokens works any longer and introspection reports them inactive. The client stays registered and can be
+     * authorized again.
+     *
+     * DELETE /admin/oauth2/clients/{clientId}/tokens
+     */
+    @DeleteMapping("/{clientId}/tokens")
+    public ResponseEntity<?> revokeClientTokens(@PathVariable @NotBlank String clientId, Principal principal) {
+        try {
+            OptionalInt revoked = clientAdmin.revokeTokens(clientId);
+            if (revoked.isEmpty()) {
+                return ResponseEntity.notFound().build();
+            }
+            auditLog.record("client_tokens_revoked", clientId, principal == null ? null : principal.getName(),
+                    true, Map.of("authorizations_deleted", revoked.getAsInt()));
+
+            return ResponseEntity.ok(Map.of("status", "revoked", "client_id", clientId,
+                    "authorizations_deleted", revoked.getAsInt()));
+
+        } catch (Exception e) {
+            // #349: the exception's text stays in the log, not in the response
+            logger.error("Failed to revoke client tokens", e);
+            return ResponseEntity.internalServerError()
+                    .body(new ErrorResponse("server_error", "Failed to revoke client tokens"));
+        }
+    }
+
     // Helper methods
+
+    /** The client with the update's name, redirect URIs and scopes, each only when given. */
+    static RegisteredClient updated(RegisteredClient client, UpdateClientRequest request) {
+        RegisteredClient.Builder builder = RegisteredClient.from(client);
+        if (request.getClientName() != null) {
+            builder.clientName(request.getClientName());
+        }
+        if (request.getRedirectUris() != null) {
+            builder.redirectUris(uris -> {
+                uris.clear();
+                uris.addAll(request.getRedirectUris());
+            });
+        }
+        if (request.getScopes() != null) {
+            builder.scopes(scopes -> {
+                scopes.clear();
+                scopes.addAll(request.getScopes());
+            });
+        }
+        return builder.build();
+    }
 
     private void validateEspiCompliance(CreateClientRequest request) {
         refuseUnknownFields(request);
@@ -923,81 +1012,22 @@ public class OAuth2ClientManagementController {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(secretBytes);
     }
 
-    private void insertEspiApplicationInfo(RegisteredClient client, CreateClientRequest request) {
-        String sql = """
-            INSERT INTO espi_application_info 
-            (uuid, client_id, client_name, client_description, scope, grant_types, 
-             token_endpoint_auth_method, third_party_application_type, espi_version,
-             security_classification, certification_status, business_category, service_territory)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """;
-
-        jdbcTemplate.update(sql,
-            UUID.randomUUID().toString(),
+    /**
+     * A new client's ESPI application info (#351). The request's {@code client_description} is recorded as the
+     * application description, the column every database has; the scopes and grant types are the client's own.
+     */
+    static RegisteredClientAdminDao.ApplicationInfo applicationInfo(RegisteredClient client,
+                                                                    CreateClientRequest request) {
+        return new RegisteredClientAdminDao.ApplicationInfo(
             client.getClientId(),
             client.getClientName(),
             request.getClientDescription(),
-            String.join(",", client.getScopes()),
-            client.getAuthorizationGrantTypes().stream()
-                .map(AuthorizationGrantType::getValue)
-                .collect(Collectors.joining(",")),
             recordedAuthenticationMethod(client),
             request.getApplicationType() != null ? request.getApplicationType() : "WEB",
-            "4.0", // ESPI version
             request.getSecurityClassification() != null ? request.getSecurityClassification() : "internal",
             request.getCertificationStatus() != null ? request.getCertificationStatus() : "self_certified",
             request.getBusinessCategory(),
-            request.getServiceTerritory()
-        );
-    }
-
-    private void insertEspi40ComplianceData(RegisteredClient client, CreateClientRequest request) {
-        String sql = """
-            UPDATE oauth2_registered_client 
-            SET espi_version = ?, security_level = ?, client_status = ?,
-                rate_limit_per_minute = ?, max_concurrent_sessions = ?, created_by = ?
-            WHERE client_id = ?
-            """;
-
-        jdbcTemplate.update(sql,
-            "4.0",
-            request.getSecurityLevel() != null ? request.getSecurityLevel() : "standard",
-            "active",
-            request.getRateLimitPerMinute() != null ? request.getRateLimitPerMinute() : 100,
-            request.getMaxConcurrentSessions() != null ? request.getMaxConcurrentSessions() : 5,
-            request.getCreatedBy() != null ? request.getCreatedBy() : "system",
-            client.getClientId()
-        );
-    }
-
-    private void updateEspi40ComplianceData(String clientId, UpdateClientRequest request, Principal principal) {
-        List<String> setParts = new ArrayList<>();
-        List<Object> params = new ArrayList<>();
-
-        if (request.getSecurityLevel() != null) {
-            setParts.add("security_level = ?");
-            params.add(request.getSecurityLevel());
-        }
-
-        if (request.getRateLimitPerMinute() != null) {
-            setParts.add("rate_limit_per_minute = ?");
-            params.add(request.getRateLimitPerMinute());
-        }
-
-        if (request.getMaxConcurrentSessions() != null) {
-            setParts.add("max_concurrent_sessions = ?");
-            params.add(request.getMaxConcurrentSessions());
-        }
-
-        // Records who made the change (see updatedBy); called only when one of these fields is given
-        setParts.add("updated_by = ?");
-        params.add(updatedBy(request.getUpdatedBy(), principal));
-        params.add(clientId);
-
-        String sql = "UPDATE oauth2_registered_client SET " +
-                    String.join(", ", setParts) + " WHERE client_id = ?";
-
-        jdbcTemplate.update(sql, params.toArray());
+            request.getServiceTerritory());
     }
 
     private ClientDetails mapToClientDetails(RegisteredClient client, 
@@ -1028,7 +1058,6 @@ public class OAuth2ClientManagementController {
             details.setLockedUntil(lockInForce != null ? lockInForce.toInstant() : null);
             details.setRateLimitPerMinute((Integer) complianceData.get("rate_limit_per_minute"));
             details.setMaxConcurrentSessions((Integer) complianceData.get("max_concurrent_sessions"));
-            details.setFailureCount((Integer) complianceData.get("failure_count"));
         }
 
         if (espiInfo != null) {

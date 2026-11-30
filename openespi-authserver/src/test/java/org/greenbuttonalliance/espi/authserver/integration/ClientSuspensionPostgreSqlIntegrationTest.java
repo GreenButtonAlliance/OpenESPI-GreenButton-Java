@@ -31,15 +31,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
- * #345 client suspension on PostgreSQL, whose {@code client_status} is the named enum type
- * {@code client_status_type}. A container of its own, started once for this class.
+ * #345 client suspension and the #344 admin client API on PostgreSQL, whose {@code client_status},
+ * {@code security_level}, {@code security_classification} and {@code certification_status} are named enum types
+ * (#351). A container of its own, started once for this class.
  */
 @Tag("testcontainers-it")
 @SpringBootTest(classes = AuthorizationServerApplication.class)
 @AutoConfigureMockMvc
 @ActiveProfiles("testcontainers")
-@DisplayName("#345 client suspension (PostgreSQL)")
-class ClientSuspensionPostgreSqlIntegrationTest implements ClientSuspensionScenarios {
+@DisplayName("#344/#345 client administration and suspension (PostgreSQL)")
+class ClientSuspensionPostgreSqlIntegrationTest implements ClientSuspensionScenarios, ClientAdminScenarios {
 
 	private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:18")
 			.withDatabaseName("oauth2_authserver")

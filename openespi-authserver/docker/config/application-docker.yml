@@ -216,8 +216,6 @@ espi:
     client-management:
       default-rate-limit-per-minute: 100
       default-max-concurrent-sessions: 5
-      max-failures-before-lock: 10
-      default-lock-duration-minutes: 60
       enable-automatic-cleanup: true
       enable-security-monitoring: true
 

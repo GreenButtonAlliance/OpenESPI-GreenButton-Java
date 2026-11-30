@@ -22,10 +22,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** #345 client suspension on MySQL (the shared singleton container). */
-@DisplayName("#345 client suspension (MySQL)")
+/** #345 client suspension and the #344 admin client API on MySQL (the shared singleton container). */
+@DisplayName("#344/#345 client administration and suspension (MySQL)")
 class ClientSuspensionMySqlIntegrationTest extends AbstractAuthserverIntegrationTest
-		implements ClientSuspensionScenarios {
+		implements ClientSuspensionScenarios, ClientAdminScenarios {
 
 	@Autowired
 	private MockMvc mockMvc;

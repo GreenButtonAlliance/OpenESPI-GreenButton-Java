@@ -159,17 +159,4 @@ class ClientStatusServiceTest {
 	void h2RefusesAnUnknownStatus() {
 		assertThatThrownBy(() -> insertClient("paused", null)).isInstanceOf(DataIntegrityViolationException.class);
 	}
-
-	@ParameterizedTest(name = "{0}")
-	@CsvSource(delimiter = '|', value = {"PostgreSQL|CAST(? AS client_status_type)", "MySQL|?", "H2|?"})
-	@DisplayName("the status is written as PostgreSQL's enum type there, and as text elsewhere")
-	void statusParameterForTheDatabase(String productName, String parameter) {
-		assertThat(ClientStatusService.statusParameterFor(productName)).isEqualTo(parameter);
-	}
-
-	@Test
-	@DisplayName("the H2 database's own product name gives the plain parameter")
-	void statusParameterFromTheDataSource() {
-		assertThat(ClientStatusService.statusParameterFor(jdbc)).isEqualTo("?");
-	}
 }

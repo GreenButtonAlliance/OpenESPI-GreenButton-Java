@@ -20,37 +20,38 @@
 
 package org.greenbuttonalliance.espi.authserver.repository;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Admin-only operations on the {@code oauth2_registered_client} table that are
- * not part of the {@link org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository}
- * interface — currently {@code findAll()} (for listing) and {@code deleteById()}
- * (for revocation). Used by {@code OAuthAdminController}.
+ * The admin client API's writes to {@code oauth2_registered_client} and {@code espi_application_info} that are not
+ * part of the {@link org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository}
+ * interface (#344): the ESPI columns and application info, the status, the row lock, and deleting a client or its
+ * authorizations. Used by {@code ClientAdminService} and {@code OAuth2ClientManagementController}.
  *
- * <p>Kept narrow on purpose: the standard {@code RegisteredClientRepository}
- * (Spring's stock {@code JdbcRegisteredClientRepository}) handles save / find,
- * and any operation that touches OAuth2 client state should go through that
- * abstraction. This DAO only exposes the small set of read-all / delete-by-id
- * operations the admin UI needs.
+ * <p>Kept narrow on purpose: the standard {@code RegisteredClientRepository} (Spring's stock
+ * {@code JdbcRegisteredClientRepository}) saves and finds the client itself.
  *
- * <p>The exception: {@link #deleteById} deletes the client's {@code oauth2_authorization} rows directly in
- * SQL, not through {@code OAuth2AuthorizationService}. That is safe only because the authorizations are
- * kept in those database rows by the JDBC authorization service, with no cache in front of it. A caching
- * service or another authorization store would need the delete to go through it instead (#344 review).
+ * <p>{@link #deleteById} and {@link #deleteAuthorizations} delete the client's {@code oauth2_authorization} rows
+ * directly in SQL, not through {@code OAuth2AuthorizationService}. That is safe only because the authorizations are
+ * kept in those database rows by the JDBC authorization service, with no cache in front of it. A caching service or
+ * another authorization store would need the delete to go through it instead (#344 review).
+ *
+ * <p>Every column written here exists on H2, MySQL and PostgreSQL (#351: H2 V13, and PostgreSQL V13 gives
+ * {@code espi_application_info.uuid} a default). The columns that are enums on PostgreSQL are written through
+ * {@link EnumParameters}.
  */
 @Repository
 public class RegisteredClientAdminDao {
 
-    private static final String CLIENT_ID_COLUMN = "client_id";
     private static final String ID_COLUMN = "id";
-
-    private static final String FIND_ALL_CLIENT_IDS_SQL =
-            "SELECT " + CLIENT_ID_COLUMN + " FROM oauth2_registered_client ORDER BY " + CLIENT_ID_COLUMN;
 
     static final String LOCK_BY_ID_SQL =
             "SELECT " + ID_COLUMN + " FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ? FOR UPDATE";
@@ -61,25 +62,135 @@ public class RegisteredClientAdminDao {
     static final String DELETE_BY_ID_SQL =
             "DELETE FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ?";
 
+    /** The ESPI version a client created through the admin API is recorded with. */
+    static final String ESPI_VERSION = "4.0";
+
     /** What {@link #deleteById} removed: the client rows (0 or 1) and the authorizations (its grants). */
     public record Deleted(int clients, int authorizations) {
     }
 
-    private final JdbcTemplate jdbcTemplate;
-
-    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    /**
+     * A new client's {@code espi_application_info} row (#351): only columns every database has. The description is
+     * {@code third_party_application_description}, which H2, MySQL and PostgreSQL all have.
+     */
+    public record ApplicationInfo(String clientId, String clientName, String description,
+                                  String authenticationMethod, String applicationType, String securityClassification,
+                                  String certificationStatus, String businessCategory, String serviceTerritory) {
     }
 
     /**
-     * Returns all registered client_id values, alphabetically ordered.
-     * Callers should resolve each through {@code RegisteredClientRepository.findByClientId(...)}
-     * to get the full {@code RegisteredClient} — that path goes through Spring's
-     * tested deserialization and avoids the row-mapping bugs we hit with the
-     * earlier custom repo.
+     * A client's ESPI limits and security level. On create every value is given; on update a null value is left as
+     * it is.
      */
-    public List<String> findAllClientIds() {
-        return jdbcTemplate.queryForList(FIND_ALL_CLIENT_IDS_SQL, String.class);
+    public record Compliance(String securityLevel, Integer rateLimitPerMinute, Integer maxConcurrentSessions) {
+    }
+
+    private final JdbcTemplate jdbcTemplate;
+    private final String insertApplicationInfoSql;
+    private final String setCreatedSql;
+    private final String securityLevelParameter;
+    private final String updateStatusSql;
+
+    @Autowired
+    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate) {
+        this(jdbcTemplate, EnumParameters.forDatabase(jdbcTemplate));
+    }
+
+    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate, EnumParameters enums) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.insertApplicationInfoSql = "INSERT INTO espi_application_info"
+                + " (client_id, client_name, third_party_application_description, token_endpoint_auth_method,"
+                + " third_party_application_type, espi_version, security_classification, certification_status,"
+                + " business_category, service_territory)"
+                + " VALUES (?, ?, ?, ?, ?, ?, " + enums.of(EnumParameters.SECURITY_CLASSIFICATION_TYPE) + ", "
+                + enums.of(EnumParameters.CERTIFICATION_STATUS_TYPE) + ", ?, ?)";
+        this.setCreatedSql = "UPDATE oauth2_registered_client SET espi_version = ?, security_level = "
+                + enums.of(EnumParameters.SECURITY_LEVEL_TYPE) + ", client_status = "
+                + enums.of(EnumParameters.CLIENT_STATUS_TYPE)
+                + ", rate_limit_per_minute = ?, max_concurrent_sessions = ?, created_by = ? WHERE client_id = ?";
+        this.securityLevelParameter = enums.of(EnumParameters.SECURITY_LEVEL_TYPE);
+        this.updateStatusSql = "UPDATE oauth2_registered_client SET client_status = "
+                + enums.of(EnumParameters.CLIENT_STATUS_TYPE) + ", updated_by = ?, locked_until = ? WHERE client_id = ?";
+    }
+
+    /**
+     * Locks the client's row until the transaction ends, so that no other administrator's update, status change,
+     * token revocation or delete of the same client runs meanwhile (#348, #349). Must run in the caller's
+     * transaction; outside one the lock would end at once.
+     *
+     * @param id the primary-key {@code id}, not the OAuth2 {@code client_id}
+     * @return whether the client still exists
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockById(String id) {
+        return !jdbcTemplate.queryForList(LOCK_BY_ID_SQL, String.class, id).isEmpty();
+    }
+
+    /**
+     * Deletes the client's authorizations, so that none of its access or refresh tokens works any longer (#349).
+     * Must run in the caller's transaction, after {@link #lockById}.
+     *
+     * @return how many authorizations were deleted
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int deleteAuthorizations(String id) {
+        return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, id);
+    }
+
+    /** Records a new client's ESPI application info. Must run in the transaction that saved the client. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void insertApplicationInfo(ApplicationInfo info) {
+        jdbcTemplate.update(insertApplicationInfoSql, info.clientId(), info.clientName(), info.description(),
+                info.authenticationMethod(), info.applicationType(), ESPI_VERSION, info.securityClassification(),
+                info.certificationStatus(), info.businessCategory(), info.serviceTerritory());
+    }
+
+    /**
+     * Sets a new client's ESPI columns: version, security level, status {@code active}, limits and who created it.
+     * Must run in the transaction that saved the client.
+     *
+     * @return the rows changed: 1, or 0 if the client is not there
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int setCreated(String clientId, Compliance compliance, String createdBy) {
+        return jdbcTemplate.update(setCreatedSql, ESPI_VERSION, compliance.securityLevel(), "active",
+                compliance.rateLimitPerMinute(), compliance.maxConcurrentSessions(), createdBy, clientId);
+    }
+
+    /**
+     * Updates the ESPI columns given (a null value is left as it is) and who updated the client.
+     *
+     * @return the rows changed: 1, or 0 if the client is not there
+     */
+    public int updateCompliance(String clientId, Compliance compliance, String updatedBy) {
+        List<String> set = new ArrayList<>();
+        List<Object> params = new ArrayList<>();
+        if (compliance.securityLevel() != null) {
+            set.add("security_level = " + securityLevelParameter);
+            params.add(compliance.securityLevel());
+        }
+        if (compliance.rateLimitPerMinute() != null) {
+            set.add("rate_limit_per_minute = ?");
+            params.add(compliance.rateLimitPerMinute());
+        }
+        if (compliance.maxConcurrentSessions() != null) {
+            set.add("max_concurrent_sessions = ?");
+            params.add(compliance.maxConcurrentSessions());
+        }
+        set.add("updated_by = ?");
+        params.add(updatedBy);
+        params.add(clientId);
+        return jdbcTemplate.update("UPDATE oauth2_registered_client SET " + String.join(", ", set)
+                + " WHERE client_id = ?", params.toArray());
+    }
+
+    /**
+     * Stores a client's status, who changed it, and its lock (null for none), replacing the earlier ones (#345).
+     *
+     * @return the rows changed: 1, or 0 if the client is not there
+     */
+    public int updateStatus(String clientId, String status, String updatedBy, Timestamp lockedUntil) {
+        return jdbcTemplate.update(updateStatusSql, status, updatedBy, lockedUntil, clientId);
     }
 
     /**

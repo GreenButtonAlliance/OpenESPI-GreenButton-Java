@@ -292,7 +292,7 @@ class SecurityIntegrationTest extends AbstractAuthserverIntegrationTest {
         @Test
         @DisplayName("#234: the client metrics endpoint is gone (its table was never populated)")
         void noClientMetricsEndpoint() throws Exception {
-            mockMvc.perform(get("/api/v1/oauth2/clients/" + authCodeClientId + "/metrics")
+            mockMvc.perform(get("/admin/oauth2/clients/" + authCodeClientId + "/metrics")
                             .with(adminWithBothFactors("admin-234", "ROLE_ADMIN")))
                     .andExpect(status().isNotFound());
         }
