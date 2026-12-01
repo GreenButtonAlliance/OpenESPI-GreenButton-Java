@@ -158,6 +158,11 @@ public class ClientMetadataValidator {
 	 * @throws InvalidClientMetadataException if the metadata breaks a rule of the policy
 	 */
 	public void validate(ClientMetadata metadata, Policy policy) {
+		// #344 review: a null value is refused before any lookup, since Set.of and List.of throw on contains(null)
+		refuseNull("grant_types", metadata.grantTypes());
+		refuseNull("authentication_methods", metadata.authenticationMethods());
+		refuseNull("response_types", metadata.responseTypes());
+		refuseBlankScopes(metadata.scopes());
 		if (policy == Policy.SELF_REGISTRATION) {
 			validateSelfRegistration(metadata);
 		}
@@ -180,28 +185,61 @@ public class ClientMetadataValidator {
 					"A public client (authentication method none only) cannot use the client_credentials grant");
 		}
 
-		boolean authorizationCode = metadata.grantTypes().contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
-		if (authorizationCode && metadata.redirectUris().isEmpty()) {
+		validateRedirectUris(metadata);
+		for (String uri : metadata.postLogoutRedirectUris()) {
+			requireValidRedirectUri("post_logout_redirect_uri", uri);
+		}
+		validateScopes(metadata);
+	}
+
+	/**
+	 * The redirect URI rules alone (#344 review): at least one for {@code authorization_code}, and each one valid.
+	 * An administrator's update that sets the redirect URIs is checked by this, in the context of the client's
+	 * grant types, and not by the rules for what it leaves unchanged.
+	 *
+	 * @throws InvalidClientMetadataException if a redirect URI breaks a rule
+	 */
+	public void validateRedirectUris(ClientMetadata metadata) {
+		if (metadata.grantTypes().contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
+				&& metadata.redirectUris().isEmpty()) {
 			throw metadataError("redirect_uris is required for an authorization_code client");
 		}
 		for (String uri : metadata.redirectUris()) {
 			requireValidRedirectUri("redirect_uri", uri);
 		}
-		for (String uri : metadata.postLogoutRedirectUris()) {
-			requireValidRedirectUri("post_logout_redirect_uri", uri);
-		}
+	}
 
+	/**
+	 * The scope rules alone (#344 review): none null or blank, and each one grantable through the client's grant
+	 * types. An administrator's update that sets the scopes is checked by this, and not by the rules for what it
+	 * leaves unchanged.
+	 *
+	 * @throws InvalidClientMetadataException if a scope breaks a rule
+	 */
+	public void validateScopes(ClientMetadata metadata) {
+		refuseBlankScopes(metadata.scopes());
+		boolean authorizationCode = metadata.grantTypes().contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
 		boolean clientCredentials = metadata.grantTypes().contains(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue());
 		for (String scope : metadata.scopes()) {
-			if (!StringUtils.hasText(scope)) {
-				throw metadataError("scopes must not contain a null or blank value");
-			}
 			boolean grantable = clientCredentials && EspiGrantScopePolicy.isClientCredentialsScope(scope)
 					|| authorizationCode && EspiGrantScopePolicy.isAuthorizationCodeScope(scope);
 			if (!grantable) {
 				throw metadataError("Scope " + printable(scope) + " cannot be granted to this client through its"
 						+ " grant types (" + String.join(", ", new TreeSet<>(metadata.grantTypes())) + ")");
 			}
+		}
+	}
+
+	private static void refuseNull(String name, List<String> values) {
+		// not values.contains(null): an absent list is List.of(), which throws on it
+		if (values.stream().anyMatch(java.util.Objects::isNull)) {
+			throw metadataError(name + " must not contain a null value");
+		}
+	}
+
+	private static void refuseBlankScopes(List<String> scopes) {
+		if (scopes.stream().anyMatch(scope -> !StringUtils.hasText(scope))) {
+			throw metadataError("scopes must not contain a null or blank value");
 		}
 	}
 
@@ -239,7 +277,7 @@ public class ClientMetadataValidator {
 			throw redirectError("Invalid " + name + ": " + printable(uri));
 		}
 		String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase(Locale.ROOT);
-		if (!scheme.equals("http") && !scheme.equals("https") || !StringUtils.hasText(parsed.getHost())) {
+		if (!scheme.equals("http") && !scheme.equals("https") || !hasHost(parsed)) {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (an absolute http or https URI)");
 		}
 		if (parsed.getRawFragment() != null) {
@@ -248,6 +286,24 @@ public class ClientMetadataValidator {
 		if (requireHttpsRedirectUris && !scheme.equals("https")) {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (https is required)");
 		}
+	}
+
+	/**
+	 * Whether the URI names a host. Java gives no host for a name it does not take as a server name, such as a
+	 * Docker Compose service with an underscore ({@code http://third_party:9090/}), so its authority is read then
+	 * (#344 review): a host is what remains without any user information and port.
+	 */
+	private static boolean hasHost(URI uri) {
+		if (StringUtils.hasText(uri.getHost())) {
+			return true;
+		}
+		String authority = uri.getRawAuthority();
+		if (authority == null) {
+			return false;
+		}
+		String host = authority.substring(authority.lastIndexOf('@') + 1);
+		int port = host.lastIndexOf(':');
+		return StringUtils.hasText(port < 0 ? host : host.substring(0, port));
 	}
 
 	private static InvalidClientMetadataException metadataError(String message) {

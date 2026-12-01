@@ -63,14 +63,66 @@ class ClientMetadataValidatorTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "https:///no-host",
-			"https://tp.example/cb#fragment", "https://tp.example/c b", ""})
+	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "https:///no-host", "http://:9090/cb",
+			"http://user@/cb", "https://tp.example/cb#fragment", "https://tp.example/c b", ""})
 	@DisplayName("a redirect URI that is not an absolute http(s) URI with a host and no fragment is refused, by both policies")
 	void anInvalidRedirectUriIsRefused(String uri) {
 		for (Policy policy : Policy.values()) {
 			refused(() -> anyScheme.validate(thirdParty(List.of(uri), List.of(CUSTOMER_SCOPE)), policy),
 					ClientMetadataValidator.INVALID_REDIRECT_URI, "redirect_uri");
 		}
+	}
+
+	@Test
+	@DisplayName("#344 review: a host Java does not parse as a server name, such as a Docker service with an underscore, passes")
+	void underscoreHostPasses() {
+		assertThatCode(() -> anyScheme.validate(thirdParty(List.of("http://third_party:9090/cb"), List.of(CUSTOMER_SCOPE)),
+				Policy.ADMINISTRATOR)).doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(Policy.class)
+	@DisplayName("#344 review: a null grant type, authentication method, response type or scope is refused, not an error")
+	void nullValueIsRefused(Policy policy) {
+		List<String> withNull = Arrays.asList(CUSTOMER_SCOPE, null);
+		List<ClientMetadata> withNulls = List.of(
+				new ClientMetadata(Arrays.asList("authorization_code", null), List.of("client_secret_basic"),
+						List.of(REDIRECT_URI), List.of(), List.of(CUSTOMER_SCOPE), List.of("code")),
+				new ClientMetadata(List.of("authorization_code"), Arrays.asList("client_secret_basic", null),
+						List.of(REDIRECT_URI), List.of(), List.of(CUSTOMER_SCOPE), List.of("code")),
+				new ClientMetadata(List.of("authorization_code"), List.of("client_secret_basic"),
+						List.of(REDIRECT_URI), List.of(), List.of(CUSTOMER_SCOPE), Arrays.asList("code", null)),
+				thirdParty(List.of(REDIRECT_URI), withNull));
+		for (ClientMetadata metadata : withNulls) {
+			refused(() -> anyScheme.validate(metadata, policy), ClientMetadataValidator.INVALID_CLIENT_METADATA, "null");
+		}
+	}
+
+	@Test
+	@DisplayName("#344 review: absent lists are empty, so what they leave out is refused by its rule, not an error")
+	void absentListsAreRefusedByTheirRule() {
+		refused(() -> anyScheme.validate(new ClientMetadata(null, null, null, null, null, null), Policy.SELF_REGISTRATION),
+				ClientMetadataValidator.INVALID_CLIENT_METADATA, "scope is required");
+		refused(() -> anyScheme.validate(new ClientMetadata(List.of("authorization_code"), null, null, null,
+				List.of(CUSTOMER_SCOPE), null), Policy.ADMINISTRATOR),
+				ClientMetadataValidator.INVALID_CLIENT_METADATA, "redirect_uris is required");
+	}
+
+	@Test
+	@DisplayName("#344 review: the redirect URI rules and the scope rules can each be applied alone, as an update does")
+	void redirectUriAndScopeRulesApplyAlone() {
+		ClientMetadata legacyScope = thirdParty(List.of(REDIRECT_URI), List.of("Upload_Admin_Access"));
+		ClientMetadata legacyRedirect = thirdParty(List.of("com.example.espi://cb"), List.of(CUSTOMER_SCOPE));
+		assertThatCode(() -> {
+			anyScheme.validateRedirectUris(legacyScope);
+			anyScheme.validateScopes(legacyRedirect);
+		}).doesNotThrowAnyException();
+		refused(() -> anyScheme.validateScopes(legacyScope), ClientMetadataValidator.INVALID_CLIENT_METADATA,
+				"cannot be granted");
+		refused(() -> anyScheme.validateRedirectUris(legacyRedirect), ClientMetadataValidator.INVALID_REDIRECT_URI,
+				"redirect_uri");
+		refused(() -> anyScheme.validateRedirectUris(thirdParty(List.of(), List.of(CUSTOMER_SCOPE))),
+				ClientMetadataValidator.INVALID_CLIENT_METADATA, "redirect_uris is required");
 	}
 
 	@Test

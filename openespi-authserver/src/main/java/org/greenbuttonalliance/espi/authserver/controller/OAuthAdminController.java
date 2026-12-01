@@ -75,13 +75,14 @@ public class OAuthAdminController {
      * URL, which access logs, proxies and browser history keep. A request with a query string is refused.
      */
     @PostMapping(path = "/tokens/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-    public ResponseEntity<Map<String, String>> revokeToken(@RequestBody MultiValueMap<String, String> form,
-                                                           HttpServletRequest request) {
+    public ResponseEntity<Map<String, String>> revokeToken(
+            @RequestBody(required = false) MultiValueMap<String, String> form, HttpServletRequest request) {
         if (request.getQueryString() != null) {
             return ResponseEntity.badRequest().body(Map.of("status", "error",
                     "message", "Send the token in the form body, not in the URL"));
         }
-        String token = form.getFirst("token");
+        // #344 review: an empty body is optional here, so it gets this endpoint's own 400 rather than Spring's
+        String token = form == null ? null : form.getFirst("token");
         if (!StringUtils.hasText(token)) {
             return ResponseEntity.badRequest().body(Map.of("status", "error", "message", "token is required"));
         }

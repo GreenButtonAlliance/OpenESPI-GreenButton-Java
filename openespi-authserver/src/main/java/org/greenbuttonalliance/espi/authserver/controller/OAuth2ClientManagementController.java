@@ -653,6 +653,11 @@ public class OAuth2ClientManagementController {
             refuseUnknownFields(request);
             validate(request);
             refuseBlankScopes(request.getScopes());
+            // #344 review: before the client is built, since Spring's builder fails on a null redirect URI
+            if (request.getRedirectUris() != null
+                    && request.getRedirectUris().stream().anyMatch(uri -> !StringUtils.hasText(uri))) {
+                throw new IllegalArgumentException("redirect_uris must not contain a null or blank value");
+            }
             if (request.getClientName() != null && !StringUtils.hasText(request.getClientName())) {
                 throw new IllegalArgumentException("client_name must not be blank");
             }
@@ -668,9 +673,10 @@ public class OAuth2ClientManagementController {
 
             // #348: applied to the client as it is once its row is locked, in one transaction with the ESPI
             // columns; a client deleted since the lookup is not found, rather than re-inserted by save
-            // #344 (D2): the client as it would be saved meets the same rules as a new one, so an update cannot set
-            // a redirect URI or scope a create would refuse. A refusal rolls the update back and answers 400.
-            if (!clientAdmin.update(clientId, current -> validated(updated(current, request)), compliance,
+            // #344 (D2): what the update sets meets the rules a create applies, in the context of the client it is
+            // applied to, so an update cannot set a redirect URI or scope a create would refuse. A refusal rolls
+            // the update back and answers 400.
+            if (!clientAdmin.update(clientId, current -> validated(updated(current, request), request), compliance,
                     updatedBy(request.getUpdatedBy(), principal))) {
                 return ResponseEntity.notFound().build();
             }
@@ -860,10 +866,20 @@ public class OAuth2ClientManagementController {
         return data;
     }
 
-    /** The client, once it meets the administrator's rules of the shared validator (#344, D2). */
-    private RegisteredClient validated(RegisteredClient client) {
-        clientMetadataValidator.validate(ClientMetadataValidator.ClientMetadata.of(client),
-                ClientMetadataValidator.Policy.ADMINISTRATOR);
+    /**
+     * The updated client, once what the update sets meets the shared validator's rules (#344, D2): the redirect URIs
+     * and the scopes, each only when the update sets it, checked against the client's grant types. What the update
+     * leaves alone is not checked (#344 review), so a client stored before these rules, such as a seeded one with a
+     * scope or redirect URI they refuse, can still be renamed or have its limits changed.
+     */
+    private RegisteredClient validated(RegisteredClient client, UpdateClientRequest request) {
+        ClientMetadataValidator.ClientMetadata metadata = ClientMetadataValidator.ClientMetadata.of(client);
+        if (request.getRedirectUris() != null) {
+            clientMetadataValidator.validateRedirectUris(metadata);
+        }
+        if (request.getScopes() != null) {
+            clientMetadataValidator.validateScopes(metadata);
+        }
         return client;
     }
 

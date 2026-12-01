@@ -873,8 +873,51 @@ class OAuth2ClientManagementControllerTest {
 		MockHttpServletResponse response = httpsOnly.perform(post(CLIENTS).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"client_name\":\"TP\",\"redirect_uris\":[\"http://tp.example/cb\"]}"))
 				.andReturn().getResponse();
-		assertThat(response).returns(400, MockHttpServletResponse::getStatus);
-		assertThat(response.getContentAsString()).contains("https is required");
+		assertThat(response).returns(400, MockHttpServletResponse::getStatus)
+				.satisfies(r -> assertThat(r.getContentAsString()).contains("https is required"));
+		verify(clients, never()).save(any());
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"[null]", "[\"https://tp.example/cb\",null]", "[\"  \"]"})
+	@DisplayName("#344 review: an update with a null or blank redirect URI is 400, not a 500 from building the client")
+	void updateRefusesANullRedirectUri(String redirectUris) throws Exception {
+		assertThat(update("{\"redirect_uris\":%s}".formatted(redirectUris))).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request")
+				.contains("redirect_uris must not contain a null or blank value");
+		verify(clients, never()).save(any());
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {
+			"{\"client_name\":\"Renamed\"}",
+			"{\"rate_limit_per_minute\":5}",
+			"{\"scopes\":[\"FB=4_5_15\"]}",
+			"{\"redirect_uris\":[\"https://tp.example/cb\"]}"})
+	@DisplayName("#344 review: an update checks only what it sets, so a client stored before the shared rules can"
+			+ " still be renamed, or have its limits, scopes or redirect URIs changed")
+	void updateChecksOnlyWhatItSets(String json) throws Exception {
+		// as seeded before #344: a scope and a redirect URI the shared rules refuse
+		RegisteredClient legacy = RegisteredClient.from(client())
+				.redirectUris(uris -> {
+					uris.clear();
+					uris.add("com.example.espi://cb");
+				})
+				.scopes(scopes -> {
+					scopes.clear();
+					scopes.add("Upload_Admin_Access");
+				}).build();
+		when(clients.findByClientId("tp")).thenReturn(legacy);
+
+		assertThat(update(json)).returns(200, Result::status);
+	}
+
+	@Test
+	@DisplayName("#344 review: an authorization_code client cannot have every redirect URI removed (Spring's builder"
+			+ " refuses it before the shared rule would)")
+	void updateCannotRemoveEveryRedirectUri() throws Exception {
+		assertThat(update("{\"redirect_uris\":[]}")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request").contains("redirectUris cannot be empty");
 		verify(clients, never()).save(any());
 	}
 

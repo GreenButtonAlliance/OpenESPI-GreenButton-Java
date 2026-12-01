@@ -126,11 +126,18 @@ class OAuthAdminControllerTest {
     void tokenInTheUrlIsRefused() throws Exception {
         mockMvc.perform(post("/admin/oauth2/tokens/revoke").queryParam("token", "url-token")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Send the token in the form body, not in the URL"));
         mockMvc.perform(delete("/admin/oauth2/tokens/url-token"))
                 .andExpect(status().is4xxClientError());
+        // #344 review: an empty body gets the documented error, not Spring's default 400
         mockMvc.perform(post("/admin/oauth2/tokens/revoke").contentType(MediaType.APPLICATION_FORM_URLENCODED))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.message").value("token is required"));
+        mockMvc.perform(revoke(" "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("token is required"));
 
         verify(authorizationService, never()).findByToken(any(), any());
     }
