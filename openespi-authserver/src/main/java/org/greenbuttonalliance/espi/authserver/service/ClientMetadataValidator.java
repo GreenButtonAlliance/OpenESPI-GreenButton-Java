@@ -286,7 +286,7 @@ public class ClientMetadataValidator {
 		// address); no host parsing of our own. A name with an underscore (e.g. a Docker service) has none: use '-'.
 		if (!StringUtils.hasText(parsed.getHost())) {
 			throw redirectError("Invalid " + name + ": " + printable(uri)
-					+ " (no host name: use letters, digits and '-', or an IP address)");
+					+ " (no valid host: check the host name (letters, digits, '-' and '.', or an IP address) and the port)");
 		}
 		if (parsed.getRawFragment() != null) {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (it must not have a fragment)");

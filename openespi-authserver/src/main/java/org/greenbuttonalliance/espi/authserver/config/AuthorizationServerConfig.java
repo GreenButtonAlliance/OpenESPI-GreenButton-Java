@@ -320,7 +320,8 @@ public class AuthorizationServerConfig {
      * too (#344, D2). A registrant may only create a confidential ESPI Third Party authorization_code client: one
      * or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code}, optionally with
      * {@code refresh_token}; {@code response_types} {@code code}; {@code client_secret_basic}; at least one
-     * redirect URI, an absolute http or https URI without a fragment, https only where
+     * redirect URI, an absolute http or https URI with a host as {@code java.net.URI} parses it (a host name
+     * with an underscore is refused) and without a fragment, https only where
      * {@code espi.security.require-https-redirect-uris} is set. A violation is RFC 7591's
      * {@code invalid_redirect_uri} or {@code invalid_client_metadata}.
      *

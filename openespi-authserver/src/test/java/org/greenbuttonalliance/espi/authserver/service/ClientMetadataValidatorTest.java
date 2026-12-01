@@ -88,11 +88,32 @@ class ClientMetadataValidatorTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = {"http://third_party:9090/cb", "http://third_party/cb", "https:///no-host"})
-	@DisplayName("#344 review: an http(s) redirect URI without a host is refused as having no host name")
+	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "ftp://tp.example/cb"})
+	@DisplayName("#344 review: a redirect URI that is not http(s) is refused as not an absolute http or https URI,"
+			+ " by both policies")
+	void aRedirectUriThatIsNotHttpSaysSo(String uri) {
+		for (Policy policy : Policy.values()) {
+			refused(() -> anyScheme.validate(thirdParty(List.of(uri), List.of(CUSTOMER_SCOPE)), policy),
+					ClientMetadataValidator.INVALID_REDIRECT_URI, "(an absolute http or https URI)");
+		}
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"http://third_party:9090/cb", "http://third_party/cb", "https:///no-host",
+			"http://tp.example:port/cb"})
+	@DisplayName("#344 review: an http(s) redirect URI or post-logout redirect URI without a host java.net.URI"
+			+ " accepts is refused as having no valid host, by both policies")
 	void aRedirectUriWithoutAHostSaysSo(String uri) {
-		refused(() -> anyScheme.validate(thirdParty(List.of(uri), List.of(CUSTOMER_SCOPE)), Policy.SELF_REGISTRATION),
-				ClientMetadataValidator.INVALID_REDIRECT_URI, "(no host name: use letters, digits and '-', or an IP address)");
+		String noHost = "(no valid host: check the host name (letters, digits, '-' and '.', or an IP address) and the port)";
+		ClientMetadata postLogout = new ClientMetadata(List.of("authorization_code", "refresh_token"),
+				List.of("client_secret_basic"), List.of(REDIRECT_URI), List.of(uri), List.of(CUSTOMER_SCOPE),
+				List.of("code"));
+		for (Policy policy : Policy.values()) {
+			refused(() -> anyScheme.validate(thirdParty(List.of(uri), List.of(CUSTOMER_SCOPE)), policy),
+					ClientMetadataValidator.INVALID_REDIRECT_URI, "redirect_uri: " + uri + " " + noHost);
+			refused(() -> anyScheme.validate(postLogout, policy),
+					ClientMetadataValidator.INVALID_REDIRECT_URI, "post_logout_redirect_uri: " + uri + " " + noHost);
+		}
 	}
 
 	@Test
