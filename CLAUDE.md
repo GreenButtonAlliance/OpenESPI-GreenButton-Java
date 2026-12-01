@@ -292,6 +292,7 @@ The same procedure is used in the CMDCertification repository; keep the two in s
   - Run it after the PR is open; CI can run at the same time.
 - **Owner approval first:** when a review round reports, summarize every finding with a recommended resolution (fix, answer, or file) and get the owner's approval before changing code, filing issues or answering on the PR.
 - **Every finding** is fixed on the PR branch (with a test where it changes behaviour), answered on the PR with the reason it stands, or filed as an issue and added to the #255 roadmap, before merging. The PR description lists each finding and where it went.
+- **In security-sensitive code, a nit that adds new behaviour is filed, not fixed in the same PR** (an issue on the #255 roadmap). A nit that only corrects or tightens what the PR already does may be fixed. New behaviour added to settle a nit brings new code to review, and on #361 such fixes (a host-name fallback for one nit, an audit trail for another) produced the findings of the next two rounds.
 - **Any `src/` change pushed after a review gets its own review before merging**, including the commits that fix review findings, however small. A re-review:
   - **covers only the commits since the previous review**, not the whole PR again, and says so when it is started;
   - **is given the findings already ruled on**, so it does not raise them again; if it repeats one anyway, point to the earlier ruling;
