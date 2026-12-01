@@ -889,14 +889,14 @@ class OAuth2ClientManagementControllerTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = {
-			"{\"client_name\":\"Renamed\"}",
-			"{\"rate_limit_per_minute\":5}",
-			"{\"scopes\":[\"FB=4_5_15\"]}",
-			"{\"redirect_uris\":[\"https://tp.example/cb\"]}"})
+	@CsvSource(delimiter = '|', value = {
+			"{\"client_name\":\"Renamed\"}|com.example.espi://cb|Upload_Admin_Access",
+			"{\"rate_limit_per_minute\":5}|com.example.espi://cb|Upload_Admin_Access",
+			"{\"scopes\":[\"FB=4_5_15\"]}|com.example.espi://cb|FB=4_5_15",
+			"{\"redirect_uris\":[\"https://tp.example/cb\"]}|https://tp.example/cb|Upload_Admin_Access"})
 	@DisplayName("#344 review: an update checks only what it sets, so a client stored before the shared rules can"
 			+ " still be renamed, or have its limits, scopes or redirect URIs changed")
-	void updateChecksOnlyWhatItSets(String json) throws Exception {
+	void updateChecksOnlyWhatItSets(String json, String savedRedirectUri, String savedScope) throws Exception {
 		// as seeded before #344: a scope and a redirect URI the shared rules refuse
 		RegisteredClient legacy = RegisteredClient.from(client())
 				.redirectUris(uris -> {
@@ -909,15 +909,19 @@ class OAuth2ClientManagementControllerTest {
 				}).build();
 		when(clients.findByClientId("tp")).thenReturn(legacy);
 
-		assertThat(update(json)).returns(200, Result::status);
+		// not update(json), which would stub the ordinary client over the legacy one
+		assertThat(perform(put(CLIENTS + "/tp"), json)).returns(200, Result::status);
+		assertThat(saved()).satisfies(c -> assertThat(c.getRedirectUris()).containsExactly(savedRedirectUri))
+				.extracting(RegisteredClient::getScopes, collection(String.class)).containsExactly(savedScope);
 	}
 
 	@Test
-	@DisplayName("#344 review: an authorization_code client cannot have every redirect URI removed (Spring's builder"
-			+ " refuses it before the shared rule would)")
+	@DisplayName("#344 review: an authorization_code client cannot have every redirect URI removed, refused by the"
+			+ " shared rule with the API's field name")
 	void updateCannotRemoveEveryRedirectUri() throws Exception {
 		assertThat(update("{\"redirect_uris\":[]}")).returns(400, Result::status)
-				.extracting(Result::body, STRING).contains("invalid_request").contains("redirectUris cannot be empty");
+				.extracting(Result::body, STRING).contains("invalid_request")
+				.contains("redirect_uris is required for an authorization_code client");
 		verify(clients, never()).save(any());
 	}
 

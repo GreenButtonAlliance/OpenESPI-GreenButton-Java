@@ -333,7 +333,7 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 			assertThatThrownBy(() -> oauthAdminController.revokeToken(
 					new org.springframework.util.LinkedMultiValueMap<>(java.util.Map.of("token",
 							List.of("ghsa-mh65-no-such-token"))),
-					new org.springframework.mock.web.MockHttpServletRequest()))
+					new org.springframework.mock.web.MockHttpServletRequest(), null))
 					.isInstanceOf(AuthorizationDeniedException.class);
 			assertThatThrownBy(() -> clientManagementController.revokeClientTokens(victimClientId, null))
 					.isInstanceOf(AuthorizationDeniedException.class);

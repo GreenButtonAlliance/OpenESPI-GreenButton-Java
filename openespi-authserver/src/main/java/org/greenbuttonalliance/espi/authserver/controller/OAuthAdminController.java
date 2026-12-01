@@ -20,11 +20,14 @@
 
 package org.greenbuttonalliance.espi.authserver.controller;
 
+import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.util.MultiValueMap;
@@ -34,6 +37,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -62,8 +66,15 @@ public class OAuthAdminController {
 
     private final OAuth2AuthorizationService authorizationService;
 
-    public OAuthAdminController(OAuth2AuthorizationService authorizationService) {
+    private final RegisteredClientRepository registeredClientRepository;
+
+    private final AuditLogDao auditLog;
+
+    public OAuthAdminController(OAuth2AuthorizationService authorizationService,
+                                RegisteredClientRepository registeredClientRepository, AuditLogDao auditLog) {
         this.authorizationService = authorizationService;
+        this.registeredClientRepository = registeredClientRepository;
+        this.auditLog = auditLog;
     }
 
     /**
@@ -76,7 +87,8 @@ public class OAuthAdminController {
      */
     @PostMapping(path = "/tokens/revoke", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     public ResponseEntity<Map<String, String>> revokeToken(
-            @RequestBody(required = false) MultiValueMap<String, String> form, HttpServletRequest request) {
+            @RequestBody(required = false) MultiValueMap<String, String> form, HttpServletRequest request,
+            Principal principal) {
         if (request.getQueryString() != null) {
             return ResponseEntity.badRequest().body(Map.of("status", "error",
                     "message", "Send the token in the form body, not in the URL"));
@@ -95,6 +107,12 @@ public class OAuthAdminController {
 
             // Remove the authorization (this effectively revokes all associated tokens)
             authorizationService.remove(authorization);
+
+            // #344 review: audited as revoking all of a client's tokens is, with the signed-in administrator and the
+            // client's client_id; never the token value
+            RegisteredClient client = registeredClientRepository.findById(authorization.getRegisteredClientId());
+            auditLog.record("token_revoked", client == null ? authorization.getRegisteredClientId() : client.getClientId(),
+                    principal == null ? null : principal.getName(), true, Map.of("authorizations_deleted", 1));
 
             // #344: the token value is not echoed back; access tokens are never rendered
             Map<String, String> response = new HashMap<>();

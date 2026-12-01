@@ -676,7 +676,7 @@ public class OAuth2ClientManagementController {
             // #344 (D2): what the update sets meets the rules a create applies, in the context of the client it is
             // applied to, so an update cannot set a redirect URI or scope a create would refuse. A refusal rolls
             // the update back and answers 400.
-            if (!clientAdmin.update(clientId, current -> validated(updated(current, request), request), compliance,
+            if (!clientAdmin.update(clientId, current -> updated(validated(current, request), request), compliance,
                     updatedBy(request.getUpdatedBy(), principal))) {
                 return ResponseEntity.notFound().build();
             }
@@ -867,13 +867,19 @@ public class OAuth2ClientManagementController {
     }
 
     /**
-     * The updated client, once what the update sets meets the shared validator's rules (#344, D2): the redirect URIs
+     * The current client, once what the update sets meets the shared validator's rules (#344, D2): the redirect URIs
      * and the scopes, each only when the update sets it, checked against the client's grant types. What the update
      * leaves alone is not checked (#344 review), so a client stored before these rules, such as a seeded one with a
-     * scope or redirect URI they refuse, can still be renamed or have its limits changed.
+     * scope or redirect URI they refuse, can still be renamed or have its limits changed. Checked before the client
+     * is built (#344 review), so a refusal names the API's fields rather than Spring's builder's.
      */
     private RegisteredClient validated(RegisteredClient client, UpdateClientRequest request) {
-        ClientMetadataValidator.ClientMetadata metadata = ClientMetadataValidator.ClientMetadata.of(client);
+        ClientMetadataValidator.ClientMetadata current = ClientMetadataValidator.ClientMetadata.of(client);
+        ClientMetadataValidator.ClientMetadata metadata = new ClientMetadataValidator.ClientMetadata(
+                current.grantTypes(), current.authenticationMethods(),
+                request.getRedirectUris() != null ? request.getRedirectUris() : current.redirectUris(),
+                current.postLogoutRedirectUris(),
+                request.getScopes() != null ? request.getScopes() : current.scopes(), List.of());
         if (request.getRedirectUris() != null) {
             clientMetadataValidator.validateRedirectUris(metadata);
         }

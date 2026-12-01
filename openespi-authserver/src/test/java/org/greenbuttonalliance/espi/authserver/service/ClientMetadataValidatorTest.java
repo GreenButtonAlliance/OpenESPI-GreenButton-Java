@@ -64,7 +64,8 @@ class ClientMetadataValidatorTest {
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "https:///no-host", "http://:9090/cb",
-			"http://user@/cb", "https://tp.example/cb#fragment", "https://tp.example/c b", ""})
+			"http://user@/cb", "http://*/cb", "https://%20/cb", "http://.../cb", "http://!/cb", "http://a:b:c/cb",
+			"http://third_party:port/cb", "https://tp.example/cb#fragment", "https://tp.example/c b", ""})
 	@DisplayName("a redirect URI that is not an absolute http(s) URI with a host and no fragment is refused, by both policies")
 	void anInvalidRedirectUriIsRefused(String uri) {
 		for (Policy policy : Policy.values()) {
@@ -76,8 +77,21 @@ class ClientMetadataValidatorTest {
 	@Test
 	@DisplayName("#344 review: a host Java does not parse as a server name, such as a Docker service with an underscore, passes")
 	void underscoreHostPasses() {
-		assertThatCode(() -> anyScheme.validate(thirdParty(List.of("http://third_party:9090/cb"), List.of(CUSTOMER_SCOPE)),
-				Policy.ADMINISTRATOR)).doesNotThrowAnyException();
+		// a port is optional: without one the scheme's default applies
+		assertThatCode(() -> anyScheme.validate(thirdParty(
+				List.of("http://third_party:9090/cb", "http://third_party/cb", "http://user@data_custodian.local/cb"),
+				List.of(CUSTOMER_SCOPE)), Policy.ADMINISTRATOR)).doesNotThrowAnyException();
+	}
+
+	@Test
+	@DisplayName("#344 review: the redirect URI and scope rules applied alone refuse a null grant type, not an error")
+	void rulesAppliedAloneRefuseANullGrantType() {
+		ClientMetadata metadata = new ClientMetadata(Arrays.asList("authorization_code", null),
+				List.of("client_secret_basic"), List.of(REDIRECT_URI), List.of(), List.of("Upload_Admin_Access"), List.of());
+		refused(() -> anyScheme.validateScopes(metadata), ClientMetadataValidator.INVALID_CLIENT_METADATA,
+				"grant_types must not contain a null value");
+		refused(() -> anyScheme.validateRedirectUris(metadata), ClientMetadataValidator.INVALID_CLIENT_METADATA,
+				"grant_types must not contain a null value");
 	}
 
 	@ParameterizedTest(name = "{0}")

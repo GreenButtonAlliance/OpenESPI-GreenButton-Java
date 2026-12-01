@@ -31,10 +31,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.greenbuttonalliance.espi.authserver.repository.AuditLogDao;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.Map;
 
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
@@ -66,11 +72,18 @@ class OAuthAdminControllerTest {
     @Mock
     private OAuth2AuthorizationService authorizationService;
 
+    @Mock
+    private RegisteredClientRepository registeredClientRepository;
+
+    @Mock
+    private AuditLogDao auditLog;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new OAuthAdminController(authorizationService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                new OAuthAdminController(authorizationService, registeredClientRepository, auditLog)).build();
     }
 
     /** #360: the token in a form body, as RFC 7009 sends it. */
@@ -80,13 +93,17 @@ class OAuthAdminControllerTest {
     }
 
     @Test
-    @DisplayName("Should revoke token successfully, without echoing the token")
+    @DisplayName("Should revoke token successfully, without echoing the token, audited under the administrator")
     void shouldRevokeTokenSuccessfully() throws Exception {
         OAuth2Authorization authorization = mock(OAuth2Authorization.class);
+        when(authorization.getRegisteredClientId()).thenReturn("id-tp");
         when(authorizationService.findByToken("test-token", OAuth2TokenType.ACCESS_TOKEN))
                 .thenReturn(authorization);
+        when(registeredClientRepository.findById("id-tp")).thenReturn(RegisteredClient.withId("id-tp")
+                .clientId("tp").clientSecret("{noop}secret")
+                .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS).build());
 
-        mockMvc.perform(revoke("test-token"))
+        mockMvc.perform(revoke("test-token").principal(() -> "admin-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("revoked"))
                 .andExpect(jsonPath("$.message").value("Token successfully revoked"))
@@ -94,6 +111,8 @@ class OAuthAdminControllerTest {
                 .andExpect(content().string(not(containsString("test-token"))));
 
         verify(authorizationService).remove(authorization);
+        // #344 review: audited with the client's client_id and the administrator; the token is not recorded
+        verify(auditLog).record("token_revoked", "tp", "admin-1", true, Map.of("authorizations_deleted", 1));
     }
 
     @Test
