@@ -320,8 +320,9 @@ paths:
       summary: Revoke one access token
       description: >-
         Revoke an access token, with the authorization it belongs to. The token goes in the form body, as RFC 7009
-        sends it, never in the URL, which access logs keep (#360); a request with a query string is 400. Audited as
-        token_revoked with the client's client_id; the token is not recorded.
+        sends it, never in the URL, which access logs keep (#360); a request with a query string is 400. Every
+        attempt is audited as token_revoked with the client's client_id ("(unknown)" when not found), a 404 or a
+        failure with success false; the token is never recorded.
       security:
         - BearerAuth: []
       requestBody:

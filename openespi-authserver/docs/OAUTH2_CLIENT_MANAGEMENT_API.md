@@ -352,12 +352,13 @@ token=<access token>
 ```
 
 **Response:** `{"status":"revoked","message":"Token successfully revoked"}`. An unknown token is 404, and the
-response never repeats the token. The revocation is audited (`token_revoked`) under the signed-in administrator,
-with the client's `client_id`; the token itself is not recorded.
+response never repeats the token. Every attempt is audited (`token_revoked`) under the signed-in administrator, with
+the client's `client_id` (`(unknown)` when the token or its client is not found); a 404 or a failure is recorded with
+`success` false. The token itself is never recorded. This revocation takes no lock on the client.
 
-An update, a status change, a token revocation and a delete of the same client never interleave: each locks the
-client's row, so one that finds the client deleted meanwhile is 404, and an update never brings a deleted client
-back (#348).
+An update, a status change, a revocation of all of a client's tokens (`DELETE /admin/oauth2/clients/{clientId}/tokens`)
+and a delete of the same client never interleave: each locks the client's row, so one that finds the client deleted
+meanwhile is 404, and an update never brings a deleted client back (#348).
 
 ## ESPI 4.0 Compliance Features
 
