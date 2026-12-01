@@ -133,9 +133,11 @@ milliseconds (13 digits), `_` and 8 hex digits. ESPI's `client_id` has at most 6
 1-41 letters, digits, `_` or `-`; any other prefix, including an empty or blank one, is refused with 400
 `invalid_request`.
 
-**The rules every client meets (#344).** A new client, and a client as an update would save it, must meet the
-rules RFC 7591 registration (`/oauth2/register`) applies too; they are one validator (`ClientMetadataValidator`).
-A violation is 400 `invalid_request` and nothing is saved:
+**The rules every client meets (#344).** A new client must meet the rules RFC 7591 registration
+(`/oauth2/register`) applies too; they are one validator (`ClientMetadataValidator`). An update checks the redirect
+URIs and the scopes it sets by the same rules, against the client's grant types; what it leaves unchanged is not
+checked, so a client stored before these rules can still be renamed. A violation is 400 `invalid_request` and
+nothing is saved:
 
 - **grant types:** `authorization_code`, `client_credentials` and `refresh_token` only (default
   `authorization_code` and `refresh_token`);
