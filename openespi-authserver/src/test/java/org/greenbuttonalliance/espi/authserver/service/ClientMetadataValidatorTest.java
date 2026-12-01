@@ -66,8 +66,8 @@ class ClientMetadataValidatorTest {
 	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "https:///no-host", "http://:9090/cb",
 			"http://user@/cb", "http://*/cb", "https://%20/cb", "http://.../cb", "http://!/cb", "http://a:b:c/cb",
 			"http://third_party:port/cb", "http://third_party:99999/cb", "http://third_party:0/cb", "http://a..b_c/cb",
-			"http://a.-b_c/cb", "http://third_party./cb", "http://1.2.3.999/cb",
-			"https://tp.example/cb#fragment","https://tp.example/c b", ""})
+			"http://a.-b_c/cb", "http://third_party./cb", "http://1.2.3.999/cb", "http://third_party:9090/cb",
+			"http://third_party/cb", "https://tp.example/cb#fragment", "https://tp.example/c b", ""})
 	@DisplayName("a redirect URI that is not an absolute http(s) URI with a host and no fragment is refused, by both policies")
 	void anInvalidRedirectUriIsRefused(String uri) {
 		for (Policy policy : Policy.values()) {
@@ -77,12 +77,13 @@ class ClientMetadataValidatorTest {
 	}
 
 	@Test
-	@DisplayName("#344 review: a host Java does not parse as a server name, such as a Docker service with an underscore, passes")
-	void underscoreHostPasses() {
+	@DisplayName("#344 (owner design review): a host name by RFC 1123 or an IP address passes, with or without a port;"
+			+ " a Docker service is named with '-', not '_'")
+	void hostNamesPass() {
 		// a port is optional: without one the scheme's default applies
 		assertThatCode(() -> anyScheme.validate(thirdParty(
-				List.of("http://third_party:9090/cb", "http://third_party/cb", "http://user@data_custodian.local/cb",
-						"http://third_party:65535/cb", "http://tp-1.data_custodian.example:1/cb"),
+				List.of("http://third-party:9090/cb", "http://third-party/cb", "http://localhost:8082/cb",
+						"http://127.0.0.1:8082/cb", "http://[::1]:8082/cb", "https://tp-1.data-custodian.example/cb"),
 				List.of(CUSTOMER_SCOPE)), Policy.ADMINISTRATOR)).doesNotThrowAnyException();
 	}
 

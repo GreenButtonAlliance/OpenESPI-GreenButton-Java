@@ -279,7 +279,9 @@ public class ClientMetadataValidator {
 			throw redirectError("Invalid " + name + ": " + printable(uri));
 		}
 		String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase(Locale.ROOT);
-		if (!scheme.equals("http") && !scheme.equals("https") || !hasHost(parsed)) {
+		// #344 (owner design review): the host is the one java.net.URI parses, a host name by RFC 1123 or an IP
+		// address; no host parsing of our own. A name with an underscore (e.g. a Docker service) has none: use '-'.
+		if (!scheme.equals("http") && !scheme.equals("https") || !StringUtils.hasText(parsed.getHost())) {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (an absolute http or https URI)");
 		}
 		if (parsed.getRawFragment() != null) {
@@ -289,35 +291,6 @@ public class ClientMetadataValidator {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (https is required)");
 		}
 	}
-
-	/**
-	 * Whether the URI names a host. Java gives no host for a name it does not take as a server name, such as a
-	 * Docker Compose service with an underscore ({@code http://third_party:9090/}), so its authority is read then
-	 * (#344 review): without any user information, it must be a host name of dot-separated labels (letters,
-	 * digits, '_' and '-', each starting and ending with a letter or digit), not all digits (an IP address Java
-	 * refused), with an optional port from 1 to 65535. A port is not required: without one the scheme's default
-	 * applies.
-	 */
-	private static boolean hasHost(URI uri) {
-		if (StringUtils.hasText(uri.getHost())) {
-			return true;
-		}
-		String authority = uri.getRawAuthority();
-		if (authority == null) {
-			return false;
-		}
-		java.util.regex.Matcher matcher = HOST_AND_PORT.matcher(authority.substring(authority.lastIndexOf('@') + 1));
-		if (!matcher.matches() || matcher.group(1).matches("[0-9.]+")) {
-			return false;
-		}
-		String port = matcher.group(2);
-		return port == null || port.length() <= 5 && Integer.parseInt(port) >= 1 && Integer.parseInt(port) <= 65535;
-	}
-
-	/** A host name Java does not parse as a server name, such as {@code third_party}, with an optional port. */
-	private static final java.util.regex.Pattern HOST_AND_PORT = java.util.regex.Pattern.compile(
-			"((?:[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)(?:\\.[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)*)"
-					+ "(?::([0-9]+))?");
 
 	private static InvalidClientMetadataException metadataError(String message) {
 		return new InvalidClientMetadataException(INVALID_CLIENT_METADATA, message);
