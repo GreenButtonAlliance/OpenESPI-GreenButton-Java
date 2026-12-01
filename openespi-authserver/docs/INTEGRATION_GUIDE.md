@@ -102,7 +102,8 @@ Custodian operator gives it (#252). An administrator can also create a client th
 apply the same rules (#344): grant types `authorization_code`, `client_credentials` and `refresh_token`; at least
 one redirect URI for `authorization_code`, an absolute http(s) URI with a host and no fragment, and https where
 `espi.security.require-https-redirect-uris` is set; and only scopes the client could be granted through its own
-grant types.
+grant types. A host name with an underscore is refused, so name a Docker service with `-` (e.g. `third-party`),
+not `_`.
 
 ### 1. Admin Registration (Development)
 

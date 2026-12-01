@@ -479,7 +479,7 @@ with no body.
 
 | Error Code | HTTP Status | Description |
 |------------|-------------|-------------|
-| `invalid_redirect_uri` | 400 | A redirect URI is not an absolute http(s) URI with a host and no fragment, or not https where required |
+| `invalid_redirect_uri` | 400 | A redirect URI is not an absolute http(s) URI with a host and no fragment, or not https where required. A host name with an underscore is refused: name a Docker service with `-`, not `_` |
 | `invalid_client_metadata` | 400 | Any other metadata outside the ESPI registration rules |
 | `invalid_token` | 401 | No or an unknown initial access token |
 | `insufficient_scope` | 403 | The initial access token lacks `client.create` |

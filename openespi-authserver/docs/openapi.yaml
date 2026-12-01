@@ -127,7 +127,8 @@ paths:
         Register a new OAuth2 client. The client must meet the rules shared with RFC 7591 registration
         (#344): grant types authorization_code, client_credentials and refresh_token only; an authorization_code
         client needs a redirect URI; redirect URIs are absolute http(s) URIs with a host and no fragment, https
-        only where espi.security.require-https-redirect-uris is set; every scope must be one the client could be
+        only where espi.security.require-https-redirect-uris is set (a host name with an underscore is refused,
+        so name a Docker service with '-', not '_'); every scope must be one the client could be
         granted through its own grant types (an administrative scope for client_credentials, a customer scope for
         authorization_code).
       security:

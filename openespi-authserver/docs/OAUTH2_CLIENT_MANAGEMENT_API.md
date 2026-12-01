@@ -144,8 +144,8 @@ nothing is saved:
 - **authentication methods:** `client_secret_basic`, `client_secret_post` and `none` only, as above;
 - **redirect URIs:** at least one for an `authorization_code` client. Each one, and each post-logout redirect URI,
   is an absolute `http` or `https` URI with a host and no fragment, and `https` only where
-  `espi.security.require-https-redirect-uris` is set (the `prod` and `espi40` profiles, #298). The host is a host
-  name by RFC 1123 or an IP address, with an optional port: a name with an underscore is refused, so name a Docker
+  `espi.security.require-https-redirect-uris` is set (the `prod` and `espi40` profiles, #298). The host is the one
+  `java.net.URI` parses (RFC 2396: a host name or an IP address), with an optional port: a name with an underscore is refused, so name a Docker
   service with `-` (e.g. `third-party`), not `_`;
 - **scopes:** none blank, and each one the client could be granted through its own grant types, by the rule the
   token endpoint applies: an administrative scope (`FB=34_35`, `FB=36_40`, `DataCustodian_Admin_Access`,
