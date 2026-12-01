@@ -122,4 +122,100 @@ class ClientManagementOpenApiTest {
 		assertThat(child(spec(), "components", "schemas", "SuccessResponse", "properties").keySet())
 				.containsExactlyInAnyOrderElementsOf(jsonNames(ClientManagementDTOs.SuccessResponse.class));
 	}
+
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({"PagedClientResponse,PagedClientResponse", "ClientDetails,ClientDetails",
+			"UpdateClientStatusRequest,UpdateClientStatusRequest", "ClientManagementError,ErrorResponse"})
+	@DisplayName("#343: each response and status-request schema has exactly the DTO's JSON properties")
+	void responseSchemaHasTheDtoProperties(String schema, String dto) throws Exception {
+		Class<?> type = Class.forName(ClientManagementDTOs.class.getName() + "$" + dto);
+
+		assertThat(child(spec(), "components", "schemas", schema, "properties").keySet())
+				.containsExactlyInAnyOrderElementsOf(jsonNames(type));
+	}
+
+	@Test
+	@DisplayName("#343: the list and the detail answer the schemas the server writes")
+	void listAndDetailAnswerTheServersSchemas() throws Exception {
+		Map<String, Object> paths = child(spec(), "paths");
+
+		assertThat(List.of(
+				child(paths, "/admin/oauth2/clients", "get", "responses", "200", "content", "application/json",
+						"schema").get("$ref"),
+				child(paths, "/admin/oauth2/clients/{clientId}", "get", "responses", "200", "content",
+						"application/json", "schema").get("$ref")))
+				.containsExactly("#/components/schemas/PagedClientResponse", "#/components/schemas/ClientDetails");
+	}
+
+	@Test
+	@DisplayName("#343: the spec describes exactly the admin client and token endpoints the controllers serve")
+	void pathsAreExactlyTheControllersEndpoints() throws Exception {
+		Map<String, Object> paths = child(spec(), "paths");
+		java.util.Set<String> documented = new java.util.TreeSet<>();
+		paths.forEach((path, operations) -> {
+			if (path.startsWith("/admin/oauth2/")) {
+				((Map<String, Object>) operations).keySet().forEach(method -> documented.add(method + " " + path));
+			}
+		});
+
+		assertThat(documented).containsExactlyInAnyOrderElementsOf(served(OAuth2ClientManagementController.class,
+				OAuthAdminController.class));
+	}
+
+	/** "method path" for every handler of the controllers, from their mapping annotations. */
+	private static java.util.Set<String> served(Class<?>... controllers) {
+		java.util.Set<String> served = new java.util.TreeSet<>();
+		for (Class<?> controller : controllers) {
+			String base = controller.getAnnotation(org.springframework.web.bind.annotation.RequestMapping.class)
+					.value()[0];
+			Map<String, Class<? extends java.lang.annotation.Annotation>> mappings = Map.of(
+					"get", org.springframework.web.bind.annotation.GetMapping.class,
+					"post", org.springframework.web.bind.annotation.PostMapping.class,
+					"put", org.springframework.web.bind.annotation.PutMapping.class,
+					"delete", org.springframework.web.bind.annotation.DeleteMapping.class);
+			for (java.lang.reflect.Method handler : controller.getDeclaredMethods()) {
+				mappings.forEach((method, type) -> {
+					java.lang.annotation.Annotation mapping = handler.getAnnotation(type);
+					if (mapping == null) {
+						return;
+					}
+					String[] path = (String[]) org.springframework.core.annotation.AnnotationUtils.getValue(mapping, "path");
+					if (path == null || path.length == 0) {
+						path = (String[]) org.springframework.core.annotation.AnnotationUtils.getValue(mapping);
+					}
+					served.add(method + " " + base + (path == null || path.length == 0 ? "" : path[0]));
+				});
+			}
+		}
+		return served;
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	@DisplayName("#343: every $ref in the spec names a component that exists")
+	void everyReferenceResolves() throws Exception {
+		Map<String, Object> spec = spec();
+		java.util.List<String> refs = new java.util.ArrayList<>();
+		collectRefs(spec, refs);
+
+		assertThat(refs).isNotEmpty().allSatisfy(ref -> {
+			String[] parts = ref.substring("#/".length()).split("/");
+			assertThat(child(spec, parts)).as(ref).isNotNull();
+		});
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void collectRefs(Object node, java.util.List<String> refs) {
+		if (node instanceof Map<?, ?> map) {
+			map.forEach((key, value) -> {
+				if ("$ref".equals(key)) {
+					refs.add((String) value);
+				} else {
+					collectRefs(value, refs);
+				}
+			});
+		} else if (node instanceof List<?> list) {
+			list.forEach(item -> collectRefs(item, refs));
+		}
+	}
 }

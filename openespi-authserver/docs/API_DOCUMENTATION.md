@@ -2,7 +2,9 @@
 
 ## Overview
 
-The OpenESPI Authorization Server provides OAuth2/OIDC authorization services for Green Button Alliance ESPI 4.0 compliant applications. This server implements Spring Authorization Server 1.3+ with NAESB ESPI 4.0 extensions.
+The OpenESPI Authorization Server provides OAuth 2.0 authorization for Green Button (NAESB REQ.21 ESPI) Third Parties and Data Custodians, built on Spring Authorization Server (Spring Security 7). It issues opaque access tokens only; there is no OpenID Connect (#134).
+
+Only the admin client API below is kept in step with the server (#343). The other sections (DataCustodian integration, `/userinfo`, error formats, SDKs, rate limiting) have not been checked against it and may describe features the server does not have.
 
 ## Table of Contents
 
@@ -25,9 +27,9 @@ https://authorization.greenbuttonalliance.org
 
 ### API Authentication Methods
 
-1. **Bearer Token**: For API endpoints
-2. **Basic Authentication**: For client credentials
-3. **Certificate-based**: For ESPI 4.0 compliance (TLS client certificates)
+1. **Bearer Token**: For API endpoints (opaque tokens; the admin APIs also take an administrator's session with password and passkey)
+2. **Basic Authentication**: For client credentials (`client_secret_basic`; `client_secret_post` and public clients with PKCE are also supported)
+3. **Certificate-based** (`tls_client_auth`): not available through the admin client API, which cannot set a client's certificate subject DN (#332)
 
 ### Required Headers
 
@@ -42,211 +44,26 @@ User-Agent: YourApp/1.0
 
 ### Base Path: `/admin/oauth2/clients`
 
-#### 1. List OAuth2 Clients
+The admin client API is described in one place (#343): **[OAUTH2_CLIENT_MANAGEMENT_API.md](OAUTH2_CLIENT_MANAGEMENT_API.md)**,
+with the request and response schemas in **[openapi.yaml](openapi.yaml)**, which `ClientManagementOpenApiTest`
+keeps in step with the server.
 
-**Endpoint**: `GET /admin/oauth2/clients`
+| Endpoint | Purpose |
+|---|---|
+| `GET /admin/oauth2/clients` | List clients, paged and filtered (`status`, `securityLevel`, `espiVersion`, `search`) |
+| `POST /admin/oauth2/clients` | Create a client |
+| `GET /admin/oauth2/clients/{clientId}` | One client |
+| `PUT /admin/oauth2/clients/{clientId}` | Change its name, redirect URIs, scopes and ESPI limits |
+| `PUT /admin/oauth2/clients/{clientId}/status` | Suspend, revoke or reactivate it (#345) |
+| `DELETE /admin/oauth2/clients/{clientId}` | Delete it with its authorizations |
+| `DELETE /admin/oauth2/clients/{clientId}/tokens` | Revoke all its tokens (#349) |
+| `POST /admin/oauth2/tokens/revoke` | Revoke one access token, sent in the form body (#360) |
 
-**Description**: Retrieve a paginated list of registered OAuth2 clients
+All need `ROLE_ADMIN` or `ROLE_DC_ADMIN`. A new or updated client must meet the rules RFC 7591 registration
+(`/oauth2/register`) also applies (#344). An error is `{"status":"error","error":"invalid_request","message":...}`
+(400) or `server_error` (500); an unknown client is 404 with no body.
 
-**Parameters**:
-- `page` (optional): Page number (default: 0)
-- `size` (optional): Page size (default: 20, max: 100)
-- `sort` (optional): Sort field (clientName, clientId, createdAt)
-- `direction` (optional): Sort direction (ASC, DESC)
-- `search` (optional): Search term for client name or ID
-- `espiCompliant` (optional): Filter by ESPI compliance (true/false)
-
-**Request Example**:
-```http
-GET /admin/oauth2/clients?page=0&size=10&sort=clientName&direction=ASC&espiCompliant=true
-Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
-Accept: application/json
-```
-
-**Response Example**:
-```json
-{
-  "content": [
-    {
-      "clientId": "espi-third-party-001",
-      "clientName": "Green Button Data Analytics",
-      "clientSecret": "[PROTECTED]",
-      "redirectUris": [
-        "https://analytics.example.com/callback"
-      ],
-      "scopes": [
-        "openid",
-        "profile",
-        "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000"
-      ],
-      "authorizationGrantTypes": [
-        "authorization_code",
-        "refresh_token"
-      ],
-      "clientAuthenticationMethods": [
-        "client_secret_basic",
-        "tls_client_auth"
-      ],
-      "espiCompliant": true,
-      "securityLevel": "HIGH",
-      "certificationStatus": "CERTIFIED",
-      "createdAt": "2024-01-15T10:00:00Z",
-      "updatedAt": "2024-01-15T10:00:00Z"
-    }
-  ],
-  "pageable": {
-    "sort": {
-      "sorted": true,
-      "orderBy": "clientName"
-    },
-    "pageNumber": 0,
-    "pageSize": 10
-  },
-  "totalElements": 25,
-  "totalPages": 3,
-  "first": true,
-  "last": false
-}
-```
-
-#### 2. Get Client by ID
-
-**Endpoint**: `GET /admin/oauth2/clients/{clientId}`
-
-**Description**: Retrieve a specific OAuth2 client by ID
-
-**Path Parameters**:
-- `clientId`: The client identifier
-
-**Request Example**:
-```http
-GET /admin/oauth2/clients/espi-third-party-001
-Authorization: Bearer eyJhbGciOiJSUzI1NiIs...
-Accept: application/json
-```
-
-**Response Example**:
-```json
-{
-  "clientId": "espi-third-party-001",
-  "clientName": "Green Button Data Analytics",
-  "clientSecret": "[PROTECTED]",
-  "redirectUris": [
-    "https://analytics.example.com/callback"
-  ],
-  "scopes": [
-    "openid",
-    "profile",
-    "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000"
-  ],
-  "authorizationGrantTypes": [
-    "authorization_code",
-    "refresh_token"
-  ],
-  "clientAuthenticationMethods": [
-    "client_secret_basic",
-    "tls_client_auth"
-  ],
-  "espiCompliant": true,
-  "securityLevel": "HIGH",
-  "certificationStatus": "CERTIFIED",
-  "createdAt": "2024-01-15T10:00:00Z",
-  "updatedAt": "2024-01-15T10:00:00Z",
-  "lastUsed": "2024-01-16T14:30:00Z"
-}
-```
-
-#### 3. Create New Client
-
-**Endpoint**: `POST /admin/oauth2/clients`
-
-**Description**: Register a new OAuth2 client
-
-**Request Body** (the fields are those of `CreateClientRequest` in `docs/openapi.yaml`; a request naming any
-other field is refused with 400 `invalid_request`):
-```json
-{
-  "client_name": "Energy Management App",
-  "redirect_uris": [
-    "https://energyapp.example.com/oauth/callback"
-  ],
-  "scopes": [
-    "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000"
-  ],
-  "grant_types": [
-    "authorization_code",
-    "refresh_token"
-  ],
-  "authentication_methods": [
-    "client_secret_basic"
-  ],
-  "require_proof_key": false,
-  "require_authorization_consent": true,
-  "security_level": "high"
-}
-```
-
-`authentication_methods` takes `client_secret_basic` (the default), `client_secret_post` or `none`. A client whose
-only method is `none` is public: it gets no `client_secret`, always requires PKCE and cannot use
-`client_credentials`.
-
-**Response Example** (`client_secret` is returned only here, and is absent for a public client):
-```json
-{
-  "client_id": "espi_client_1737041400000_5f3a9c21",
-  "client_secret": "ZGVmYXVsdC1zZWNyZXQtdmFsdWU",
-  "client_name": "Energy Management App",
-  "created_at": "2024-01-16T15:30:00Z",
-  "espi_version": "4.0"
-}
-```
-
-#### 4. Update Client
-
-**Endpoint**: `PUT /admin/oauth2/clients/{clientId}`
-
-**Description**: Update an existing OAuth2 client
-
-**Path Parameters**:
-- `clientId`: The client identifier
-
-**Request Body** (`UpdateClientRequest` in `docs/openapi.yaml`): any of `client_name`, `redirect_uris`, `scopes`,
-`security_level`, `rate_limit_per_minute`, `max_concurrent_sessions` and `updated_by`; each one given replaces
-the client's value. Client settings (`require_proof_key`, `require_authorization_consent`), authentication
-methods and grant types cannot be changed here: a request naming them, or any other field, is refused with
-400 `invalid_request`.
-
-**Response**:
-```json
-{
-  "status": "success",
-  "message": "Client updated successfully"
-}
-```
-
-#### 5. Delete Client
-
-**Endpoint**: `DELETE /admin/oauth2/clients/{clientId}`
-
-**Description**: Permanently deletes an OAuth2 client, with its consents, its authorizations (so every token
-issued to it stops working at once), its ESPI application information, consent details and metrics. It cannot be
-undone. The deletion is audited (`client_deleted`) with the signed-in administrator and the number of
-authorizations deleted. A client that does not exist, or was deleted meanwhile, is 404.
-
-**Path Parameters**:
-- `clientId`: The client identifier
-
-**Response**:
-```json
-{
-  "status": "deleted",
-  "clientId": "espi-energy-app-002",
-  "message": "Client successfully deleted"
-}
-```
-
-The earlier `POST /api/v1/oauth2/clients/bulk` was removed (#344). The client API itself moved from
-`/api/v1/oauth2/clients` to `/admin/oauth2/clients` (#344).
+The client API moved from `/api/v1/oauth2/clients` to `/admin/oauth2/clients`, and `POST /bulk` was removed (#344).
 
 ## DataCustodian Integration API
 
@@ -618,18 +435,30 @@ token=eyJhbGciOiJSUzI1NiIs...&token_type_hint=access_token
 
 ## Error Handling
 
-### Standard Error Response Format
+### Error Response Formats
+
+The OAuth 2.0 endpoints (`/oauth2/token`, `/oauth2/introspect`, `/oauth2/revoke`, `/oauth2/register`) answer
+RFC 6749 / RFC 7591 errors:
 
 ```json
 {
-  "error": "error_code",
-  "error_description": "Human-readable error description",
-  "error_uri": "https://docs.greenbuttonalliance.org/errors/error_code",
-  "timestamp": "2024-01-16T15:30:00Z",
-  "path": "/admin/oauth2/clients",
-  "correlationId": "abc-123-def-456"
+  "error": "invalid_client"
 }
 ```
+
+with `error_description` and `error_uri` where the server gives them. The admin client API answers its own form
+(#343):
+
+```json
+{
+  "status": "error",
+  "error": "invalid_request",
+  "message": "redirect_uris is required for an authorization_code client"
+}
+```
+
+`error` is `invalid_request` (400) or `server_error` (500, the cause logged, not returned); an unknown client is 404
+with no body.
 
 ### Common Error Codes
 
@@ -646,50 +475,14 @@ token=eyJhbGciOiJSUzI1NiIs...&token_type_hint=access_token
 | `access_denied` | 403 | User denied authorization |
 | `server_error` | 500 | Internal server error |
 
-#### API Errors
+#### Registration Errors (RFC 7591)
 
 | Error Code | HTTP Status | Description |
 |------------|-------------|-------------|
-| `client_not_found` | 404 | OAuth2 client not found |
-| `client_already_exists` | 409 | Client ID already in use |
-| `validation_error` | 422 | Request validation failed |
-| `datacustodian_error` | 502 | DataCustodian integration error |
-| `rate_limit_exceeded` | 429 | Too many requests |
-| `insufficient_scope` | 403 | Token lacks required scope |
-
-### Error Response Examples
-
-**Invalid Client**:
-```json
-{
-  "error": "invalid_client",
-  "error_description": "Client authentication failed",
-  "timestamp": "2024-01-16T15:30:00Z",
-  "path": "/oauth2/token",
-  "correlationId": "abc-123-def-456"
-}
-```
-
-**Validation Error**:
-```json
-{
-  "error": "validation_error",
-  "error_description": "Request validation failed",
-  "timestamp": "2024-01-16T15:30:00Z",
-  "path": "/admin/oauth2/clients",
-  "correlationId": "abc-123-def-456",
-  "details": [
-    {
-      "field": "redirectUris",
-      "message": "At least one redirect URI is required"
-    },
-    {
-      "field": "clientName",
-      "message": "Client name must be between 1 and 100 characters"
-    }
-  ]
-}
-```
+| `invalid_redirect_uri` | 400 | A redirect URI is not an absolute http(s) URI with a host and no fragment, or not https where required. A host name with an underscore is refused: name a Docker service with `-`, not `_` |
+| `invalid_client_metadata` | 400 | Any other metadata outside the ESPI registration rules |
+| `invalid_token` | 401 | No or an unknown initial access token |
+| `insufficient_scope` | 403 | The initial access token lacks `client.create` |
 
 ## Security Requirements
 
@@ -716,8 +509,8 @@ certificate subject DN, which the API does not take (#332).
 
 ### ESPI 4.0 Security Features
 
-- **Certificate-based Client Authentication**: X.509 client certificates
-- **Scope Validation**: ESPI-specific scope format validation
+- **Scope Validation**: a client is registered only with scopes it could be granted, and each grant only yields
+  the scopes its type allows (`EspiGrantScopePolicy`, #344)
 - **Audit Logging**: Comprehensive security event logging
 - **Data Minimization**: Only authorized data access
 
@@ -770,63 +563,9 @@ The Authorization Server validates:
 
 ## Rate Limiting
 
-All API endpoints are subject to rate limiting:
-
-| Endpoint Category | Rate Limit | Window |
-|------------------|------------|---------|
-| OAuth2 Token | 100 requests | 1 hour |
-| API Management | 1000 requests | 1 hour |
-| UserInfo | 500 requests | 1 hour |
-| DataCustodian Integration | 200 requests | 1 hour |
-
-Rate limit headers are included in responses:
-```http
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 999
-X-RateLimit-Reset: 1642262400
-```
-
-## SDK and Libraries
-
-### Official SDKs
-
-- **Java**: [OpenESPI-Java-SDK](https://github.com/greenbuttonalliance/openespi-java-sdk)
-- **JavaScript/Node.js**: [OpenESPI-JS-SDK](https://github.com/greenbuttonalliance/openespi-js-sdk)
-- **Python**: [OpenESPI-Python-SDK](https://github.com/greenbuttonalliance/openespi-python-sdk)
-
-### Example Usage
-
-**Java**:
-```java
-OpenESPIClient client = new OpenESPIClient("https://authorization.greenbuttonalliance.org");
-client.setCredentials("client-id", "client-secret");
-
-ClientResponse response = client.oauth2()
-    .clients()
-    .list(ClientListRequest.builder()
-        .page(0)
-        .size(10)
-        .espiCompliant(true)
-        .build());
-```
-
-**JavaScript**:
-```javascript
-import { OpenESPIClient } from '@greenbuttonalliance/openespi-sdk';
-
-const client = new OpenESPIClient({
-  baseURL: 'https://authorization.greenbuttonalliance.org',
-  clientId: 'client-id',
-  clientSecret: 'client-secret'
-});
-
-const clients = await client.oauth2.clients.list({
-  page: 0,
-  size: 10,
-  espiCompliant: true
-});
-```
+Not implemented. A client's `rate_limit_per_minute` and `max_concurrent_sessions` are recorded by the admin client
+API but not enforced, and no `X-RateLimit-*` headers are sent.
 
 ---
 
-*This documentation is for OpenESPI Authorization Server v1.0.0 with Spring Boot 3.5 and NAESB ESPI 4.0 compliance.*
+*The SDKs this page used to list do not exist; call the HTTP endpoints directly.*

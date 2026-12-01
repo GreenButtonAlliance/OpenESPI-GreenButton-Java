@@ -74,48 +74,40 @@ code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
 ```
 
 #### Step 5: Token Response
+
+The access token is opaque (validated by introspection), and there is no `id_token`: the server has no OpenID
+Connect (#134). The ESPI URIs come with it.
 ```json
 {
-  "access_token": "eyJhbGciOiJSUzI1NiIs...",
+  "access_token": "<opaque access token>",
   "token_type": "Bearer",
-  "expires_in": 3600,
-  "refresh_token": "def456",
-  "scope": "openid profile FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
-  "id_token": "eyJhbGciOiJSUzI1NiIs..."
+  "expires_in": 21599,
+  "refresh_token": "<opaque refresh token>",
+  "scope": "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
+  "resourceURI": "https://dc.example.com/DataCustodian/espi/1_1/resource/Batch/Subscription/{subscriptionId}",
+  "authorizationURI": "https://dc.example.com/DataCustodian/espi/1_1/resource/Authorization/{authorizationId}"
 }
 ```
 
-### 2. Certificate-based Authentication (ESPI 4.0)
+### 2. Certificate-based Authentication
 
-For ESPI 4.0 compliance, client authentication can use X.509 certificates. Such a client cannot yet be created
-through the Client Management API (see "Certificate-based Client Registration" below):
-
-#### Client Configuration
-```json
-{
-  "clientId": "espi-cert-client-001",
-  "clientAuthenticationMethods": ["tls_client_auth"],
-  "certificateSubjectDN": "CN=your-client,OU=ESPI,O=Your Organization",
-  "espiCompliant": true
-}
-```
-
-#### Token Request with Certificate
-```http
-POST /oauth2/token
-Content-Type: application/x-www-form-urlencoded
-# TLS client certificate used for authentication
-
-grant_type=authorization_code&
-code=authorization-code-value&
-redirect_uri=https://yourapp.com/callback
-```
+Not available (#343). A `tls_client_auth` client needs its certificate subject DN in its settings, which neither
+the admin client API nor RFC 7591 registration takes, so no such client can be created (#332). Clients
+authenticate with `client_secret_basic`, `client_secret_post`, or as public clients with PKCE.
 
 ## Client Registration
 
-### 1. Manual Registration (Development)
+A Third Party registers itself through RFC 7591 at `/oauth2/register`, with an initial access token the Data
+Custodian operator gives it (#252). An administrator can also create a client through the admin client API. Both
+apply the same rules (#344): grant types `authorization_code`, `client_credentials` and `refresh_token`; at least
+one redirect URI for `authorization_code`, an absolute http(s) URI with a host and no fragment, and https where
+`espi.security.require-https-redirect-uris` is set; and only scopes the client could be granted through its own
+grant types. A host name with an underscore is refused, so name a Docker service with `-` (e.g. `third-party`),
+not `_`.
 
-Submit a client registration request with the following information:
+### 1. Admin Registration (Development)
+
+Create the client with `POST /admin/oauth2/clients` and a body like this:
 
 ```json
 {
@@ -142,9 +134,9 @@ Submit a client registration request with the following information:
 The fields are those of `CreateClientRequest` in `docs/openapi.yaml`; a request naming any other field is refused
 with 400 `invalid_request`.
 
-### 2. API-based Registration (Production)
+### 2. Admin Registration (Production)
 
-Use the Client Management API for programmatic registration:
+The same API, from an operator's tool:
 
 ```http
 POST /admin/oauth2/clients
@@ -161,9 +153,7 @@ Content-Type: application/json
 
 ### 3. Certificate-based Client Registration
 
-Not yet available. The Client Management API accepts only `client_secret_basic`, `client_secret_post` and `none`
-as `authentication_methods`: `tls_client_auth` needs the client's certificate subject DN in its settings, which
-the API does not take, so a request for it is refused with 400 `invalid_request` (#332).
+Not available: see "Certificate-based Authentication" above.
 
 ## ESPI Scope Implementation
 

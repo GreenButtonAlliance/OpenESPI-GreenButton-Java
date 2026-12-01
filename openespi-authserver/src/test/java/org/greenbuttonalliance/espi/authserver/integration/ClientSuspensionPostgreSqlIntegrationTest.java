@@ -88,4 +88,25 @@ class ClientSuspensionPostgreSqlIntegrationTest implements ClientSuspensionScena
 	public RegisteredClientRepository registeredClientRepository() {
 		return registeredClientRepository;
 	}
+
+	/**
+	 * #355: the reporting objects that took the stored client_status for the status in force, and so counted a
+	 * client on a timed suspension as active, are dropped (V14); the status in force is ClientStatusService's alone.
+	 */
+	@org.junit.jupiter.api.Test
+	@DisplayName("#355: the stored-status reporting views, function and index are gone")
+	void storedStatusReportingIsGone() {
+		org.assertj.core.api.Assertions.assertThat(java.util.List.of(
+						count("SELECT COUNT(*) FROM information_schema.views WHERE table_schema = 'public'"
+								+ " AND table_name IN ('v_active_clients', 'v_security_monitoring',"
+								+ " 'v_active_client_certificates')"),
+						count("SELECT COUNT(*) FROM pg_proc WHERE proname = 'check_security_violations'"),
+						count("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_v_active_clients_status'")))
+				.containsExactly(0, 0, 0);
+	}
+
+	private int count(String sql) {
+		Integer count = jdbcTemplate.queryForObject(sql, Integer.class);
+		return count == null ? -1 : count;
+	}
 }

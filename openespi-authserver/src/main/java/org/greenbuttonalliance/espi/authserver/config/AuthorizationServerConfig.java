@@ -55,6 +55,7 @@ import org.springframework.security.oauth2.server.resource.introspection.OpaqueT
 import org.springframework.security.oauth2.server.resource.introspection.SpringOpaqueTokenIntrospector;
 import org.springframework.security.web.SecurityFilterChain;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
+import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.service.EspiTokenCustomizer;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegateAuthorizationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
@@ -241,10 +242,6 @@ public class AuthorizationServerConfig {
     @Value("${espi.authserver.registrar.client-secret:}")
     private String registrarClientSecret;
 
-    /** When true (prod / espi40 profiles), dynamically registered redirect URIs must use https. */
-    @Value("${espi.security.require-https-redirect-uris:false}")
-    private boolean requireHttpsRedirectUris;
-
     /** Scope the initial access token must carry (exactly, and only) to call the registration endpoint. */
     static final String CLIENT_CREATE_SCOPE = "client.create";
 
@@ -255,15 +252,10 @@ public class AuthorizationServerConfig {
     static final String CLIENT_REGISTRATION_ENDPOINT = "/oauth2/register";
 
     /**
-     * ESPI Third Party (Function Block) scopes a dynamically registered client may request. Same strings
-     * as the seeded {@code third_party} authorization_code client.
-     *
-     * <p>{@code HistoryLength} is in seconds (REQ.21.6.1.2.1): 34128000 is 395 days, about 13 months, the
-     * value of REQ.21.4.2.1.2.1's example. A month count such as {@code 13} would be read as 13 seconds.</p>
+     * ESPI Third Party (Function Block) scopes a dynamically registered client may request, and the seeded
+     * {@code third_party} client's scopes: {@link ClientMetadataValidator#THIRD_PARTY_SCOPES} (#344).
      */
-    static final List<String> ESPI_THIRD_PARTY_SCOPES = List.of(
-            "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
-            "FB=4_5_15_17;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000");
+    static final List<String> ESPI_THIRD_PARTY_SCOPES = ClientMetadataValidator.THIRD_PARTY_SCOPES;
 
     private static final String RFC7591_ERROR_URI = "https://datatracker.ietf.org/doc/html/rfc7591#section-3.2.2";
 
@@ -294,12 +286,13 @@ public class AuthorizationServerConfig {
             RegisteredClientRepository registeredClientRepository,
             OAuth2AuthorizationService authorizationService,
             PasswordEncoder passwordEncoder,
-            org.greenbuttonalliance.espi.authserver.service.ClientStatusService clientStatus) throws Exception {
+            org.greenbuttonalliance.espi.authserver.service.ClientStatusService clientStatus,
+            ClientMetadataValidator clientMetadataValidator) throws Exception {
 
         OAuth2ClientRegistrationAuthenticationProvider registrationProvider =
                 new OAuth2ClientRegistrationAuthenticationProvider(registeredClientRepository, authorizationService);
         registrationProvider.setPasswordEncoder(passwordEncoder); // stored as {bcrypt}..., returned once in clear
-        registrationProvider.setAuthenticationValidator(espiRegistrationValidator(requireHttpsRedirectUris));
+        registrationProvider.setAuthenticationValidator(espiRegistrationValidator(clientMetadataValidator));
         registrationProvider.setRegisteredClientConverter(espiRegisteredClientConverter());
 
         OAuth2ClientRegistrationEndpointFilter registrationFilter =
@@ -322,30 +315,50 @@ public class AuthorizationServerConfig {
     }
 
     /**
-     * Registration-request validator applying ESPI policy (Spring Security &ge; 7.0.5 hook). A registrant may
-     * only create a confidential ESPI Third Party authorization_code client:
-     * <ul>
-     *   <li>{@code scope}: one or more of {@link #ESPI_THIRD_PARTY_SCOPES}, nothing else;</li>
-     *   <li>{@code grant_types}: {@code authorization_code} (required) and optionally {@code refresh_token};</li>
-     *   <li>{@code response_types}: {@code code} only;</li>
-     *   <li>{@code token_endpoint_auth_method}: {@code client_secret_basic} (the RFC 7591 default when omitted);</li>
-     *   <li>{@code redirect_uris}: at least one; https only when {@code requireHttpsRedirectUris}.</li>
-     * </ul>
-     * Violations are rejected with {@code invalid_client_metadata}.
+     * Registration-request validator applying ESPI policy (Spring Security &ge; 7.0.5 hook): the
+     * {@link ClientMetadataValidator.Policy#SELF_REGISTRATION} rules of the validator the admin client API uses
+     * too (#344, D2). A registrant may only create a confidential ESPI Third Party authorization_code client: one
+     * or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code}, optionally with
+     * {@code refresh_token}; {@code response_types} {@code code}; {@code client_secret_basic}; at least one
+     * redirect URI, an absolute http or https URI with a host as {@code java.net.URI} parses it (a host name
+     * with an underscore is refused) and without a fragment, https only where
+     * {@code espi.security.require-https-redirect-uris} is set. A violation is RFC 7591's
+     * {@code invalid_redirect_uri} or {@code invalid_client_metadata}.
      *
      * <p>Spring's own redirect-URI (fragment, unsafe scheme) and JWK-set-URI validators are kept. Spring's
      * {@code DEFAULT_SCOPE_VALIDATOR} is deliberately replaced: it rejects <em>every</em> scoped request
      * (anti scope-injection), but ESPI registrations must carry their FB scope, so the ESPI allow-list
-     * above takes its place as an equally strict, explicit scope policy.</p>
+     * takes its place as an equally strict, explicit scope policy.</p>
      */
     static Consumer<OAuth2ClientRegistrationAuthenticationContext> espiRegistrationValidator(
-            boolean requireHttpsRedirectUris) {
+            ClientMetadataValidator clientMetadataValidator) {
         return OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR
                 .andThen(OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_JWK_SET_URI_VALIDATOR)
                 .andThen(context -> {
                     OAuth2ClientRegistrationAuthenticationToken registrationRequest = context.getAuthentication();
-                    validateEspiRegistration(registrationRequest.getClientRegistration(), requireHttpsRedirectUris);
+                    try {
+                        clientMetadataValidator.validate(registrationMetadata(registrationRequest.getClientRegistration()),
+                                ClientMetadataValidator.Policy.SELF_REGISTRATION);
+                    } catch (ClientMetadataValidator.InvalidClientMetadataException e) {
+                        throw new OAuth2AuthenticationException(
+                                new OAuth2Error(e.getError(), e.getMessage(), RFC7591_ERROR_URI));
+                    }
                 });
+    }
+
+    /**
+     * A registration request's metadata, with RFC 7591's defaults for what it leaves out: {@code grant_types}
+     * {@code authorization_code}, {@code token_endpoint_auth_method} {@code client_secret_basic}.
+     */
+    static ClientMetadataValidator.ClientMetadata registrationMetadata(OAuth2ClientRegistration registration) {
+        List<String> grantTypes = registration.getGrantTypes() == null || registration.getGrantTypes().isEmpty()
+                ? List.of(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
+                : registration.getGrantTypes();
+        String authMethod = registration.getTokenEndpointAuthenticationMethod() != null
+                ? registration.getTokenEndpointAuthenticationMethod()
+                : ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue();
+        return new ClientMetadataValidator.ClientMetadata(grantTypes, List.of(authMethod),
+                registration.getRedirectUris(), List.of(), registration.getScopes(), registration.getResponseTypes());
     }
 
     /**
@@ -371,55 +384,6 @@ public class AuthorizationServerConfig {
         };
     }
 
-    private static void validateEspiRegistration(OAuth2ClientRegistration registration,
-                                                 boolean requireHttpsRedirectUris) {
-        List<String> scopes = registration.getScopes();
-        if (scopes == null || scopes.isEmpty()) {
-            throw invalidClientMetadata("scope is required (ESPI Third Party scopes only)");
-        }
-        for (String scope : scopes) {
-            if (!ESPI_THIRD_PARTY_SCOPES.contains(scope)) {
-                throw invalidClientMetadata("scope not allowed for dynamic registration: " + scope);
-            }
-        }
-
-        List<String> grantTypes = registration.getGrantTypes();
-        if (grantTypes != null && !grantTypes.isEmpty()) {
-            boolean allowed = grantTypes.stream().allMatch(grant ->
-                    AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(grant)
-                            || AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(grant));
-            if (!allowed || !grantTypes.contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())) {
-                throw invalidClientMetadata("grant_types must be authorization_code, optionally with refresh_token");
-            }
-        }
-
-        List<String> responseTypes = registration.getResponseTypes();
-        if (responseTypes != null && !responseTypes.isEmpty() && !responseTypes.equals(List.of("code"))) {
-            throw invalidClientMetadata("response_types must be [\"code\"]");
-        }
-
-        String authMethod = registration.getTokenEndpointAuthenticationMethod();
-        if (authMethod != null && !ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue().equals(authMethod)) {
-            throw invalidClientMetadata("token_endpoint_auth_method must be client_secret_basic");
-        }
-
-        if (registration.getRedirectUris() == null || registration.getRedirectUris().isEmpty()) {
-            throw invalidClientMetadata("redirect_uris is required for an authorization_code client");
-        }
-        if (requireHttpsRedirectUris) {
-            for (String redirectUri : registration.getRedirectUris()) {
-                if (!redirectUri.regionMatches(true, 0, "https://", 0, "https://".length())) {
-                    throw new OAuth2AuthenticationException(new OAuth2Error("invalid_redirect_uri",
-                            "redirect_uris must use https: " + redirectUri, RFC7591_ERROR_URI));
-                }
-            }
-        }
-    }
-
-    private static OAuth2AuthenticationException invalidClientMetadata(String description) {
-        return new OAuth2AuthenticationException(
-                new OAuth2Error("invalid_client_metadata", description, RFC7591_ERROR_URI));
-    }
 
     /**
      * OAuth2 Authorization Server Security Filter Chain
