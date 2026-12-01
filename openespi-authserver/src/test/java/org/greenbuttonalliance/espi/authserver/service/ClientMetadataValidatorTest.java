@@ -100,11 +100,11 @@ class ClientMetadataValidatorTest {
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"http://third_party:9090/cb", "http://third_party/cb", "https:///no-host",
-			"http://tp.example:port/cb"})
+			"http://tp.example:port/cb", "http://tp.1example/cb"})
 	@DisplayName("#344 review: an http(s) redirect URI or post-logout redirect URI without a host java.net.URI"
 			+ " accepts is refused as having no valid host, by both policies")
 	void aRedirectUriWithoutAHostSaysSo(String uri) {
-		String noHost = "(no valid host: check the host name (letters, digits, '-' and '.', or an IP address) and the port)";
+		String noHost = "(no valid host: check the host name and the port)";
 		ClientMetadata postLogout = new ClientMetadata(List.of("authorization_code", "refresh_token"),
 				List.of("client_secret_basic"), List.of(REDIRECT_URI), List.of(uri), List.of(CUSTOMER_SCOPE),
 				List.of("code"));
