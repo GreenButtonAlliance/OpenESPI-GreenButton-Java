@@ -189,8 +189,9 @@ paths:
         - OAuth2 Client Management
       summary: Update client
       description: >-
-        Change a client's name, redirect URIs, scopes and ESPI limits. The client as it would be saved must meet
-        the same rules as a new one. The change is applied to the client as it is once its row is locked, so it
+        Change a client's name, redirect URIs, scopes and ESPI limits. The redirect URIs and scopes an update sets
+        must meet the rules a new client's do, against the client's grant types; what it leaves unchanged is not
+        checked, so a client stored before these rules can still be renamed. The change is applied to the client as it is once its row is locked, so it
         never undoes another administrator's update, and a client deleted meanwhile is 404 (#348). Audited as
         client_updated with the names of the fields set.
       security:
@@ -319,7 +320,8 @@ paths:
       summary: Revoke one access token
       description: >-
         Revoke an access token, with the authorization it belongs to. The token goes in the form body, as RFC 7009
-        sends it, never in the URL, which access logs keep (#360); a request with a query string is 400.
+        sends it, never in the URL, which access logs keep (#360); a request with a query string is 400. Audited as
+        token_revoked with the client's client_id; the token is not recorded.
       security:
         - BearerAuth: []
       requestBody:
