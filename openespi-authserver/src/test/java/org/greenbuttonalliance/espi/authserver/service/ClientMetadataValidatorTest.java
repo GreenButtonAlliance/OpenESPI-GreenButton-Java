@@ -65,8 +65,7 @@ class ClientMetadataValidatorTest {
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "https:///no-host", "http://:9090/cb",
 			"http://user@/cb", "http://*/cb", "https://%20/cb", "http://.../cb", "http://!/cb", "http://a:b:c/cb",
-			"http://third_party:port/cb", "http://third_party:99999/cb", "http://third_party:0/cb", "http://a..b_c/cb",
-			"http://a.-b_c/cb", "http://third_party./cb", "http://1.2.3.999/cb", "http://third_party:9090/cb",
+			"http://a..b_c/cb", "http://a.-b_c/cb", "http://third_party./cb", "http://1.2.3.999/cb", "http://third_party:9090/cb",
 			"http://third_party/cb", "https://tp.example/cb#fragment", "https://tp.example/c b", ""})
 	@DisplayName("a redirect URI that is not an absolute http(s) URI with a host and no fragment is refused, by both policies")
 	void anInvalidRedirectUriIsRefused(String uri) {
@@ -76,15 +75,24 @@ class ClientMetadataValidatorTest {
 		}
 	}
 
-	@Test
-	@DisplayName("#344 (owner design review): a host name by RFC 1123 or an IP address passes, with or without a port;"
-			+ " a Docker service is named with '-', not '_'")
-	void hostNamesPass() {
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(Policy.class)
+	@DisplayName("#344 (owner design review): a host as java.net.URI parses it (RFC 2396: a host name or an IP address)"
+			+ " passes, with or without a port, by both policies; a Docker service is named with '-', not '_'")
+	void hostNamesPass(Policy policy) {
 		// a port is optional: without one the scheme's default applies
 		assertThatCode(() -> anyScheme.validate(thirdParty(
 				List.of("http://third-party:9090/cb", "http://third-party/cb", "http://localhost:8082/cb",
 						"http://127.0.0.1:8082/cb", "http://[::1]:8082/cb", "https://tp-1.data-custodian.example/cb"),
-				List.of(CUSTOMER_SCOPE)), Policy.ADMINISTRATOR)).doesNotThrowAnyException();
+				List.of(CUSTOMER_SCOPE)), policy)).doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"http://third_party:9090/cb", "http://third_party/cb", "https:///no-host"})
+	@DisplayName("#344 review: an http(s) redirect URI without a host is refused as having no host name")
+	void aRedirectUriWithoutAHostSaysSo(String uri) {
+		refused(() -> anyScheme.validate(thirdParty(List.of(uri), List.of(CUSTOMER_SCOPE)), Policy.SELF_REGISTRATION),
+				ClientMetadataValidator.INVALID_REDIRECT_URI, "(no host name: use letters, digits and '-', or an IP address)");
 	}
 
 	@Test

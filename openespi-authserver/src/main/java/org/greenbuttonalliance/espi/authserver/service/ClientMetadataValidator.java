@@ -279,10 +279,14 @@ public class ClientMetadataValidator {
 			throw redirectError("Invalid " + name + ": " + printable(uri));
 		}
 		String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase(Locale.ROOT);
-		// #344 (owner design review): the host is the one java.net.URI parses, a host name by RFC 1123 or an IP
-		// address; no host parsing of our own. A name with an underscore (e.g. a Docker service) has none: use '-'.
-		if (!scheme.equals("http") && !scheme.equals("https") || !StringUtils.hasText(parsed.getHost())) {
+		if (!scheme.equals("http") && !scheme.equals("https")) {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (an absolute http or https URI)");
+		}
+		// #344 (owner design review): the host is the one java.net.URI parses (RFC 2396: a host name or an IP
+		// address); no host parsing of our own. A name with an underscore (e.g. a Docker service) has none: use '-'.
+		if (!StringUtils.hasText(parsed.getHost())) {
+			throw redirectError("Invalid " + name + ": " + printable(uri)
+					+ " (no host name: use letters, digits and '-', or an IP address)");
 		}
 		if (parsed.getRawFragment() != null) {
 			throw redirectError("Invalid " + name + ": " + printable(uri) + " (it must not have a fragment)");
