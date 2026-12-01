@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -63,6 +64,9 @@ import java.util.Map;
 public class OAuthAdminController {
 
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(OAuthAdminController.class);
+
+    /** The audit's client_id (a NOT NULL column) when the token's client is not known. */
+    static final String UNKNOWN_CLIENT = "(unknown)";
 
     private final OAuth2AuthorizationService authorizationService;
 
@@ -98,21 +102,34 @@ public class OAuthAdminController {
         if (!StringUtils.hasText(token)) {
             return ResponseEntity.badRequest().body(Map.of("status", "error", "message", "token is required"));
         }
+        // #344 review: every attempt is audited as token_revoked under the signed-in administrator, with the client's
+        // client_id when it is known (UNKNOWN_CLIENT when not); never the token value. A failed one has success
+        // false, so a run of guessed tokens leaves a trace.
+        String administrator = principal == null ? null : principal.getName();
+        String clientId = UNKNOWN_CLIENT;
+        Map<String, Object> auditData = new LinkedHashMap<>();
         try {
             OAuth2Authorization authorization = authorizationService.findByToken(token, OAuth2TokenType.ACCESS_TOKEN);
 
             if (authorization == null) {
+                auditData.put("outcome", "not_found");
+                auditLog.record("token_revoked", clientId, administrator, false, auditData);
                 return ResponseEntity.notFound().build();
+            }
+
+            // #344 review: the client is read before the authorization is removed, so a failed read revokes nothing
+            // rather than answering 500 for a revocation that was done and not audited
+            RegisteredClient client = registeredClientRepository.findById(authorization.getRegisteredClientId());
+            if (client != null) {
+                clientId = client.getClientId();
+            } else {
+                auditData.put("registered_client_id", authorization.getRegisteredClientId());
             }
 
             // Remove the authorization (this effectively revokes all associated tokens)
             authorizationService.remove(authorization);
-
-            // #344 review: audited as revoking all of a client's tokens is, with the signed-in administrator and the
-            // client's client_id; never the token value
-            RegisteredClient client = registeredClientRepository.findById(authorization.getRegisteredClientId());
-            auditLog.record("token_revoked", client == null ? authorization.getRegisteredClientId() : client.getClientId(),
-                    principal == null ? null : principal.getName(), true, Map.of("authorizations_deleted", 1));
+            auditData.put("authorizations_deleted", 1);
+            auditLog.record("token_revoked", clientId, administrator, true, auditData);
 
             // #344: the token value is not echoed back; access tokens are never rendered
             Map<String, String> response = new HashMap<>();
@@ -124,6 +141,8 @@ public class OAuthAdminController {
         } catch (Exception e) {
             // #344 review: the exception's text (SQL, constraint names, internal ids) stays in the log
             logger.error("Failed to revoke token", e);
+            auditData.put("outcome", "error");
+            auditLog.record("token_revoked", clientId, administrator, false, auditData);
             Map<String, String> error = new HashMap<>();
             error.put("status", "error");
             error.put("message", "Failed to revoke token");

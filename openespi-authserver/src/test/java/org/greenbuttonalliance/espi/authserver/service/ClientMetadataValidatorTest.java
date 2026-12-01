@@ -65,7 +65,9 @@ class ClientMetadataValidatorTest {
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"myapp://cb", "javascript:alert(1)", "/relative/cb", "https:///no-host", "http://:9090/cb",
 			"http://user@/cb", "http://*/cb", "https://%20/cb", "http://.../cb", "http://!/cb", "http://a:b:c/cb",
-			"http://third_party:port/cb", "https://tp.example/cb#fragment", "https://tp.example/c b", ""})
+			"http://third_party:port/cb", "http://third_party:99999/cb", "http://third_party:0/cb", "http://a..b_c/cb",
+			"http://a.-b_c/cb", "http://third_party./cb", "http://1.2.3.999/cb",
+			"https://tp.example/cb#fragment","https://tp.example/c b", ""})
 	@DisplayName("a redirect URI that is not an absolute http(s) URI with a host and no fragment is refused, by both policies")
 	void anInvalidRedirectUriIsRefused(String uri) {
 		for (Policy policy : Policy.values()) {
@@ -79,7 +81,8 @@ class ClientMetadataValidatorTest {
 	void underscoreHostPasses() {
 		// a port is optional: without one the scheme's default applies
 		assertThatCode(() -> anyScheme.validate(thirdParty(
-				List.of("http://third_party:9090/cb", "http://third_party/cb", "http://user@data_custodian.local/cb"),
+				List.of("http://third_party:9090/cb", "http://third_party/cb", "http://user@data_custodian.local/cb",
+						"http://third_party:65535/cb", "http://tp-1.data_custodian.example:1/cb"),
 				List.of(CUSTOMER_SCOPE)), Policy.ADMINISTRATOR)).doesNotThrowAnyException();
 	}
 

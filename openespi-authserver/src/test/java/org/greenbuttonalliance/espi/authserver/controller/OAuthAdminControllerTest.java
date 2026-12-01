@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
@@ -45,6 +46,7 @@ import java.util.Map;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -110,25 +112,62 @@ class OAuthAdminControllerTest {
                 // #344: an access token is never rendered
                 .andExpect(content().string(not(containsString("test-token"))));
 
-        verify(authorizationService).remove(authorization);
-        // #344 review: audited with the client's client_id and the administrator; the token is not recorded
-        verify(auditLog).record("token_revoked", "tp", "admin-1", true, Map.of("authorizations_deleted", 1));
+        // #344 review: the client is read before the authorization is removed; audited with the client's client_id
+        // and the administrator, and the token is not recorded
+        InOrder order = inOrder(registeredClientRepository, authorizationService, auditLog);
+        order.verify(registeredClientRepository).findById("id-tp");
+        order.verify(authorizationService).remove(authorization);
+        order.verify(auditLog).record("token_revoked", "tp", "admin-1", true, Map.of("authorizations_deleted", 1));
     }
 
     @Test
-    @DisplayName("Should return 404 when token not found for revocation")
+    @DisplayName("#344 review: a client deleted meanwhile is audited as unknown, with its internal id kept apart")
+    void revocationOfADeletedClientsTokenIsAuditedAsUnknown() throws Exception {
+        OAuth2Authorization authorization = mock(OAuth2Authorization.class);
+        when(authorization.getRegisteredClientId()).thenReturn("id-tp");
+        when(authorizationService.findByToken("test-token", OAuth2TokenType.ACCESS_TOKEN)).thenReturn(authorization);
+
+        mockMvc.perform(revoke("test-token").principal(() -> "admin-1")).andExpect(status().isOk());
+
+        verify(authorizationService).remove(authorization);
+        verify(auditLog).record("token_revoked", OAuthAdminController.UNKNOWN_CLIENT, "admin-1", true,
+                Map.of("registered_client_id", "id-tp", "authorizations_deleted", 1));
+    }
+
+    @Test
+    @DisplayName("#344 review: when the client cannot be read, nothing is revoked, and the failure is audited")
+    void aFailedClientReadRevokesNothing() throws Exception {
+        OAuth2Authorization authorization = mock(OAuth2Authorization.class);
+        when(authorization.getRegisteredClientId()).thenReturn("id-tp");
+        when(authorizationService.findByToken("test-token", OAuth2TokenType.ACCESS_TOKEN)).thenReturn(authorization);
+        when(registeredClientRepository.findById("id-tp")).thenThrow(new RuntimeException("Database error"));
+
+        mockMvc.perform(revoke("test-token").principal(() -> "admin-1"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Failed to revoke token"));
+
+        verify(authorizationService, never()).remove(any());
+        verify(auditLog).record("token_revoked", OAuthAdminController.UNKNOWN_CLIENT, "admin-1", false,
+                Map.of("outcome", "error"));
+    }
+
+    @Test
+    @DisplayName("Should return 404 when token not found for revocation, and audit the failed attempt")
     void shouldReturn404WhenTokenNotFoundForRevocation() throws Exception {
         when(authorizationService.findByToken("non-existent", OAuth2TokenType.ACCESS_TOKEN))
                 .thenReturn(null);
 
-        mockMvc.perform(revoke("non-existent"))
+        mockMvc.perform(revoke("non-existent").principal(() -> "admin-1"))
                 .andExpect(status().isNotFound());
 
         verify(authorizationService, never()).remove(any());
+        // #344 review: a run of guessed tokens leaves a trace; the token is not recorded
+        verify(auditLog).record("token_revoked", OAuthAdminController.UNKNOWN_CLIENT, "admin-1", false,
+                Map.of("outcome", "not_found"));
     }
 
     @Test
-    @DisplayName("Should handle token revocation errors gracefully")
+    @DisplayName("Should handle token revocation errors gracefully, and audit the failure")
     void shouldHandleTokenRevocationErrorsGracefully() throws Exception {
         when(authorizationService.findByToken("error-token", OAuth2TokenType.ACCESS_TOKEN))
                 .thenThrow(new RuntimeException("Database error"));
@@ -138,6 +177,9 @@ class OAuthAdminControllerTest {
                 .andExpect(jsonPath("$.status").value("error"))
                 // #344 review: the exception's text is not returned
                 .andExpect(jsonPath("$.message").value("Failed to revoke token"));
+
+        verify(auditLog).record("token_revoked", OAuthAdminController.UNKNOWN_CLIENT, null, false,
+                Map.of("outcome", "error"));
     }
 
     @Test
