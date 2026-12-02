@@ -184,7 +184,7 @@ public record EspiScope(
 		return Collections.unmodifiableSet(kinds);
 	}
 
-	/** @return whether this scope grants any customer/PII FB (54-62). */
+	/** @return whether this scope grants any customer/PII FB (54-62, 71). */
 	public boolean includesCustomerPii() {
 		return !functionBlocksIn(FunctionBlockCategory.CUSTOMER_PII).isEmpty();
 	}

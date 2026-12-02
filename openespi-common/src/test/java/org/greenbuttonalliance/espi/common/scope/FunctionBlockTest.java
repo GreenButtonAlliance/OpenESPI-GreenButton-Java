@@ -32,12 +32,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FunctionBlockTest {
 
 	@Test
-	@DisplayName("every FB id is unique and within the spec range 1..70")
+	@DisplayName("every FB id is unique and within the spec range 1..71")
 	void idsAreUniqueAndInRange() {
 		long distinctIds = Arrays.stream(FunctionBlock.values()).map(FunctionBlock::getId).distinct().count();
 
 		assertThat(FunctionBlock.values())
-				.allSatisfy(fb -> assertThat(fb.getId()).isBetween(1, 70))
+				.allSatisfy(fb -> assertThat(fb.getId()).isBetween(1, 71))
 				.hasSize((int) distinctIds);
 	}
 
@@ -107,7 +107,7 @@ class FunctionBlockTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {0, -1, 20, 26, 42, 43, 45, 71, 99})
+	@ValueSource(ints = {0, -1, 20, 26, 42, 43, 45, 72, 99})
 	@DisplayName("ids absent from the spec table resolve to UNKNOWN")
 	void undefinedIdsCategorizeAsUnknown(int id) {
 		assertThat(FunctionBlock.categoryOf(id)).isEqualTo(FunctionBlockCategory.UNKNOWN);

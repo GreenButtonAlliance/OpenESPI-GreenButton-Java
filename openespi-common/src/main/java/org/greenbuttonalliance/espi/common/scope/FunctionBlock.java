@@ -108,7 +108,9 @@ public enum FunctionBlock {
 	FB_67(67, FunctionBlockCategory.BULK_TRANSFER, "REST for Retail Customer Bulk"),
 	FB_68(68, FunctionBlockCategory.INTERACTION, "Query Parameters (Retail Customer)"),
 	FB_69(69, FunctionBlockCategory.INTERACTION, "PUSH Model (Retail Customer)"),
-	FB_70(70, FunctionBlockCategory.AUTHORIZATION, "Offline Authorization (Retail Customer)");
+	FB_70(70, FunctionBlockCategory.AUTHORIZATION, "Offline Authorization (Retail Customer)"),
+	/** Billing Statement (REQ.21.4.2.1.3.1; the {@code cust:Statement} resource, REQ.21.4.3.1.1.10) (#358). */
+	FB_71(71, FunctionBlockCategory.CUSTOMER_PII, "Retail Customer Billing Statement");
 
 	/**
 	 * FB ids that NAESB ESPI 4.0 marks {@code [DEPRECATED]} (no longer assignable but reserved so
@@ -263,7 +265,7 @@ public enum FunctionBlock {
 	}
 
 	/**
-	 * Customer/PII FBs (FB 54&ndash;62) each carry a distinct {@code customer.xsd} resource
+	 * Customer/PII FBs (FB 54&ndash;62 and 71) each carry a distinct {@code customer.xsd} resource
 	 * family. The Authorization Screen renders one individually-toggleable consent checkbox per
 	 * PII FB present in the requested scope, default-unchecked (explicit opt-in per FB).
 	 */
