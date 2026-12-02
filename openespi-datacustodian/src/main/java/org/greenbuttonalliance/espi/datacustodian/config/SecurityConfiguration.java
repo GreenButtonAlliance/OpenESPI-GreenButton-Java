@@ -51,6 +51,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * Security configuration for the OpenESPI Data Custodian Resource Server.
@@ -72,6 +73,8 @@ import java.util.function.Predicate;
 @EnableWebSecurity
 @EnableMethodSecurity(prePostEnabled = true, securedEnabled = true, jsr250Enabled = true)
 public class SecurityConfiguration {
+
+    private static final String RESOURCE = "/espi/1_1/resource";
 
     @Value("${espi.authorization-server.introspection-endpoint:http://localhost:8080/oauth2/introspect}")
     private String introspectionUri;
@@ -153,7 +156,7 @@ public class SecurityConfiguration {
         AuthorizationManager<RequestAuthorizationContext> statement = resourceGate(admin, policy, EspiResource.STATEMENT);
         // The RetailCustomer XPath customer tree (REQ.21 v4.1 p. 168; Statement under Customer per
         // REQ.21.4.3.1.1.10), deepest path first so each resource is gated by its own FB, not its parent's.
-        String xpathCustomer = "/espi/1_1/resource/RetailCustomer/*/Customer/*";
+        String xpathCustomer = RESOURCE + "/RetailCustomer/*/Customer/*";
         String xpathAgreement = xpathCustomer + "/CustomerAccount/*/CustomerAgreement/*";
 
         return http
@@ -230,55 +233,69 @@ public class SecurityConfiguration {
                     .access(usageData)
 
                 // --- Customer / PII resources (GET) : FB_51 base + the resource's own FB, or admin ---
-                // The XPath tree, deepest first.
-                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/*/Meter/**").access(meter)
-                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/*/EndDevice/**").access(endDevice)
-                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/**").access(serviceLocation)
-                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceSupplier/**").access(serviceSupplier)
-                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ProgramDateIdMappings/**").access(programMapping)
-                // A Statement below the account or the agreement is gated as a Statement, not as its parent.
-                .requestMatchers(HttpMethod.GET,
-                    xpathAgreement + "/Statement/**",
-                    xpathCustomer + "/CustomerAccount/*/Statement/**").access(statement)
-                // The agreement and everything below it; "/*/**" needs an id, so the collection is named too.
-                .requestMatchers(HttpMethod.GET,
-                    xpathAgreement + "/**",
-                    xpathCustomer + "/CustomerAccount/*/CustomerAgreement").access(customerAgreement)
-                .requestMatchers(HttpMethod.GET, xpathCustomer + "/CustomerAccount/**").access(customerAccount)
-                .requestMatchers(HttpMethod.GET, xpathCustomer + "/Statement/**").access(statement)
-                // The API sheet's short forms below a ROOT resource are gated by the resource they name, before
-                // their parent's ROOT rule would take them.
-                .requestMatchers(HttpMethod.GET,
-                    "/espi/1_1/resource/Statement/**",
-                    "/espi/1_1/resource/Customer/*/Statement/**",
-                    "/espi/1_1/resource/CustomerAccount/*/Statement/**",
-                    "/espi/1_1/resource/CustomerAgreement/*/Statement/**").access(statement)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/*/Meter/**").access(meter)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/*/EndDevice/**").access(endDevice)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Customer/*/CustomerAccount/**")
-                    .access(customerAccount)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAccount/*/CustomerAgreement/**")
+                // Every customer path shape is listed exactly, as a collection and its entry ("X" and "X/*"),
+                // never as "X/**": a rule then never reaches a deeper path, which would be gated by a parent's FB.
+                // A customer path no rule lists is DataCustodian admin only (the last customer rule, #369).
+                // The RetailCustomer XPath tree (REQ.21.6.2.1):
+                .requestMatchers(HttpMethod.GET, shapes(RESOURCE + "/RetailCustomer/*/Customer")).access(customer)
+                .requestMatchers(HttpMethod.GET, shapes(xpathCustomer + "/CustomerAccount")).access(customerAccount)
+                .requestMatchers(HttpMethod.GET, shapes(xpathCustomer + "/CustomerAccount/*/CustomerAgreement"))
                     .access(customerAgreement)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/*/ServiceLocation/**")
-                    .access(serviceLocation)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/*/ServiceSupplier/**")
-                    .access(serviceSupplier)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/*/ProgramDateIdMappings/**")
-                    .access(programMapping)
+                .requestMatchers(HttpMethod.GET, shapes(xpathAgreement + "/ServiceLocation")).access(serviceLocation)
+                .requestMatchers(HttpMethod.GET, shapes(xpathAgreement + "/ServiceLocation/*/Meter")).access(meter)
+                .requestMatchers(HttpMethod.GET, shapes(xpathAgreement + "/ServiceLocation/*/EndDevice"))
+                    .access(endDevice)
+                .requestMatchers(HttpMethod.GET, shapes(xpathAgreement + "/ServiceSupplier")).access(serviceSupplier)
+                .requestMatchers(HttpMethod.GET, shapes(xpathAgreement + "/ProgramDateIdMappings")).access(programMapping)
+                // Statement, under the customer, the account or the agreement: gated as a Statement, not its parent.
+                .requestMatchers(HttpMethod.GET, shapes(
+                    xpathCustomer + "/Statement",
+                    xpathCustomer + "/CustomerAccount/*/Statement",
+                    xpathAgreement + "/Statement")).access(statement)
+                // ROOT forms, and the short forms one level below a ROOT resource, gated by the resource they name.
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/Customer")).access(customer)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/CustomerAccount",
+                    RESOURCE + "/Customer/*/CustomerAccount")).access(customerAccount)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/CustomerAgreement",
+                    RESOURCE + "/CustomerAccount/*/CustomerAgreement")).access(customerAgreement)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/ServiceLocation",
+                    RESOURCE + "/CustomerAgreement/*/ServiceLocation")).access(serviceLocation)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/ServiceSupplier",
+                    RESOURCE + "/CustomerAgreement/*/ServiceSupplier")).access(serviceSupplier)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/ProgramDateIdMappings",
+                    RESOURCE + "/CustomerAgreement/*/ProgramDateIdMappings")).access(programMapping)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/Meter",
+                    RESOURCE + "/ServiceLocation/*/Meter")).access(meter)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/EndDevice",
+                    RESOURCE + "/ServiceLocation/*/EndDevice")).access(endDevice)
+                .requestMatchers(HttpMethod.GET, shapes(
+                    RESOURCE + "/Statement",
+                    RESOURCE + "/Customer/*/Statement",
+                    RESOURCE + "/CustomerAccount/*/Statement",
+                    RESOURCE + "/CustomerAgreement/*/Statement")).access(statement)
+                // Any other customer path: DataCustodian admin only.
+                .requestMatchers(HttpMethod.GET,
+                    RESOURCE + "/RetailCustomer/*/Customer/**",
+                    RESOURCE + "/Customer/**",
+                    RESOURCE + "/CustomerAccount/**",
+                    RESOURCE + "/CustomerAgreement/**",
+                    RESOURCE + "/ServiceLocation/**",
+                    RESOURCE + "/ServiceSupplier/**",
+                    RESOURCE + "/ProgramDateIdMappings/**",
+                    RESOURCE + "/Meter/**",
+                    RESOURCE + "/EndDevice/**",
+                    RESOURCE + "/Statement/**").access(admin)
                 // Usage ProgramIdMappings: the policy refuses every Third Party token until its rule is defined (#168).
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ProgramIdMappings/**")
+                .requestMatchers(HttpMethod.GET, RESOURCE + "/ProgramIdMappings/**")
                     .access(resourceGate(admin, policy, EspiResource.PROGRAM_ID_MAPPINGS))
-                // ROOT forms, one resource FB each.
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAccount/**").access(customerAccount)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/**").access(customerAgreement)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceSupplier/**").access(serviceSupplier)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/**").access(serviceLocation)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Meter/**").access(meter)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/EndDevice/**").access(endDevice)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ProgramDateIdMappings/**").access(programMapping)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Customer/**").access(customer)
-                // The rest of the XPath customer subtree: the Customer itself (FB_51 + FB_54).
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/RetailCustomer/*/Customer/**").access(customer)
 
                 // --- All resource writes are admin-only (ESPI third-party access is read-only) ---
                 .requestMatchers(HttpMethod.POST, "/espi/1_1/resource/**").access(admin)
@@ -368,6 +385,11 @@ public class SecurityConfiguration {
         return fbGate(admin, fbs -> policy.isAuthorized(resource, fbs));
     }
 
+    /** Each collection pattern and its entry ({@code X} and {@code X/*}), never anything below the entry. */
+    private static String[] shapes(String... collections) {
+        return Stream.of(collections).flatMap(collection -> Stream.of(collection, collection + "/*"))
+                .toArray(String[]::new);
+    }
 
     /**
      * CORS configuration for web clients.

@@ -50,6 +50,12 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	private static final String LOCATION = "d63c7e29-1f4a-5b82-9e3d-8a2f6c4b1e07";
 	private static final String STATEMENT = "2e9f4b83-6a1d-5c27-b8e4-9f3a7d1c5b62";
 	private static final String DEVICE = "7c1a5e94-3d8b-5f20-a6c9-4e2b8f7d3a51";
+	private static final String SUPPLIER = "e5b2c8f1-4a7d-5e93-b1c6-8d3f2a7e4b09";
+	private static final String MAPPING = "93d6a1c4-8e2f-5b75-9c3a-1f7e5d8b2c46";
+
+	/** A token holding every customer Function Block: what an unlisted customer path must still refuse. */
+	private static final String[] EVERY_CUSTOMER_FB =
+			{"FB_51", "FB_54", "FB_56", "FB_57", "FB_58", "FB_59", "FB_60", "FB_61", "FB_62", "FB_71"};
 
 	private static final String AGREEMENT = path(
 			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}");
@@ -63,7 +69,8 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 		return template.replace("{rc}", RETAIL_CUSTOMER).replace("{subscription}", SUBSCRIPTION)
 				.replace("{usagePoint}", USAGE_POINT).replace("{customer}", CUSTOMER).replace("{account}", ACCOUNT)
 				.replace("{agreement}", AGREEMENT_ID).replace("{location}", LOCATION)
-				.replace("{statement}", STATEMENT).replace("{device}", DEVICE);
+				.replace("{statement}", STATEMENT).replace("{device}", DEVICE)
+				.replace("{supplier}", SUPPLIER).replace("{mapping}", MAPPING);
 	}
 
 	private static ResultMatcher refusedByTheFbGate() {
@@ -127,9 +134,32 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	/** The policy refuses ProgramIdMappings to every Third Party token until its FB rule is defined (#168). */
 	@Test
 	void programIdMappingsIsRefusedToEveryThirdPartyToken() throws Exception {
-		mockMvc.perform(get(path("/ProgramIdMappings")).with(bearer("FB_4", "FB_5", "FB_51", "FB_62")))
-				.andExpect(refusedByTheFbGate());
-		mockMvc.perform(get(path("/ProgramIdMappings")).with(bearer("SCOPE_DataCustodian_Admin_Access")))
+		for (String template : new String[] {"/ProgramIdMappings", "/ProgramIdMappings/{mapping}"}) {
+			mockMvc.perform(get(path(template)).with(bearer("FB_4", "FB_5", "FB_51", "FB_62")))
+					.andExpect(refusedByTheFbGate());
+			mockMvc.perform(get(path(template)).with(bearer("SCOPE_DataCustodian_Admin_Access")))
+					.andExpect(passedTheFbGate());
+		}
+	}
+
+	/**
+	 * A customer path shape no rule lists is DataCustodian admin only, even for a token holding every customer FB:
+	 * a rule names a collection and its entry, never everything below them (second /code-review round of #369).
+	 */
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({
+			"/Customer/{customer}/CustomerAccount/{account}/Statement",
+			"/CustomerAccount/{account}/CustomerAgreement/{agreement}/Statement",
+			"/CustomerAgreement/{agreement}/ServiceLocation/{location}/Meter",
+			"/ServiceLocation/{location}/Meter/{device}/EndDevice",
+			"/Statement/{statement}/Customer",
+			"/Customer/{customer}/Meter",
+			"/RetailCustomer/{rc}/Customer/{customer}/Meter",
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}/ServiceLocation/{location}/Statement",
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}/ServiceLocation/{location}/Meter/{device}/EndDevice"})
+	void anUnlistedCustomerPathIsAdminOnly(String template) throws Exception {
+		mockMvc.perform(get(path(template)).with(bearer(EVERY_CUSTOMER_FB))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(get(path(template)).with(bearer("SCOPE_DataCustodian_Admin_Access")))
 				.andExpect(passedTheFbGate());
 	}
 
@@ -163,7 +193,9 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 			"/CustomerAgreement/{agreement}/ServiceLocation,               FB_51 FB_57, FB_51 FB_58",
 			"/CustomerAgreement/{agreement}/ServiceLocation/{location},    FB_51 FB_57, FB_51 FB_58",
 			"/CustomerAgreement/{agreement}/ServiceSupplier,               FB_51 FB_57, FB_51 FB_59",
+			"/CustomerAgreement/{agreement}/ServiceSupplier/{supplier},    FB_51 FB_57, FB_51 FB_59",
 			"/CustomerAgreement/{agreement}/ProgramDateIdMappings,         FB_51 FB_57, FB_51 FB_62",
+			"/CustomerAgreement/{agreement}/ProgramDateIdMappings/{mapping}, FB_51 FB_57, FB_51 FB_62",
 			"/CustomerAgreement/{agreement}/Statement,                     FB_51 FB_57, FB_51 FB_71",
 			"/CustomerAgreement/{agreement}/Statement/{statement},         FB_51 FB_57, FB_51 FB_71"})
 	void theStatementAndTheShortFormsNeedTheirOwnFb(String template, String refused, String passes) throws Exception {

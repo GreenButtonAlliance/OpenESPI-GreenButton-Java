@@ -302,9 +302,10 @@ class AuthorizeScreenServiceTest {
 		assertThat(Arrays.stream(FunctionBlock.values()).map(FunctionBlock::getId).filter(FunctionBlock::isPiiSelectable))
 				.contains(71)
 				.allSatisfy(fb -> assertThat(List.of("label", "description"))
+						// The key as AuthorizeScreenService builds it: ids below 10 padded to two digits (fb.05).
 						.allSatisfy(part -> assertThat(project.getMessage(
-								"fb." + fb + "." + part, null, "", Locale.ENGLISH))
-								.as("fb.%d.%s", fb, part).isNotBlank()));
+								String.format(Locale.ROOT, "fb.%02d.%s", fb, part), null, "", Locale.ENGLISH))
+								.as("fb.%02d.%s", fb, part).isNotBlank()));
 	}
 
 	// --- helpers --------------------------------------------------------------------------
