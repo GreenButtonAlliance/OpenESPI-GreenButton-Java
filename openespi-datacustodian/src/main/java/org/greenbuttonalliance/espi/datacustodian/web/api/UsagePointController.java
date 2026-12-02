@@ -26,12 +26,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.UsagePointDto;
-import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
-import org.greenbuttonalliance.espi.common.service.impl.UsageExportService;
-import org.greenbuttonalliance.espi.datacustodian.web.api.SubscriptionAccess.Reader;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -41,10 +36,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.io.ByteArrayOutputStream;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -54,7 +46,8 @@ import java.util.UUID;
  *       non-ESPI {@code limit}/{@code offset});</li>
  *   <li>{@code GET /espi/1_1/resource/UsagePoint/{usagePointId}}: one of them, else 404.</li>
  * </ul>
- * Which rows, and the entries' links, are {@link SubscriptionAccess} and {@link UsageEntries}.
+ * Served by the {@link ResourceEngine} (#187); which rows, and the entries' links, are {@link SubscriptionAccess} and
+ * {@link UsageEntries}.
  */
 @RestController
 @RequestMapping("/espi/1_1/resource")
@@ -64,17 +57,12 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class UsagePointController {
 
-    private final UsagePointRepository usagePointRepository;
-    private final UsageExportService usageExportService;
-    private final SubscriptionAccess subscriptionAccess;
-    private final UsageEntries usageEntries;
+    private final ResourceEngine engine;
+    private final UsageResources resources;
 
-    public UsagePointController(UsagePointRepository usagePointRepository, UsageExportService usageExportService,
-                                SubscriptionAccess subscriptionAccess, UsageEntries usageEntries) {
-        this.usagePointRepository = usagePointRepository;
-        this.usageExportService = usageExportService;
-        this.subscriptionAccess = subscriptionAccess;
-        this.usageEntries = usageEntries;
+    public UsagePointController(ResourceEngine engine, UsageResources resources) {
+        this.engine = engine;
+        this.resources = resources;
     }
 
     @GetMapping(value = "/UsagePoint", produces = MediaType.APPLICATION_ATOM_XML_VALUE)
@@ -95,16 +83,7 @@ public class UsagePointController {
             @RequestParam(defaultValue = "0") int offset,
             Authentication authentication) {
 
-        Reader reader = subscriptionAccess.reader(authentication);
-        List<UsagePointEntity> usagePoints = reader.admin()
-                ? usagePointRepository.findAll(PageRequest.of(offset, limit)).getContent()
-                : reader.usagePoints();
-        String feedHref = ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString();
-        String base = UsageEntries.resourceBase(feedHref);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        usageExportService.exportDto(usageExportService.buildFeedOf(feedHref, "UsagePoint", "UsagePoint Feed",
-                usagePoints.stream().map(usagePoint -> usageEntries.usagePoint(reader, base, usagePoint)).toList()), out);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_ATOM_XML).body(out.toByteArray());
+        return engine.collection(resources.usagePoints(), limit, offset, authentication);
     }
 
     @GetMapping(value = "/UsagePoint/{usagePointId}", produces = MediaType.APPLICATION_ATOM_XML_VALUE)
@@ -124,11 +103,6 @@ public class UsagePointController {
             @PathVariable UUID usagePointId,
             Authentication authentication) {
 
-        Reader reader = subscriptionAccess.reader(authentication);
-        String base = UsageEntries.resourceBase(ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString());
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        usageExportService.exportDto(usageExportService.buildEntry(
-                usageEntries.usagePoint(reader, base, reader.usagePoint(usagePointId))), out);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_ATOM_XML).body(out.toByteArray());
+        return engine.entry(resources.usagePoints(), usagePointId, authentication);
     }
 }
