@@ -251,9 +251,23 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET,
                     "/espi/1_1/resource/Statement/**",
                     "/espi/1_1/resource/Customer/*/Statement/**",
-                    "/espi/1_1/resource/CustomerAccount/*/Statement/**").access(statement)
+                    "/espi/1_1/resource/CustomerAccount/*/Statement/**",
+                    "/espi/1_1/resource/CustomerAgreement/*/Statement/**").access(statement)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/*/Meter/**").access(meter)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/*/EndDevice/**").access(endDevice)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Customer/*/CustomerAccount/**")
+                    .access(customerAccount)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAccount/*/CustomerAgreement/**")
+                    .access(customerAgreement)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/*/ServiceLocation/**")
+                    .access(serviceLocation)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/*/ServiceSupplier/**")
+                    .access(serviceSupplier)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/*/ProgramDateIdMappings/**")
+                    .access(programMapping)
+                // Usage ProgramIdMappings: the policy refuses every Third Party token until its rule is defined (#168).
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ProgramIdMappings/**")
+                    .access(resourceGate(admin, policy, EspiResource.PROGRAM_ID_MAPPINGS))
                 // ROOT forms, one resource FB each.
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAccount/**").access(customerAccount)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/**").access(customerAgreement)

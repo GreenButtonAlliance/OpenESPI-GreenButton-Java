@@ -120,7 +120,8 @@ class UsageResourcesSchemaTest {
 	}
 
 	private void assertValid(String path, UUID id, UsageResource<?> resource) throws Exception {
-		String feed = read("/" + path + "?limit=1000");
+		// The admin's page is unsorted: a limit well above the rows the suite commits keeps the fixture on it.
+		String feed = read("/" + path + "?limit=10000");
 		assertThat(feed).as("GET /%s", path)
 				.contains("<atom:title>" + resource.feedTitle() + "</atom:title>", "urn:uuid:" + id);
 		assertSchemaValid(feed, "/" + path, otherEntriesLines(feed, id));

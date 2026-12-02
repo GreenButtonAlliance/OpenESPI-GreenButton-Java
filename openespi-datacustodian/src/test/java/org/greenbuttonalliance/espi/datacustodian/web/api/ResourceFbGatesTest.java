@@ -124,6 +124,15 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 		mockMvc.perform(get(AGREEMENT + ids(below)).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
 	}
 
+	/** The policy refuses ProgramIdMappings to every Third Party token until its FB rule is defined (#168). */
+	@Test
+	void programIdMappingsIsRefusedToEveryThirdPartyToken() throws Exception {
+		mockMvc.perform(get(path("/ProgramIdMappings")).with(bearer("FB_4", "FB_5", "FB_51", "FB_62")))
+				.andExpect(refusedByTheFbGate());
+		mockMvc.perform(get(path("/ProgramIdMappings")).with(bearer("SCOPE_DataCustodian_Admin_Access")))
+				.andExpect(passedTheFbGate());
+	}
+
 	@Test
 	void aCustomerAccountUnderTheCustomerNeedsFb56() throws Exception {
 		String account = path("/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}");
@@ -145,7 +154,18 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/Statement,              FB_51 FB_56, FB_51 FB_71",
 			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/Statement/{statement},  FB_51 FB_56, FB_51 FB_71",
 			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}/Statement, FB_51 FB_57, FB_51 FB_71",
-			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement,      FB_51 FB_56, FB_51 FB_57"})
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement,      FB_51 FB_56, FB_51 FB_57",
+			// The other short forms one level below a ROOT customer resource (/code-review of #369).
+			"/Customer/{customer}/CustomerAccount,                         FB_51 FB_54, FB_51 FB_56",
+			"/Customer/{customer}/CustomerAccount/{account},               FB_51 FB_54, FB_51 FB_56",
+			"/CustomerAccount/{account}/CustomerAgreement,                 FB_51 FB_56, FB_51 FB_57",
+			"/CustomerAccount/{account}/CustomerAgreement/{agreement},     FB_51 FB_56, FB_51 FB_57",
+			"/CustomerAgreement/{agreement}/ServiceLocation,               FB_51 FB_57, FB_51 FB_58",
+			"/CustomerAgreement/{agreement}/ServiceLocation/{location},    FB_51 FB_57, FB_51 FB_58",
+			"/CustomerAgreement/{agreement}/ServiceSupplier,               FB_51 FB_57, FB_51 FB_59",
+			"/CustomerAgreement/{agreement}/ProgramDateIdMappings,         FB_51 FB_57, FB_51 FB_62",
+			"/CustomerAgreement/{agreement}/Statement,                     FB_51 FB_57, FB_51 FB_71",
+			"/CustomerAgreement/{agreement}/Statement/{statement},         FB_51 FB_57, FB_51 FB_71"})
 	void theStatementAndTheShortFormsNeedTheirOwnFb(String template, String refused, String passes) throws Exception {
 		mockMvc.perform(get(path(template)).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
 		mockMvc.perform(get(path(template)).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
