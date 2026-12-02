@@ -155,7 +155,8 @@ public class SecurityConfiguration {
                 resourceGate(admin, policy, EspiResource.PROGRAM_DATE_ID_MAPPINGS);
         AuthorizationManager<RequestAuthorizationContext> statement = resourceGate(admin, policy, EspiResource.STATEMENT);
         // The RetailCustomer XPath customer tree (REQ.21 v4.1 p. 168; Statement under Customer per
-        // REQ.21.4.3.1.1.10), deepest path first so each resource is gated by its own FB, not its parent's.
+        // REQ.21.4.3.1.1.10). Each path is listed exactly (shapes(...)), so each resource is gated by its own FB,
+        // not its parent's, and the order among the customer rules does not matter. Never add a "/**" rule here.
         String xpathCustomer = RESOURCE + "/RetailCustomer/*/Customer/*";
         String xpathAgreement = xpathCustomer + "/CustomerAccount/*/CustomerAgreement/*";
 
@@ -212,12 +213,15 @@ public class SecurityConfiguration {
 
                 // --- Batch/Subscription (#279): FB_4 + an electricity, gas or water FB (FB_5-FB_11), or admin.
                 // The feed holds only the UsagePoints whose service category a granted FB covers. ---
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Batch/Subscription/**")
-                    .access(usageSubscription)
+                .requestMatchers(HttpMethod.GET, shapes(RESOURCE + "/Batch/Subscription")).access(usageSubscription)
 
                 // --- Batch/RetailCustomer (#313): FB_51, or admin. Before the usage rule's Batch/**. ---
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Batch/RetailCustomer/**")
+                .requestMatchers(HttpMethod.GET, shapes(RESOURCE + "/Batch/RetailCustomer"))
                     .access(customerSubscription)
+                // Nothing is served below a Batch id: a deeper path is admin only, not open on the Batch's FBs.
+                .requestMatchers(HttpMethod.GET,
+                    RESOURCE + "/Batch/Subscription/**",
+                    RESOURCE + "/Batch/RetailCustomer/**").access(admin)
 
                 // --- Usage data (GET, read-only) : FB_4 + commodity, or admin ---
                 .requestMatchers(HttpMethod.GET,
@@ -301,6 +305,10 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/espi/1_1/resource/**").access(admin)
                 .requestMatchers(HttpMethod.PUT, "/espi/1_1/resource/**").access(admin)
                 .requestMatchers(HttpMethod.DELETE, "/espi/1_1/resource/**").access(admin)
+                .requestMatchers(HttpMethod.PATCH, "/espi/1_1/resource/**").access(admin)
+                // HEAD is answered by the GET handler, but every read rule above matches GET only: without this,
+                // a HEAD would pass every FB gate on authenticated() alone. ESPI uses GET; HEAD is admin only.
+                .requestMatchers(HttpMethod.HEAD, "/espi/1_1/resource/**").access(admin)
 
                 // Admin endpoints
                 .requestMatchers("/admin/**").access(admin)
@@ -385,9 +393,13 @@ public class SecurityConfiguration {
         return fbGate(admin, fbs -> policy.isAuthorized(resource, fbs));
     }
 
-    /** Each collection pattern and its entry ({@code X} and {@code X/*}), never anything below the entry. */
+    /**
+     * Each collection pattern and its entry ({@code X}, {@code X/*}, and the entry with a trailing slash,
+     * {@code X/*}{@code /}), never anything below the entry. {@code X/*} also matches {@code X/}.
+     */
     private static String[] shapes(String... collections) {
-        return Stream.of(collections).flatMap(collection -> Stream.of(collection, collection + "/*"))
+        return Stream.of(collections)
+                .flatMap(collection -> Stream.of(collection, collection + "/*", collection + "/*/"))
                 .toArray(String[]::new);
     }
 

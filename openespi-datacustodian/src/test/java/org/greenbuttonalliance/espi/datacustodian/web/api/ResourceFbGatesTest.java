@@ -19,14 +19,20 @@
 
 package org.greenbuttonalliance.espi.datacustodian.web.api;
 
+import org.greenbuttonalliance.espi.common.scope.EspiResource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.web.servlet.ResultMatcher;
+
+import java.util.EnumSet;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 
 /**
  * The Function Block gates in {@code SecurityConfiguration}, built from {@code ResourceFbPolicy} (#187).
@@ -56,6 +62,10 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	/** A token holding every customer Function Block: what an unlisted customer path must still refuse. */
 	private static final String[] EVERY_CUSTOMER_FB =
 			{"FB_51", "FB_54", "FB_56", "FB_57", "FB_58", "FB_59", "FB_60", "FB_61", "FB_62", "FB_71"};
+
+	/** Every customer FB, plus interval metering, electricity and every summary FB. */
+	private static final String[] EVERY_FB = Stream.concat(Stream.of(EVERY_CUSTOMER_FB),
+			Stream.of("FB_4", "FB_5", "FB_15", "FB_16", "FB_17", "FB_27", "FB_28")).toArray(String[]::new);
 
 	private static final String AGREEMENT = path(
 			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}");
@@ -125,7 +135,13 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 			"/ServiceLocation,               FB_51 FB_54 FB_57,       FB_51 FB_58",
 			"/ServiceSupplier,               FB_51 FB_54 FB_57,       FB_51 FB_59",
 			"/ProgramDateIdMappings,         FB_51 FB_54 FB_57,       FB_51 FB_62",
-			"'',                             FB_51 FB_54 FB_56,       FB_51 FB_57"})
+			"'',                             FB_51 FB_54 FB_56,       FB_51 FB_57",
+			// The entry forms below the agreement (third /code-review round of #369).
+			"/ServiceLocation/{location},                   FB_51 FB_57, FB_51 FB_58",
+			"/ServiceLocation/{location}/Meter/{device},    FB_51 FB_58, FB_51 FB_60",
+			"/ServiceLocation/{location}/EndDevice/{device}, FB_51 FB_58, FB_51 FB_61",
+			"/ServiceSupplier/{supplier},                   FB_51 FB_57, FB_51 FB_59",
+			"/ProgramDateIdMappings/{mapping},              FB_51 FB_57, FB_51 FB_62"})
 	void aDeepCustomerXPathNeedsItsOwnResourceFb(String below, String refused, String passes) throws Exception {
 		mockMvc.perform(get(AGREEMENT + ids(below)).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
 		mockMvc.perform(get(AGREEMENT + ids(below)).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
@@ -197,9 +213,73 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 			"/CustomerAgreement/{agreement}/ProgramDateIdMappings,         FB_51 FB_57, FB_51 FB_62",
 			"/CustomerAgreement/{agreement}/ProgramDateIdMappings/{mapping}, FB_51 FB_57, FB_51 FB_62",
 			"/CustomerAgreement/{agreement}/Statement,                     FB_51 FB_57, FB_51 FB_71",
-			"/CustomerAgreement/{agreement}/Statement/{statement},         FB_51 FB_57, FB_51 FB_71"})
+			"/CustomerAgreement/{agreement}/Statement/{statement},         FB_51 FB_57, FB_51 FB_71",
+			// Every other listed shape opens on its own FBs, so dropping one from SecurityConfiguration fails a test
+			// (third /code-review round of #369).
+			"/RetailCustomer/{rc}/Customer,                FB_51, FB_51 FB_54",
+			"/RetailCustomer/{rc}/Customer/{customer},     FB_51, FB_51 FB_54",
+			"/Customer/{customer},                         FB_51, FB_51 FB_54",
+			"/CustomerAccount,                             FB_51, FB_51 FB_56",
+			"/CustomerAccount/{account},                   FB_51, FB_51 FB_56",
+			"/CustomerAgreement,                           FB_51, FB_51 FB_57",
+			"/CustomerAgreement/{agreement},               FB_51, FB_51 FB_57",
+			"/ServiceLocation,                             FB_51, FB_51 FB_58",
+			"/ServiceLocation/{location},                  FB_51, FB_51 FB_58",
+			"/ServiceSupplier,                             FB_51, FB_51 FB_59",
+			"/ServiceSupplier/{supplier},                  FB_51, FB_51 FB_59",
+			"/ProgramDateIdMappings,                       FB_51, FB_51 FB_62",
+			"/ProgramDateIdMappings/{mapping},             FB_51, FB_51 FB_62",
+			"/Meter,                                       FB_51, FB_51 FB_60",
+			"/Meter/{device},                              FB_51, FB_51 FB_60",
+			"/EndDevice,                                   FB_51, FB_51 FB_61",
+			"/EndDevice/{device},                          FB_51, FB_51 FB_61",
+			"/Statement/{statement},                       FB_51, FB_51 FB_71",
+			// A trailing slash keeps the resource's own gate, on a collection and on an entry.
+			"/Customer/,                                   FB_51, FB_51 FB_54",
+			"/Customer/{customer}/,                        FB_51, FB_51 FB_54",
+			"/RetailCustomer/{rc}/Customer/{customer}/,    FB_51, FB_51 FB_54"})
 	void theStatementAndTheShortFormsNeedTheirOwnFb(String template, String refused, String passes) throws Exception {
 		mockMvc.perform(get(path(template)).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
 		mockMvc.perform(get(path(template)).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
+	}
+
+	/** Every customer resource's unlisted deeper paths are admin only, whatever EspiResource holds (#369 round 3). */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("customerResources")
+	void everyCustomerResourceRefusesAnUnlistedDeeperPath(EspiResource resource) throws Exception {
+		String unlisted = path("/" + resource.pathName() + "/{customer}/Unlisted");
+		mockMvc.perform(get(unlisted).with(bearer(EVERY_CUSTOMER_FB))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(get(unlisted).with(bearer("SCOPE_DataCustodian_Admin_Access"))).andExpect(passedTheFbGate());
+	}
+
+	/** The customer domain of EspiResource: CUSTOMER to STATEMENT, in declaration order. */
+	static Stream<EspiResource> customerResources() {
+		return EnumSet.range(EspiResource.CUSTOMER, EspiResource.STATEMENT).stream();
+	}
+
+	/** HEAD is answered by the GET handler, so it is DataCustodian admin only, never a way past a GET gate. */
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({
+			"/Customer/{customer}",
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/Statement",
+			"/UsagePoint/{usagePoint}",
+			"/Batch/Subscription/{subscription}",
+			"/Batch/RetailCustomer/{rc}"})
+	void headIsAdminOnly(String template) throws Exception {
+		mockMvc.perform(head(path(template)).with(bearer(EVERY_FB))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(head(path(template)).with(bearer("SCOPE_DataCustodian_Admin_Access")))
+				.andExpect(passedTheFbGate());
+	}
+
+	/** Nothing is served below a Batch id: a deeper path is admin only, not open on the Batch's FBs. */
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({
+			"/Batch/RetailCustomer/{rc}/Customer/{customer}/Statement",
+			"/Batch/RetailCustomer/{rc}/UsagePoint",
+			"/Batch/Subscription/{subscription}/UsagePoint"})
+	void aPathBelowABatchIdIsAdminOnly(String template) throws Exception {
+		mockMvc.perform(get(path(template)).with(bearer(EVERY_FB))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(get(path(template)).with(bearer("SCOPE_DataCustodian_Admin_Access")))
+				.andExpect(passedTheFbGate());
 	}
 }
