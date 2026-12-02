@@ -43,6 +43,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -121,8 +123,36 @@ class UsageResourcesSchemaTest {
 		String feed = read("/" + path + "?limit=1000");
 		assertThat(feed).as("GET /%s", path)
 				.contains("<atom:title>" + resource.feedTitle() + "</atom:title>", "urn:uuid:" + id);
-		assertSchemaValid(feed, "/" + path);
-		assertSchemaValid(read("/" + path + "/" + id), "/" + path + "/" + id);
+		assertSchemaValid(feed, "/" + path, otherEntriesLines(feed, id));
+		assertSchemaValid(read("/" + path + "/" + id), "/" + path + "/" + id, Set.of());
+	}
+
+	/**
+	 * The lines of the feed's entries other than the fixture's: the admin's ROOT feed also holds rows other test
+	 * classes committed, whose validity is not what this test checks.
+	 */
+	private static Set<Integer> otherEntriesLines(String feed, UUID id) {
+		Set<Integer> lines = new HashSet<>();
+		String[] text = feed.split("\n", -1);
+		int start = -1;
+		boolean fixture = false;
+		for (int line = 1; line <= text.length; line++) {
+			String content = text[line - 1];
+			if (content.contains("<atom:entry")) {
+				start = line;
+				fixture = false;
+			}
+			fixture |= start > 0 && content.contains("urn:uuid:" + id);
+			if (content.contains("</atom:entry>") && start > 0) {
+				if (!fixture) {
+					for (int other = start; other <= line; other++) {
+						lines.add(other);
+					}
+				}
+				start = -1;
+			}
+		}
+		return lines;
 	}
 
 	private String read(String path) throws Exception {
@@ -132,11 +162,12 @@ class UsageResourcesSchemaTest {
 	}
 
 	/** Valid, but for the test UsagePoint's incomplete ServiceCategory (as in the other schema tests). */
-	private static void assertSchemaValid(String xml, String path) {
+	private static void assertSchemaValid(String xml, String path, Set<Integer> ignoredLines) {
 		EspiXmlSchemaValidator.Result validation = EspiXmlSchemaValidator.instance().validate(xml);
 		assertThat(validation.issues())
 				.as("GET %s\n%s", path, String.join("\n", EspiXmlSchemaValidator.describe(validation)))
 				.filteredOn(issue -> issue.severity() != EspiXmlSchemaValidator.Severity.WARNING)
+				.filteredOn(issue -> !ignoredLines.contains(issue.line()))
 				.allSatisfy(issue -> assertThat(issue.message()).contains("ServiceCategory"));
 	}
 
