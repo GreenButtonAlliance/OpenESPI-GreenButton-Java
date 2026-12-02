@@ -25,8 +25,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.web.servlet.ResultMatcher;
 
-import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -40,7 +38,33 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class ResourceFbGatesTest extends AbstractControllerMockTest {
 
 	private static final String R = "/espi/1_1/resource";
-	private static final String AGREEMENT = R + "/RetailCustomer/1/Customer/2/CustomerAccount/3/CustomerAgreement/4";
+
+	// Every identifier in a path is at least 48 bits, as CMD certification requires: the resources' UUID v5 ids,
+	// and a 48-bit RetailCustomer id (its top bit set).
+	private static final String RETAIL_CUSTOMER = String.valueOf(0x9A3C_5E17_B2D4L);
+	private static final String SUBSCRIPTION = "5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
+	private static final String USAGE_POINT = "3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15";
+	private static final String CUSTOMER = "8e4b1d72-5a9c-5f03-b6e2-2c7a9d4f1e68";
+	private static final String ACCOUNT = "a1d93f6e-2b7c-5e48-8f05-6c3b1a9e7d24";
+	private static final String AGREEMENT_ID = "4b8e2a17-9c3d-5f61-a7e0-3d5c8b1f2a96";
+	private static final String LOCATION = "d63c7e29-1f4a-5b82-9e3d-8a2f6c4b1e07";
+	private static final String STATEMENT = "2e9f4b83-6a1d-5c27-b8e4-9f3a7d1c5b62";
+	private static final String DEVICE = "7c1a5e94-3d8b-5f20-a6c9-4e2b8f7d3a51";
+
+	private static final String AGREEMENT = path(
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}");
+
+	/** A path below {@code /espi/1_1/resource}, its placeholders replaced by the identifiers above. */
+	private static String path(String template) {
+		return R + ids(template);
+	}
+
+	private static String ids(String template) {
+		return template.replace("{rc}", RETAIL_CUSTOMER).replace("{subscription}", SUBSCRIPTION)
+				.replace("{usagePoint}", USAGE_POINT).replace("{customer}", CUSTOMER).replace("{account}", ACCOUNT)
+				.replace("{agreement}", AGREEMENT_ID).replace("{location}", LOCATION)
+				.replace("{statement}", STATEMENT).replace("{device}", DEVICE);
+	}
 
 	private static ResultMatcher refusedByTheFbGate() {
 		return result -> {
@@ -62,13 +86,13 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	@Test
 	void temperatureAloneReadsUsageButNotTheUsageSubscription() throws Exception {
 		mockMvc.perform(get(R + "/UsagePoint").with(bearer("FB_4", "FB_29"))).andExpect(passedTheFbGate());
-		mockMvc.perform(get(R + "/Batch/Subscription/1").with(bearer("FB_4", "FB_29")))
+		mockMvc.perform(get(path("/Batch/Subscription/{subscription}")).with(bearer("FB_4", "FB_29")))
 				.andExpect(refusedByTheFbGate());
 	}
 
 	@Test
 	void aSummaryOnlyTokenReachesItsXPathSummariesPastTheUsageRule() throws Exception {
-		mockMvc.perform(get(R + "/RetailCustomer/1/UsagePoint/" + UUID.randomUUID() + "/UsageSummary")
+		mockMvc.perform(get(path("/RetailCustomer/{rc}/UsagePoint/{usagePoint}/UsageSummary"))
 				.with(bearer("FB_15"))).andExpect(passedTheFbGate());
 	}
 
@@ -81,28 +105,28 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 
 	@Test
 	void theCustomerBatchNeedsFb51AndIsNotTakenByTheUsageBatchRule() throws Exception {
-		mockMvc.perform(get(R + "/Batch/RetailCustomer/1").with(bearer("FB_4", "FB_5")))
+		mockMvc.perform(get(path("/Batch/RetailCustomer/{rc}")).with(bearer("FB_4", "FB_5")))
 				.andExpect(refusedByTheFbGate());
-		mockMvc.perform(get(R + "/Batch/RetailCustomer/1").with(bearer("FB_51"))).andExpect(passedTheFbGate());
+		mockMvc.perform(get(path("/Batch/RetailCustomer/{rc}")).with(bearer("FB_51"))).andExpect(passedTheFbGate());
 	}
 
 	/** Each customer path is gated by its own resource's FB, not its parent's (REQ.21 v4.1 p. 168; the API sheet). */
 	@ParameterizedTest(name = "{0}: {1} refused, {2} passes")
 	@CsvSource({
-			"/ServiceLocation/5/Meter,       FB_51 FB_54 FB_57 FB_58, FB_51 FB_60",
-			"/ServiceLocation/5/EndDevice,   FB_51 FB_54 FB_57 FB_58, FB_51 FB_61",
+			"/ServiceLocation/{location}/Meter,       FB_51 FB_54 FB_57 FB_58, FB_51 FB_60",
+			"/ServiceLocation/{location}/EndDevice,   FB_51 FB_54 FB_57 FB_58, FB_51 FB_61",
 			"/ServiceLocation,               FB_51 FB_54 FB_57,       FB_51 FB_58",
 			"/ServiceSupplier,               FB_51 FB_54 FB_57,       FB_51 FB_59",
 			"/ProgramDateIdMappings,         FB_51 FB_54 FB_57,       FB_51 FB_62",
 			"'',                             FB_51 FB_54 FB_56,       FB_51 FB_57"})
 	void aDeepCustomerXPathNeedsItsOwnResourceFb(String below, String refused, String passes) throws Exception {
-		mockMvc.perform(get(AGREEMENT + below).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
-		mockMvc.perform(get(AGREEMENT + below).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
+		mockMvc.perform(get(AGREEMENT + ids(below)).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(get(AGREEMENT + ids(below)).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
 	}
 
 	@Test
 	void aCustomerAccountUnderTheCustomerNeedsFb56() throws Exception {
-		String account = R + "/RetailCustomer/1/Customer/2/CustomerAccount/3";
+		String account = path("/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}");
 		mockMvc.perform(get(account).with(bearer("FB_51", "FB_54"))).andExpect(refusedByTheFbGate());
 		mockMvc.perform(get(account).with(bearer("FB_51", "FB_56"))).andExpect(passedTheFbGate());
 	}
@@ -110,15 +134,20 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	/** The API sheet's short forms below a ROOT resource are gated by the resource they name. */
 	@ParameterizedTest(name = "{0}: {1} refused, {2} passes")
 	@CsvSource({
-			"/Customer/2/Statement,           FB_51 FB_54, FB_51 FB_71",
-			"/Customer/2/Statement/6,         FB_51 FB_54, FB_51 FB_71",
-			"/CustomerAccount/3/Statement/6,  FB_51 FB_56, FB_51 FB_71",
-			"/ServiceLocation/5/Meter,        FB_51 FB_58, FB_51 FB_60",
-			"/ServiceLocation/5/EndDevice/7,  FB_51 FB_58, FB_51 FB_61",
-			"/Statement,                      FB_51 FB_54, FB_51 FB_71",
-			"/RetailCustomer/1/Customer/2/Statement, FB_51 FB_54, FB_51 FB_71"})
-	void theStatementAndTheShortFormsNeedTheirOwnFb(String path, String refused, String passes) throws Exception {
-		mockMvc.perform(get(R + path).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
-		mockMvc.perform(get(R + path).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
+			"/Customer/{customer}/Statement,                  FB_51 FB_54, FB_51 FB_71",
+			"/Customer/{customer}/Statement/{statement},      FB_51 FB_54, FB_51 FB_71",
+			"/CustomerAccount/{account}/Statement/{statement}, FB_51 FB_56, FB_51 FB_71",
+			"/ServiceLocation/{location}/Meter,               FB_51 FB_58, FB_51 FB_60",
+			"/ServiceLocation/{location}/EndDevice/{device},  FB_51 FB_58, FB_51 FB_61",
+			"/Statement,                                      FB_51 FB_54, FB_51 FB_71",
+			"/RetailCustomer/{rc}/Customer/{customer}/Statement, FB_51 FB_54, FB_51 FB_71",
+			// The XPath twins of the short forms, and the agreement collection without an id (final review, #187).
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/Statement,              FB_51 FB_56, FB_51 FB_71",
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/Statement/{statement},  FB_51 FB_56, FB_51 FB_71",
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement/{agreement}/Statement, FB_51 FB_57, FB_51 FB_71",
+			"/RetailCustomer/{rc}/Customer/{customer}/CustomerAccount/{account}/CustomerAgreement,      FB_51 FB_56, FB_51 FB_57"})
+	void theStatementAndTheShortFormsNeedTheirOwnFb(String template, String refused, String passes) throws Exception {
+		mockMvc.perform(get(path(template)).with(bearer(fbs(refused)))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(get(path(template)).with(bearer(fbs(passes)))).andExpect(passedTheFbGate());
 	}
 }

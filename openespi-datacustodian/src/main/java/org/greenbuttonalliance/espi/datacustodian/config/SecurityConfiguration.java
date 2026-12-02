@@ -236,7 +236,14 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/**").access(serviceLocation)
                 .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceSupplier/**").access(serviceSupplier)
                 .requestMatchers(HttpMethod.GET, xpathAgreement + "/ProgramDateIdMappings/**").access(programMapping)
-                .requestMatchers(HttpMethod.GET, xpathAgreement + "/**").access(customerAgreement)
+                // A Statement below the account or the agreement is gated as a Statement, not as its parent.
+                .requestMatchers(HttpMethod.GET,
+                    xpathAgreement + "/Statement/**",
+                    xpathCustomer + "/CustomerAccount/*/Statement/**").access(statement)
+                // The agreement and everything below it; "/*/**" needs an id, so the collection is named too.
+                .requestMatchers(HttpMethod.GET,
+                    xpathAgreement + "/**",
+                    xpathCustomer + "/CustomerAccount/*/CustomerAgreement").access(customerAgreement)
                 .requestMatchers(HttpMethod.GET, xpathCustomer + "/CustomerAccount/**").access(customerAccount)
                 .requestMatchers(HttpMethod.GET, xpathCustomer + "/Statement/**").access(statement)
                 // The API sheet's short forms below a ROOT resource are gated by the resource they name, before

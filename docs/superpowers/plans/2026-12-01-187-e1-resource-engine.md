@@ -200,13 +200,13 @@ void aCustomerResourceNeedsFb51AndItsOwnFb() throws Exception {
 
 @Test
 void theCustomerBatchNeedsFb51AndIsNotTakenByTheUsageBatchRule() throws Exception {
-    // /Batch/RetailCustomer/1 with FB_4+FB_5 (passes the usage rule): 403 insufficient_scope
+    // /Batch/RetailCustomer/{retailCustomerId} (a 48-bit id) with FB_4+FB_5 (passes the usage rule): 403 insufficient_scope
     // with FB_51 only: not refused by the FB gate (404: no endpoint until #313)
 }
 
 @Test
 void aDeepCustomerXPathNeedsItsOwnResourceFb() throws Exception {
-    // .../CustomerAgreement/3/ServiceLocation/4/Meter with FB_51+FB_54 only: 403
+    // .../CustomerAgreement/{agreementId}/ServiceLocation/{serviceLocationId}/Meter (UUID v5 ids) with FB_51+FB_54 only: 403
     // with FB_51+FB_60: not refused by the FB gate (404: no endpoint until #313)
 }
 ```
