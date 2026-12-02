@@ -81,7 +81,7 @@ public class CustomerRESTControllerTest extends AbstractControllerMockTest {
 
     /**
      * ESPI Customer-PII least-privilege enforcement (#157): a customer token may read /Customer only
-     * with the base Connect-My-Data FB (FB_53) AND the Customer-specific FB (FB_54). FB_53 alone, the
+     * with the base Common (Retail Customer) FB (FB_51) AND the Customer-specific FB (FB_54). FB_51 alone, the
      * specific FB without the base, or a different resource's FB (e.g. FB_56 CustomerAccount) are all
      * denied — proving the Customer-PII catalog is honored rather than collapsed to a single gate.
      */
@@ -90,30 +90,30 @@ public class CustomerRESTControllerTest extends AbstractControllerMockTest {
     class CustomerPiiScopeGating {
 
         @Test
-        @DisplayName("FB_53 base + FB_54 (Customer) pass the URL rule; the root collection is admin only (#286)")
+        @DisplayName("FB_51 base + FB_54 (Customer) pass the URL rule; the root collection is admin only (#286)")
         void baseAndCustomerFbPassTheUrlRule() throws Exception {
-            mockMvc.perform(get("/espi/1_1/resource/Customer").with(bearer("FB_53", "FB_54"))
+            mockMvc.perform(get("/espi/1_1/resource/Customer").with(bearer("FB_51", "FB_54"))
                             .accept(MediaType.APPLICATION_ATOM_XML))
                     .andExpect(refusedByRowScope());
         }
 
         @Test
-        @WithMockUser(authorities = "FB_53")
-        @DisplayName("FB_53 base alone (no FB_54) -> 403 (least privilege)")
+        @WithMockUser(authorities = "FB_51")
+        @DisplayName("FB_51 base alone (no FB_54) -> 403 (least privilege)")
         void baseWithoutCustomerFbForbidden() throws Exception {
             mockMvc.perform(get("/espi/1_1/resource/Customer")).andExpect(status().isForbidden());
         }
 
         @Test
         @WithMockUser(authorities = "FB_54")
-        @DisplayName("FB_54 without base FB_53 -> 403")
+        @DisplayName("FB_54 without base FB_51 -> 403")
         void customerFbWithoutBaseForbidden() throws Exception {
             mockMvc.perform(get("/espi/1_1/resource/Customer")).andExpect(status().isForbidden());
         }
 
         @Test
-        @WithMockUser(authorities = {"FB_53", "FB_56"})
-        @DisplayName("FB_53 + FB_56 (CustomerAccount FB) -> 403 on Customer (wrong resource FB)")
+        @WithMockUser(authorities = {"FB_51", "FB_56"})
+        @DisplayName("FB_51 + FB_56 (CustomerAccount FB) -> 403 on Customer (wrong resource FB)")
         void wrongResourceFbForbidden() throws Exception {
             mockMvc.perform(get("/espi/1_1/resource/Customer")).andExpect(status().isForbidden());
         }

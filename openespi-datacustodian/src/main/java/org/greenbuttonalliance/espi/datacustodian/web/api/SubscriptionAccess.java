@@ -35,6 +35,9 @@ import org.greenbuttonalliance.espi.common.repositories.usage.ReadingTypeReposit
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsageSummaryRepository;
+import org.greenbuttonalliance.espi.common.scope.EspiResource;
+import org.greenbuttonalliance.espi.common.scope.ResourceFbPolicy;
+import org.greenbuttonalliance.espi.datacustodian.config.GrantedFunctionBlocks;
 import org.greenbuttonalliance.espi.datacustodian.config.UsageFunctionBlockAuthorities;
 import org.greenbuttonalliance.espi.datacustodian.web.api.SubscriptionFeedAssembler.Grants;
 import org.greenbuttonalliance.espi.datacustodian.web.api.scope.ScopeResolver;
@@ -52,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -91,14 +95,16 @@ public class SubscriptionAccess {
 	private final UsageSummaryRepository usageSummaryRepository;
 	private final ElectricPowerQualitySummaryRepository qualitySummaryRepository;
 	private final ReadingTypeRepository readingTypeRepository;
+	private final ResourceFbPolicy policy;
 	private final Clock clock = Clock.systemUTC();
 
 	public SubscriptionAccess(ScopeResolver scopeResolver, SubscriptionRepository subscriptionRepository,
 							  UsagePointRepository usagePointRepository, MeterReadingRepository meterReadingRepository,
 							  IntervalBlockRepository intervalBlockRepository, UsageSummaryRepository usageSummaryRepository,
 							  ElectricPowerQualitySummaryRepository qualitySummaryRepository,
-							  ReadingTypeRepository readingTypeRepository) {
+							  ReadingTypeRepository readingTypeRepository, ResourceFbPolicy policy) {
 		this.scopeResolver = scopeResolver;
+		this.policy = policy;
 		this.subscriptionRepository = subscriptionRepository;
 		this.usagePointRepository = usagePointRepository;
 		this.meterReadingRepository = meterReadingRepository;
@@ -123,10 +129,11 @@ public class SubscriptionAccess {
 		} catch (IllegalArgumentException ex) {
 			throw new AccessDeniedException("Unreadable ESPI scope");
 		}
+		Set<Integer> fbs = GrantedFunctionBlocks.of(authentication);
 		return new Grants(
 				UsageFunctionBlockAuthorities.serviceKinds(authentication),
-				UsageFunctionBlockAuthorities.hasAny(authentication, UsageFunctionBlockAuthorities.USAGE_SUMMARY),
-				UsageFunctionBlockAuthorities.hasAny(authentication, UsageFunctionBlockAuthorities.POWER_QUALITY),
+				policy.isAuthorized(EspiResource.USAGE_SUMMARY, fbs),
+				policy.isAuthorized(EspiResource.ELECTRIC_POWER_QUALITY_SUMMARY, fbs),
 				historyLength);
 	}
 

@@ -19,7 +19,8 @@
 
 package org.greenbuttonalliance.espi.datacustodian.config;
 
-import org.greenbuttonalliance.espi.common.scope.FunctionBlock;
+import org.greenbuttonalliance.espi.common.scope.EspiResource;
+import org.greenbuttonalliance.espi.common.scope.ResourceFbPolicy;
 import org.greenbuttonalliance.espi.datacustodian.security.EspiBearerChallenge;
 import org.springframework.boot.security.autoconfigure.web.servlet.PathRequest;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,6 +30,7 @@ import org.springframework.security.config.annotation.web.configuration.WebSecur
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -47,6 +49,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Security configuration for the OpenESPI Data Custodian Resource Server.
@@ -97,7 +101,8 @@ public class SecurityConfiguration {
     @Bean
     @Order(1)
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   OpaqueTokenIntrospector introspector) throws Exception {
+                                                   OpaqueTokenIntrospector introspector,
+                                                   ResourceFbPolicy policy) throws Exception {
         EspiBearerChallenge bearerChallenge = new EspiBearerChallenge();
         // ESPI 4.0 Function-Block authorization managers. Authorities are minted by
         // EspiScopeOpaqueTokenIntrospector: FB_<n> per granted function block, plus SCOPE_<scope>
@@ -113,36 +118,43 @@ public class SecurityConfiguration {
                 AuthorityAuthorizationManager.hasAnyAuthority(
                         "SCOPE_DataCustodian_Admin_Access", EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN);
 
+        // Every FB gate below is the DataCustodian admin OR the ResourceFbPolicy rule (#187): the one place
+        // that says which Function Blocks each ESPI resource needs.
         // Usage data (UsagePoint + its interval data: MeterReading, ReadingType, IntervalBlock,
-        // LocalTimeParameters, Batch). ESPI: base FB_4 (Interval Metering) AND at least one
-        // commodity FB (electricity/gas/water/temperature) — or DataCustodian admin.
-        AuthorizationManager<RequestAuthorizationContext> fb4 =
-                AuthorityAuthorizationManager.hasAuthority(UsageFunctionBlockAuthorities.INTERVAL_METERING);
-        AuthorizationManager<RequestAuthorizationContext> commodity =
-                AuthorityAuthorizationManager.hasAnyAuthority(commodityAuthorities());
-        AuthorizationManager<RequestAuthorizationContext> usageData =
-                AuthorizationManagers.anyOf(admin, AuthorizationManagers.allOf(fb4, commodity));
+        // LocalTimeParameters, Batch): FB_4 (Interval Metering) AND at least one commodity FB.
+        AuthorizationManager<RequestAuthorizationContext> usageData = fbGate(admin, policy::usageData);
+        // Batch/Subscription (#279): FB_4 AND an electricity, gas or water FB (FB_5-FB_11).
+        AuthorizationManager<RequestAuthorizationContext> usageSubscription = fbGate(admin, policy::usageSubscription);
+        // Batch/RetailCustomer: FB_51 alone; the feed holds only the resources whose own FB is granted.
+        AuthorizationManager<RequestAuthorizationContext> customerSubscription =
+                fbGate(admin, policy::customerSubscription);
 
         // Usage summaries (data-shape FBs) and power-quality summary (FB_17).
-        AuthorizationManager<RequestAuthorizationContext> usageSummary =
-                AuthorizationManagers.anyOf(admin, AuthorityAuthorizationManager.hasAnyAuthority(
-                        UsageFunctionBlockAuthorities.USAGE_SUMMARY.toArray(String[]::new)));
+        AuthorizationManager<RequestAuthorizationContext> usageSummary = resourceGate(admin, policy, EspiResource.USAGE_SUMMARY);
         AuthorizationManager<RequestAuthorizationContext> powerQuality =
-                AuthorizationManagers.anyOf(admin, AuthorityAuthorizationManager.hasAnyAuthority(
-                        UsageFunctionBlockAuthorities.POWER_QUALITY.toArray(String[]::new)));
+                resourceGate(admin, policy, EspiResource.ELECTRIC_POWER_QUALITY_SUMMARY);
 
-        // Customer / PII resources — least-privilege per the ESPI Customer-PII catalog: the base
-        // Connect-My-Data customer FB (FB_53) AND the resource-specific FB, or admin. FB→resource
-        // mapping is authoritative from the DMD-validator conformance XSLTs (FB_NN.xsl). Note: FB_55
-        // (Address) gates a field embedded in Customer, not an endpoint — deferred to response-shaping.
-        AuthorizationManager<RequestAuthorizationContext> customerBase = piiGate(admin, "FB_54");   // Customer
-        AuthorizationManager<RequestAuthorizationContext> customerAccount = piiGate(admin, "FB_56"); // billing
-        AuthorizationManager<RequestAuthorizationContext> customerAgreement = piiGate(admin, "FB_57");
-        AuthorizationManager<RequestAuthorizationContext> serviceLocation = piiGate(admin, "FB_58");
-        AuthorizationManager<RequestAuthorizationContext> serviceSupplier = piiGate(admin, "FB_59");
-        AuthorizationManager<RequestAuthorizationContext> meter = piiGate(admin, "FB_60");
-        AuthorizationManager<RequestAuthorizationContext> endDevice = piiGate(admin, "FB_61");
-        AuthorizationManager<RequestAuthorizationContext> programMapping = piiGate(admin, "FB_62");
+        // Customer / PII resources: least privilege, FB_51 Common (Retail Customer) AND the resource's own FB
+        // (REQ.21 v4.1 p. 161-162; FB_71 for the Billing Statement, #358). FB_55 (Address) gates a field
+        // embedded in Customer, not an endpoint: deferred to response shaping.
+        AuthorizationManager<RequestAuthorizationContext> customer = resourceGate(admin, policy, EspiResource.CUSTOMER);
+        AuthorizationManager<RequestAuthorizationContext> customerAccount =
+                resourceGate(admin, policy, EspiResource.CUSTOMER_ACCOUNT);
+        AuthorizationManager<RequestAuthorizationContext> customerAgreement =
+                resourceGate(admin, policy, EspiResource.CUSTOMER_AGREEMENT);
+        AuthorizationManager<RequestAuthorizationContext> serviceLocation =
+                resourceGate(admin, policy, EspiResource.SERVICE_LOCATION);
+        AuthorizationManager<RequestAuthorizationContext> serviceSupplier =
+                resourceGate(admin, policy, EspiResource.SERVICE_SUPPLIER);
+        AuthorizationManager<RequestAuthorizationContext> meter = resourceGate(admin, policy, EspiResource.METER);
+        AuthorizationManager<RequestAuthorizationContext> endDevice = resourceGate(admin, policy, EspiResource.END_DEVICE);
+        AuthorizationManager<RequestAuthorizationContext> programMapping =
+                resourceGate(admin, policy, EspiResource.PROGRAM_DATE_ID_MAPPINGS);
+        AuthorizationManager<RequestAuthorizationContext> statement = resourceGate(admin, policy, EspiResource.STATEMENT);
+        // The RetailCustomer XPath customer tree (REQ.21 v4.1 p. 168; Statement under Customer per
+        // REQ.21.4.3.1.1.10), deepest path first so each resource is gated by its own FB, not its parent's.
+        String xpathCustomer = "/espi/1_1/resource/RetailCustomer/*/Customer/*";
+        String xpathAgreement = xpathCustomer + "/CustomerAccount/*/CustomerAgreement/*";
 
         return http
             // Disable CSRF for API endpoints
@@ -198,9 +210,11 @@ public class SecurityConfiguration {
                 // --- Batch/Subscription (#279): FB_4 + an electricity, gas or water FB (FB_5-FB_11), or admin.
                 // The feed holds only the UsagePoints whose service category a granted FB covers. ---
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Batch/Subscription/**")
-                    .access(AuthorizationManagers.anyOf(admin, AuthorizationManagers.allOf(fb4,
-                            AuthorityAuthorizationManager.hasAnyAuthority(
-                                    UsageFunctionBlockAuthorities.SERVICE_COMMODITY.toArray(String[]::new)))))
+                    .access(usageSubscription)
+
+                // --- Batch/RetailCustomer (#313): FB_51, or admin. Before the usage rule's Batch/**. ---
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Batch/RetailCustomer/**")
+                    .access(customerSubscription)
 
                 // --- Usage data (GET, read-only) : FB_4 + commodity, or admin ---
                 .requestMatchers(HttpMethod.GET,
@@ -215,8 +229,25 @@ public class SecurityConfiguration {
                     "/espi/1_1/resource/RetailCustomer/*/UsagePoint/**")
                     .access(usageData)
 
-                // --- Customer / PII resources (GET) : FB_53 base + resource-specific FB, or admin ---
-                // ROOT forms are gated 1:1 per the conformance-XSLT FB mapping.
+                // --- Customer / PII resources (GET) : FB_51 base + the resource's own FB, or admin ---
+                // The XPath tree, deepest first.
+                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/*/Meter/**").access(meter)
+                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/*/EndDevice/**").access(endDevice)
+                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceLocation/**").access(serviceLocation)
+                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ServiceSupplier/**").access(serviceSupplier)
+                .requestMatchers(HttpMethod.GET, xpathAgreement + "/ProgramDateIdMappings/**").access(programMapping)
+                .requestMatchers(HttpMethod.GET, xpathAgreement + "/**").access(customerAgreement)
+                .requestMatchers(HttpMethod.GET, xpathCustomer + "/CustomerAccount/**").access(customerAccount)
+                .requestMatchers(HttpMethod.GET, xpathCustomer + "/Statement/**").access(statement)
+                // The API sheet's short forms below a ROOT resource are gated by the resource they name, before
+                // their parent's ROOT rule would take them.
+                .requestMatchers(HttpMethod.GET,
+                    "/espi/1_1/resource/Statement/**",
+                    "/espi/1_1/resource/Customer/*/Statement/**",
+                    "/espi/1_1/resource/CustomerAccount/*/Statement/**").access(statement)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/*/Meter/**").access(meter)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceLocation/*/EndDevice/**").access(endDevice)
+                // ROOT forms, one resource FB each.
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAccount/**").access(customerAccount)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/CustomerAgreement/**").access(customerAgreement)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ServiceSupplier/**").access(serviceSupplier)
@@ -224,10 +255,9 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Meter/**").access(meter)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/EndDevice/**").access(endDevice)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ProgramDateIdMappings/**").access(programMapping)
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Customer/**").access(customerBase)
-                // XPath customer subtree: customer-base floor (FB_53+FB_54). Per-leaf XPath gating and
-                // FB_55 (Address, a Customer field) are response-shaping refinements — Phase 2.
-                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/RetailCustomer/*/Customer/**").access(customerBase)
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Customer/**").access(customer)
+                // The rest of the XPath customer subtree: the Customer itself (FB_51 + FB_54).
+                .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/RetailCustomer/*/Customer/**").access(customer)
 
                 // --- All resource writes are admin-only (ESPI third-party access is read-only) ---
                 .requestMatchers(HttpMethod.POST, "/espi/1_1/resource/**").access(admin)
@@ -297,26 +327,24 @@ public class SecurityConfiguration {
         return new EspiScopeOpaqueTokenIntrospector(delegate);
     }
 
-    /**
-     * The {@code FB_<n>} authorities for every commodity Function Block (electricity/gas/water/
-     * temperature), derived from the single ESPI FB catalog in {@link FunctionBlock} so this never
-     * drifts from the spec.
-     */
-    private static String[] commodityAuthorities() {
-        return UsageFunctionBlockAuthorities.COMMODITY.toArray(String[]::new);
+    /** The Function Blocks each ESPI resource needs (#187): the URL gates here and the row-level grants read it. */
+    @Bean
+    public ResourceFbPolicy resourceFbPolicy() {
+        return new ResourceFbPolicy();
     }
 
-    /**
-     * Customer-PII endpoint gate: {@code admin OR (FB_53 base AND the resource-specific FB)}.
-     * FB_53 (Connect My Data, Retail Customer) is the prerequisite base for any customer/PII access;
-     * the resource FB (54/56/57/58/59/60/61/62) enforces least privilege per the ESPI Customer-PII
-     * catalog (mapping derived from the DMD-validator conformance XSLTs).
-     */
-    private static AuthorizationManager<RequestAuthorizationContext> piiGate(
-            AuthorizationManager<RequestAuthorizationContext> admin, String resourceFb) {
-        AuthorizationManager<RequestAuthorizationContext> base = AuthorityAuthorizationManager.hasAuthority("FB_53");
-        AuthorizationManager<RequestAuthorizationContext> specific = AuthorityAuthorizationManager.hasAuthority(resourceFb);
-        return AuthorizationManagers.anyOf(admin, AuthorizationManagers.allOf(base, specific));
+    /** {@code admin OR rule(the token's granted FB ids)}. */
+    private static AuthorizationManager<RequestAuthorizationContext> fbGate(
+            AuthorizationManager<RequestAuthorizationContext> admin, Predicate<Set<Integer>> rule) {
+        AuthorizationManager<RequestAuthorizationContext> granted = (authentication, context) ->
+                new AuthorizationDecision(rule.test(GrantedFunctionBlocks.of(authentication.get())));
+        return AuthorizationManagers.anyOf(admin, granted);
+    }
+
+    /** {@code admin OR the policy's rule for the resource}. */
+    private static AuthorizationManager<RequestAuthorizationContext> resourceGate(
+            AuthorizationManager<RequestAuthorizationContext> admin, ResourceFbPolicy policy, EspiResource resource) {
+        return fbGate(admin, fbs -> policy.isAuthorized(resource, fbs));
     }
 
 
