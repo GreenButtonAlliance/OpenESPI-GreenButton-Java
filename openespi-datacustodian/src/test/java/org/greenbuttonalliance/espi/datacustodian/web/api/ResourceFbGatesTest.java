@@ -33,6 +33,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 
 /**
  * The Function Block gates in {@code SecurityConfiguration}, built from {@code ResourceFbPolicy} (#187).
@@ -268,6 +269,18 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	void headIsAdminOnly(String template) throws Exception {
 		mockMvc.perform(head(path(template)).with(bearer(EVERY_FB))).andExpect(refusedByTheFbGate());
 		mockMvc.perform(head(path(template)).with(bearer("SCOPE_DataCustodian_Admin_Access")))
+				.andExpect(passedTheFbGate());
+	}
+
+	/** ESPI Third Party access is read-only: a PATCH is DataCustodian admin only, like POST, PUT and DELETE. */
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({
+			"/Customer/{customer}",
+			"/UsagePoint/{usagePoint}",
+			"/Batch/Subscription/{subscription}"})
+	void patchIsAdminOnly(String template) throws Exception {
+		mockMvc.perform(patch(path(template)).with(bearer(EVERY_FB))).andExpect(refusedByTheFbGate());
+		mockMvc.perform(patch(path(template)).with(bearer("SCOPE_DataCustodian_Admin_Access")))
 				.andExpect(passedTheFbGate());
 	}
 

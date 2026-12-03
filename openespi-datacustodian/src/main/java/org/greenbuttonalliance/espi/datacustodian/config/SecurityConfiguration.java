@@ -156,7 +156,9 @@ public class SecurityConfiguration {
         AuthorizationManager<RequestAuthorizationContext> statement = resourceGate(admin, policy, EspiResource.STATEMENT);
         // The RetailCustomer XPath customer tree (REQ.21 v4.1 p. 168; Statement under Customer per
         // REQ.21.4.3.1.1.10). Each path is listed exactly (shapes(...)), so each resource is gated by its own FB,
-        // not its parent's, and the order among the customer rules does not matter. Never add a "/**" rule here.
+        // not its parent's, and the order among the shapes(...) rules does not matter. The admin-only "/**"
+        // fallback must stay the last customer rule: a shape rule placed after it never matches. Never add any
+        // other "/**" customer rule.
         String xpathCustomer = RESOURCE + "/RetailCustomer/*/Customer/*";
         String xpathAgreement = xpathCustomer + "/CustomerAccount/*/CustomerAgreement/*";
 
@@ -237,8 +239,8 @@ public class SecurityConfiguration {
                     .access(usageData)
 
                 // --- Customer / PII resources (GET) : FB_51 base + the resource's own FB, or admin ---
-                // Every customer path shape is listed exactly, as a collection and its entry ("X" and "X/*"),
-                // never as "X/**": a rule then never reaches a deeper path, which would be gated by a parent's FB.
+                // Every customer path shape is listed exactly, as a collection and its entry, by shapes(...)
+                // ("X", "X/*" and "X/*/"), never as "X/**": a rule then never reaches a deeper path, which would be gated by a parent's FB.
                 // A customer path no rule lists is DataCustodian admin only (the last customer rule, #369).
                 // The RetailCustomer XPath tree (REQ.21.6.2.1):
                 .requestMatchers(HttpMethod.GET, shapes(RESOURCE + "/RetailCustomer/*/Customer")).access(customer)
