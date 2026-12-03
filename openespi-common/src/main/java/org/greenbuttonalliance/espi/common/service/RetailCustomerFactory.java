@@ -49,7 +49,7 @@ public class RetailCustomerFactory {
 	public RetailCustomerEntity customer(String billingPartyId, String username, String firstName, String lastName,
 										 String email) {
 		String partyId = billingPartyId == null ? "" : billingPartyId.trim();
-		if (partyId.startsWith(ACCOUNT_PARTY_ID_PREFIX)) {
+		if (partyId.regionMatches(true, 0, ACCOUNT_PARTY_ID_PREFIX, 0, ACCOUNT_PARTY_ID_PREFIX.length())) {
 			throw new IllegalArgumentException(
 					"a billing partyId cannot start with \"" + ACCOUNT_PARTY_ID_PREFIX + "\"");
 		}
@@ -68,7 +68,7 @@ public class RetailCustomerFactory {
 		if (name.isEmpty()) {
 			throw new IllegalArgumentException("username is required for an account partyId");
 		}
-		return create(ACCOUNT_PARTY_ID_PREFIX + name, username, firstName, lastName, email, role);
+		return create(ACCOUNT_PARTY_ID_PREFIX + name, name, firstName, lastName, email, role);
 	}
 
 	private RetailCustomerEntity create(String partyId, String username, String firstName, String lastName,

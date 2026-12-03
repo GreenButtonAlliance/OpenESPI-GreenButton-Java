@@ -290,7 +290,7 @@ class SubscriptionProvisioningServiceImplTest {
 	void usagePointBelongingToDifferentCustomer_isRejected() {
 		UUID upId = UUID.randomUUID();
 		RetailCustomerEntity other =
-				new RetailCustomerEntity(OTHER_CUSTOMER_ID, "user:other", "other", "Other", "Customer", null, null);
+				new RetailCustomerEntity(OTHER_CUSTOMER_ID, "user:dc-admin", "dc-admin", "Other", "Customer", null, null);
 		UsagePointEntity foreign = new UsagePointEntity();
 		foreign.setId(upId);
 		foreign.setRetailCustomer(other);

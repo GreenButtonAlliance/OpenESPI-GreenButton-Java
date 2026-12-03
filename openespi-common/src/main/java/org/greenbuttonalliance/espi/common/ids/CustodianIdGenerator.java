@@ -43,7 +43,8 @@ public class CustodianIdGenerator {
 	private final String nameSecret;
 
 	public CustodianIdGenerator(EspiIdProperties properties) {
-		this.custodianNamespace = EspiIdGeneratorService.uuid5(DNS_NAMESPACE, properties.custodianDomain().trim());
+		// EspiIdProperties has already normalized both (trimmed; domain lowercased, no trailing dot)
+		this.custodianNamespace = EspiIdGeneratorService.uuid5(DNS_NAMESPACE, properties.custodianDomain());
 		this.nameSecret = properties.nameSecret();
 	}
 

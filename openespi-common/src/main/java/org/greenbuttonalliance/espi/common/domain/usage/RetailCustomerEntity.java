@@ -26,7 +26,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.greenbuttonalliance.espi.common.utils.security.PasswordPolicy;
 import org.hibernate.annotations.BatchSize;
@@ -55,7 +54,6 @@ import java.util.UUID;
 @Table(name = "retail_customers")
 @Getter
 @Setter
-@NoArgsConstructor
 public class RetailCustomerEntity implements Serializable, Persistable<UUID> {
 
     private static final long serialVersionUID = 1L;
@@ -213,6 +211,14 @@ public class RetailCustomerEntity implements Serializable, Persistable<UUID> {
     @OneToMany(mappedBy = "retailCustomer", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @BatchSize(size = 20)
     private List<AuthorizationEntity> authorizations = new ArrayList<>();
+
+    /**
+     * For JPA and for the admin forms' {@code @ModelAttribute} binding only; it has no id or partyId, so the database
+     * refuses to persist it. It MUST stay public (#368): with the 7-argument constructor as the only public one,
+     * Spring's binder would choose that one and let a form POST set {@code id} and {@code partyId}.
+     */
+    public RetailCustomerEntity() {
+    }
 
     /**
      * A new row. Use {@code RetailCustomerFactory}, which derives {@code id} from {@code partyId} (#368).
@@ -508,6 +514,16 @@ public class RetailCustomerEntity implements Serializable, Persistable<UUID> {
      * Post-construct callback to set account creation time.
      * Called after entity creation but before persistence.
      */
+    /**
+     * Spring Data's documented pattern for assigned ids: no longer new once persist() is called, not only after the
+     * flush, so a delete() in the same transaction is not skipped.
+     */
+    @PrePersist
+    protected void markNotNew() {
+        newEntity = false;
+    }
+
+    /** A loaded row is not new (JPA allows one callback method per event, so @PostLoad lives here). */
     @PostLoad
     @PostPersist
     protected void onCreateRetailCustomer() {

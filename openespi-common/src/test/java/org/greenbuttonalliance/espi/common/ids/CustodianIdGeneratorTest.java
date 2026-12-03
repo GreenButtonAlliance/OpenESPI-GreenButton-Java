@@ -79,6 +79,22 @@ class CustodianIdGeneratorTest {
 	}
 
 	@Test
+	void aSecretWithSurroundingWhitespaceGivesTheSameIds() {
+		CustodianIdGenerator padded = new CustodianIdGenerator(new EspiIdProperties("example.com", SECRET + "\n"));
+
+		assertThat(padded.retailCustomerId("1000123"))
+				.isEqualTo(UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96"));
+	}
+
+	@Test
+	void theDomainIsCaseInsensitiveAndIgnoresATrailingDot() {
+		CustodianIdGenerator mixedCase = new CustodianIdGenerator(new EspiIdProperties(" Example.COM. ", SECRET));
+
+		assertThat(mixedCase.custodianNamespace())
+				.isEqualTo(UUID.fromString("cfbff0d1-9375-5685-968c-48ce8b15ae17"));
+	}
+
+	@Test
 	void partyIdIsTrimmed() {
 		assertThat(generator.retailCustomerId(" 1000123 ")).isEqualTo(generator.retailCustomerId("1000123"));
 	}

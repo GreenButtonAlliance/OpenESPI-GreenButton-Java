@@ -566,7 +566,8 @@ CREATE TABLE retail_customers
     -- UUID v5 of party_id in the custodian namespace, assigned by the application (#368)
     id                     CHAR(36) PRIMARY KEY,
     -- Permanent key the id is derived from: billing party id, or 'user:' + username (#368); never updated
-    party_id               VARCHAR(64) NOT NULL UNIQUE,
+    -- Binary collation: compared case-sensitively, as in Java and PostgreSQL (each case derives a different id)
+    party_id               VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE,
 
     -- Application correlation fields
     username               VARCHAR(255) UNIQUE,

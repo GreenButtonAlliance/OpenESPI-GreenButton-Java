@@ -74,8 +74,18 @@ class RetailCustomerFactoryTest {
 						RetailCustomerEntity.ROLE_CUSTODIAN);
 	}
 
+	@Test
+	void accountStoresTheTrimmedUsername() {
+		RetailCustomerEntity admin = factory.account("  dc-admin ", "DC", "Admin", null,
+				RetailCustomerEntity.ROLE_CUSTODIAN);
+
+		assertThat(admin)
+				.extracting(RetailCustomerEntity::getUsername, RetailCustomerEntity::getPartyId)
+				.containsExactly("dc-admin", "user:dc-admin");
+	}
+
 	@ParameterizedTest
-	@ValueSource(strings = {"user:1000123", " user:dc-admin"})
+	@ValueSource(strings = {"user:1000123", " user:dc-admin", "USER:1000123", "User:dc-admin"})
 	void aBillingPartyIdStartingWithUserIsRejected(String billingPartyId) {
 		assertThatIllegalArgumentException()
 				.isThrownBy(() -> factory.customer(billingPartyId, "alice", "Alice", "Smith", null))

@@ -90,6 +90,19 @@ class RetailCustomerRepositoryTest extends BaseRepositoryTest {
         }
 
         @Test
+        @DisplayName("a row saved and deleted in the same transaction is gone (isNew cleared at persist)")
+        void aRowSavedThenDeletedInOneTransactionIsGone() {
+            RetailCustomerEntity customer = TestDataBuilders.retailCustomers()
+                    .customer("4800000000104", "partyid104", "Party", "Four", null);
+
+            retailCustomerRepository.save(customer);
+            retailCustomerRepository.delete(customer);
+            flushAndClear();
+
+            assertThat(retailCustomerRepository.findById(customer.getId())).isEmpty();
+        }
+
+        @Test
         @DisplayName("a second row with the same partyId is refused")
         void aDuplicatePartyIdIsRefused() {
             retailCustomerRepository.save(TestDataBuilders.retailCustomers()

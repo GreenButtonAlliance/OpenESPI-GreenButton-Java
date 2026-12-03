@@ -35,12 +35,30 @@ import java.util.Set;
 @ConfigurationProperties("espi.ids")
 public record EspiIdProperties(String custodianDomain, String nameSecret) {
 
+	/**
+	 * Normalizes the permanent inputs, so a stray newline or a case change in the configuration can never re-key
+	 * every id: the secret is trimmed; the domain is trimmed, lowercased (DNS names are case-insensitive) and
+	 * loses a trailing dot.
+	 */
+	public EspiIdProperties {
+		nameSecret = nameSecret == null ? null : nameSecret.trim();
+		if (custodianDomain != null) {
+			custodianDomain = custodianDomain.trim().toLowerCase(java.util.Locale.ROOT);
+			if (custodianDomain.endsWith(".")) {
+				custodianDomain = custodianDomain.substring(0, custodianDomain.length() - 1);
+			}
+		}
+	}
+
 	/** The committed dev secret: allowed only in {@link #DEV_PROFILES}. */
 	public static final String DEV_NAME_SECRET = "dev-only-espi-ids-name-secret-not-for-deployment";
 
 	/** The exact profiles that may run with {@link #DEV_NAME_SECRET} (owner, 2026-12-03; matches #374). */
 	public static final Set<String> DEV_PROFILES = Set.of(
 			"local", "dev-mysql", "dev-postgresql", "test", "test-mysql", "test-postgresql", "test-postgres");
+
+	/** The dev secret is allowed only with a custodian domain under this reserved TLD (RFC 2606). */
+	public static final String DEV_DOMAIN_SUFFIX = ".invalid";
 
 	/** Minimum secret length, the same as the handoff signing key. */
 	public static final int MIN_SECRET_LENGTH = 32;

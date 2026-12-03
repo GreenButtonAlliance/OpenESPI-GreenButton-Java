@@ -201,6 +201,23 @@ Execution is native, in two sections. After Tasks 1 and 2:
 3. Approved fixes are made test-first.
 4. Tasks 3 to 7 follow on the reviewed foundation.
 
+**Checkpoint result (2026-12-03, all resolutions approved by the owner):**
+- **Fixed in openespi-common, in the checkpoint fix commit:**
+  - **I1:** the dev secret is allowed only when every active profile is one of the seven `DEV_PROFILES`, and only with a custodian domain ending in `.invalid`.
+  - **I2:** `EspiIdProperties` trims the secret, and lowercases the domain and drops its trailing dot. The domain must be a bare host name.
+  - **M1:** `isNew` is cleared in `@PrePersist`.
+  - **M3:** MySQL `party_id` uses `COLLATE utf8mb4_bin`, and the `user:` prefix check ignores case.
+  - **M4:** `account()` stores the trimmed username.
+  - The public no-args constructor is documented: it must stay public.
+- **Carried into the remaining tasks:**
+  - **Tasks 3 and 5 (I3):** before saving a new row, check `existsById(ids.retailCustomerId(partyId))` and reject with a message that contains no value. Never log the database message on that path. Add a no-leak test for the duplicate case, on both the admin form and the seed runners.
+  - **Tasks 3 and 5:** the seed runners must be idempotent through `findById(derivedId)`. A second persist of the same partyId fails, where it used to merge.
+  - **Tasks 3 and 5:** every `@SpringBootTest` context in the DC and TP needs `espi.ids.*` from its profile files. `@DataJpaTest` slices get no `RetailCustomerFactory`, and common's `TestDataBuilders` is not visible to DC or TP tests, so build test rows with a factory over a test `CustodianIdGenerator`.
+  - **Task 3 (M4):** the admin form validates the username's length, so a long username is reported as a username error, not a partyId error.
+  - **Task 7 (M2):** check that `new RetailCustomerEntity(` with arguments appears in main code only in `RetailCustomerFactory`:
+    `git grep -n "new RetailCustomerEntity([^)]" -- '*/src/main/*.java'`
+- **Filed:** #375, error responses include exception messages in deployed profiles.
+
 ---
 
 ### Task 3: Data Custodian: UUID customer ids, the admin form, seeds, the handoff principal, the back-channel

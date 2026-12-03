@@ -29,6 +29,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 /**
  * Startup checks for the id properties (#368): both are required, the secret is at least 32 characters,
@@ -76,6 +77,54 @@ class EspiIdConfigurationTest {
 				.run(context -> assertThat(context).hasFailed().getFailure()
 						.rootCause().hasMessageContaining("espi.ids.name-secret")
 						.hasMessageNotContaining(EspiIdProperties.DEV_NAME_SECRET));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"prod,local", "docker,dev-mysql", "test,aws-sandbox"})
+	void theDevSecretWithAnyNonDevProfileActiveFailsToStart(String profiles) {
+		runner.withPropertyValues("spring.profiles.active=" + profiles,
+						"espi.ids.custodian-domain=datacustodian.dev.invalid",
+						"espi.ids.name-secret=" + EspiIdProperties.DEV_NAME_SECRET)
+				.run(context -> assertThat(context).hasFailed().getFailure()
+						.rootCause().hasMessageContaining("espi.ids.name-secret"));
+	}
+
+	@Test
+	void theDevSecretWithARealDomainFailsToStart() {
+		runner.withPropertyValues("spring.profiles.active=dev-mysql",
+						"espi.ids.custodian-domain=datacustodian.example.com",
+						"espi.ids.name-secret=" + EspiIdProperties.DEV_NAME_SECRET)
+				.run(context -> assertThat(context).hasFailed().getFailure()
+						.rootCause().hasMessageContaining("espi.ids.custodian-domain")
+						.hasMessageContaining(".invalid"));
+	}
+
+	@Test
+	void theDevSecretWithSurroundingWhitespaceIsStillRecognized() {
+		assertThatIllegalStateException()
+				.isThrownBy(() -> EspiIdConfiguration.validate(
+						new EspiIdProperties("datacustodian.dev.invalid", " " + EspiIdProperties.DEV_NAME_SECRET + "\n"),
+						new String[] {"prod"}))
+				.withMessageContaining("espi.ids.name-secret");
+	}
+
+	@Test
+	void aShortSecretPaddedWithSpacesFailsToStart() {
+		assertThatIllegalStateException()
+				.isThrownBy(() -> EspiIdConfiguration.validate(
+						new EspiIdProperties("datacustodian.example.com", "abc" + " ".repeat(29)),
+						new String[] {"prod"}))
+				.withMessageContaining("at least 32");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"https://datacustodian.example.com", "datacustodian.example.com/espi",
+			"data custodian.example.com", "-bad.example.com", "datacustodian..example.com"})
+	void aDomainThatIsNotABareHostNameFailsToStart(String domain) {
+		assertThatIllegalStateException()
+				.isThrownBy(() -> EspiIdConfiguration.validate(new EspiIdProperties(domain, REAL_SECRET),
+						new String[] {"prod"}))
+				.withMessageContaining("espi.ids.custodian-domain");
 	}
 
 	static Stream<String> devProfiles() {
