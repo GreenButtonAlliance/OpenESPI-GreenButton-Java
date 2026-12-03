@@ -21,7 +21,7 @@ package org.greenbuttonalliance.espi.datacustodian.config;
 
 import org.greenbuttonalliance.espi.common.domain.usage.enums.ServiceKind;
 import org.greenbuttonalliance.espi.common.scope.FunctionBlock;
-import org.greenbuttonalliance.espi.common.scope.FunctionBlockCategory;
+import org.greenbuttonalliance.espi.common.scope.ResourceFbPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 
@@ -33,35 +33,29 @@ import java.util.stream.Stream;
 /**
  * The Function Block authorities ({@code FB_<n>}, from {@link EspiScopeOpaqueTokenIntrospector}) that grant
  * each kind of usage data. {@link SecurityConfiguration}'s URL rules and the {@code Batch/Subscription} feed
- * (#279), which holds several resource types behind one URL, both read them here, so a rule is stated once
- * until #187's {@code ResourceFbPolicy} replaces them.
+ * (#279), which holds several resource types behind one URL, read them here. The lists are derived from
+ * {@link ResourceFbPolicy} (#187), so the rule is stated once.
  */
 public final class UsageFunctionBlockAuthorities {
 
 	/** Interval metering: the base for UsagePoint, MeterReading, ReadingType, IntervalBlock, LocalTimeParameters. */
-	public static final String INTERVAL_METERING = "FB_4";
+	public static final String INTERVAL_METERING = "FB_" + ResourceFbPolicy.intervalMeteringFb();
 
 	/** Usage summaries (the data-shape FBs). */
-	public static final List<String> USAGE_SUMMARY = List.of("FB_15", "FB_16", "FB_27", "FB_28");
+	public static final List<String> USAGE_SUMMARY = authorities(ResourceFbPolicy.usageSummaryFbs());
 
 	/** Power-quality summary. */
-	public static final List<String> POWER_QUALITY = List.of("FB_17");
+	public static final List<String> POWER_QUALITY = authorities(ResourceFbPolicy.powerQualityFbs());
 
 	/** Every commodity FB (electricity, gas, water, ...): at least one is needed with {@link #INTERVAL_METERING}. */
-	public static final List<String> COMMODITY = Stream.of(FunctionBlock.values())
-			.filter(fb -> fb.getCategory() == FunctionBlockCategory.COMMODITY)
-			.map(fb -> "FB_" + fb.getId())
-			.toList();
+	public static final List<String> COMMODITY = authorities(ResourceFbPolicy.commodityFbs());
 
 	/**
 	 * The commodity FBs that cover a UsagePoint service category (FB_5 to FB_9 electricity, FB_10 gas, FB_11
 	 * water): one is needed with {@link #INTERVAL_METERING} for {@code Batch/Subscription}. FB_29 (temperature,
 	 * no service kind yet: #283) is not one of them.
 	 */
-	public static final List<String> SERVICE_COMMODITY = Stream.of(FunctionBlock.values())
-			.filter(fb -> fb.getCategory() == FunctionBlockCategory.COMMODITY && fb.getServiceKind().isPresent())
-			.map(fb -> "FB_" + fb.getId())
-			.toList();
+	public static final List<String> SERVICE_COMMODITY = authorities(ResourceFbPolicy.serviceCommodityFbs());
 
 	/**
 	 * Every usage-data FB: interval metering, the commodities, the usage summaries and power quality. A scope
@@ -95,16 +89,7 @@ public final class UsageFunctionBlockAuthorities {
 		return kinds;
 	}
 
-	/** Whether the authentication holds at least one of the authorities. */
-	public static boolean hasAny(Authentication authentication, List<String> authorities) {
-		if (authentication == null) {
-			return false;
-		}
-		for (GrantedAuthority granted : authentication.getAuthorities()) {
-			if (authorities.contains(granted.getAuthority())) {
-				return true;
-			}
-		}
-		return false;
+	private static List<String> authorities(Set<Integer> fbIds) {
+		return fbIds.stream().sorted().map(id -> "FB_" + id).toList();
 	}
 }

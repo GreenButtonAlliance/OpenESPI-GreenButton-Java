@@ -27,12 +27,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.greenbuttonalliance.espi.common.domain.usage.IntervalBlockEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.IntervalBlockDto;
-import org.greenbuttonalliance.espi.common.repositories.usage.IntervalBlockRepository;
-import org.greenbuttonalliance.espi.common.service.impl.IntervalBlockExportService;
-import org.greenbuttonalliance.espi.datacustodian.web.api.SubscriptionAccess.Reader;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -42,10 +37,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.io.ByteArrayOutputStream;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -57,7 +49,8 @@ import java.util.UUID;
  *   <li>{@code GET /espi/1_1/resource/RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/MeterReading/{meterReadingId}/IntervalBlock}:
  *       a MeterReading's IntervalBlocks, the collection a MeterReading entry links to.</li>
  * </ul>
- * Which rows, and the entries' links, are {@link SubscriptionAccess} and {@link UsageEntries}.
+ * Served by the {@link ResourceEngine} (#187); which rows, and the entries' links, are {@link SubscriptionAccess} and
+ * {@link UsageEntries}.
  */
 @RestController
 @RequestMapping("/espi/1_1/resource")
@@ -68,10 +61,8 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class IntervalBlockRESTController {
 
-    private final IntervalBlockRepository intervalBlockRepository;
-    private final IntervalBlockExportService intervalBlockExportService;
-    private final SubscriptionAccess subscriptionAccess;
-    private final UsageEntries usageEntries;
+    private final ResourceEngine engine;
+    private final UsageResources resources;
 
     @GetMapping(value = "/IntervalBlock", produces = MediaType.APPLICATION_ATOM_XML_VALUE)
     @Operation(
@@ -91,10 +82,7 @@ public class IntervalBlockRESTController {
             @RequestParam(defaultValue = "0") int offset,
             Authentication authentication) {
 
-        Reader reader = subscriptionAccess.reader(authentication);
-        return feed(reader.admin()
-                ? intervalBlockRepository.findAll(PageRequest.of(offset, limit)).getContent()
-                : reader.intervalBlocks());
+        return engine.collection(resources.intervalBlocks(), limit, offset, authentication);
     }
 
     @GetMapping(value = "/IntervalBlock/{intervalBlockId}", produces = MediaType.APPLICATION_ATOM_XML_VALUE)
@@ -114,12 +102,7 @@ public class IntervalBlockRESTController {
             @PathVariable UUID intervalBlockId,
             Authentication authentication) {
 
-        Reader reader = subscriptionAccess.reader(authentication);
-        String base = UsageEntries.resourceBase(ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString());
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        intervalBlockExportService.exportDto(intervalBlockExportService.buildEntry(
-                usageEntries.intervalBlock(base, reader.intervalBlock(intervalBlockId))), out);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_ATOM_XML).body(out.toByteArray());
+        return engine.entry(resources.intervalBlocks(), intervalBlockId, authentication);
     }
 
     @GetMapping(value = "/RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/MeterReading/{meterReadingId}/IntervalBlock", produces = MediaType.APPLICATION_ATOM_XML_VALUE)
@@ -142,16 +125,7 @@ public class IntervalBlockRESTController {
             @PathVariable UUID meterReadingId,
             Authentication authentication) {
 
-        Reader reader = subscriptionAccess.reader(authentication);
-        return feed(reader.intervalBlocksOf(reader.meterReading(retailCustomerId, usagePointId, meterReadingId)));
-    }
-
-    private ResponseEntity<byte[]> feed(List<IntervalBlockEntity> blocks) {
-        String feedHref = ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString();
-        String base = UsageEntries.resourceBase(feedHref);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        intervalBlockExportService.exportDto(intervalBlockExportService.buildFeedOf(feedHref, "IntervalBlock",
-                "IntervalBlock Feed", blocks.stream().map(block -> usageEntries.intervalBlock(base, block)).toList()), out);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_ATOM_XML).body(out.toByteArray());
+        return engine.collectionOf(resources.intervalBlocks(), authentication,
+                reader -> reader.intervalBlocksOf(reader.meterReading(retailCustomerId, usagePointId, meterReadingId)));
     }
 }

@@ -338,7 +338,7 @@ class SubscriptionResourceScopingIntegrationTest {
 	@Test
 	@DisplayName("the PII root collections and entries are admin only (#291)")
 	void customer_roots_are_admin_only() throws Exception {
-		RequestPostProcessor token = token(SUBSCRIPTION_A, "FB_53", "FB_54", "FB_56");
+		RequestPostProcessor token = token(SUBSCRIPTION_A, "FB_51", "FB_54", "FB_56");
 		UUID any = UUID.randomUUID();
 
 		for (String path : List.of("/Customer", "/Customer/" + any, "/CustomerAccount", "/CustomerAccount/" + any)) {

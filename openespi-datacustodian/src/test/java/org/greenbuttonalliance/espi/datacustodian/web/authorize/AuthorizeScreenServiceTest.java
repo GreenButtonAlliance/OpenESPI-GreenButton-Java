@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
+import org.greenbuttonalliance.espi.common.scope.FunctionBlock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.context.support.StaticMessageSource;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -291,6 +293,19 @@ class AuthorizeScreenServiceTest {
 	@Test
 	void computeApprovedScope_returns_null_when_customer_grants_nothing() {
 		assertThat(service.computeApprovedScope("FB=4_5_15_54", Set.of(), Set.of(), List.of())).isNull();
+	}
+
+	/** Every PII checkbox the consent screen can offer has a label and a description, never the raw key (FB_71, #369). */
+	@Test
+	void every_pii_selectable_function_block_has_consent_wording() {
+		MessageSource project = projectMessages();
+		assertThat(Arrays.stream(FunctionBlock.values()).map(FunctionBlock::getId).filter(FunctionBlock::isPiiSelectable))
+				.contains(71)
+				.allSatisfy(fb -> assertThat(List.of("label", "description"))
+						// The key as AuthorizeScreenService builds it: ids below 10 padded to two digits (fb.05).
+						.allSatisfy(part -> assertThat(project.getMessage(
+								String.format(Locale.ROOT, "fb.%02d.%s", fb, part), null, "", Locale.ENGLISH))
+								.as("fb.%02d.%s", fb, part).isNotBlank()));
 	}
 
 	// --- helpers --------------------------------------------------------------------------

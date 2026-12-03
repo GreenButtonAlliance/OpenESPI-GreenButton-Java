@@ -49,13 +49,15 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * {@code GET /espi/1_1/resource/Batch/Subscription/{subscriptionId}}: the {@code resourceURI} of a customer
- * access token (REQ.21 6.1.2), answered with one Atom feed of the subscription's energy usage data (#279).
+ * The usage ({@code espi.xsd}) Subscription controller: {@code GET /espi/1_1/resource/Batch/Subscription/{subscriptionId}},
+ * the {@code resourceURI} of a customer access token (REQ.21 6.1.2), answered with one Atom feed of the subscription's
+ * energy usage data (#279). Its customer ({@code customer.xsd}) counterpart, {@code CustomerSubscriptionController}
+ * for {@code Batch/RetailCustomer/{retailCustomerId}} (the token's {@code customerResourceURI}), comes with #313.
  *
  * <p>Access ({@link ScopeResolver#canReadSubscription}): the DataCustodian admin, or a customer access
  * token for exactly this subscription. Anything else gets 403, whether or not the subscription exists. The
- * URL rule in {@code SecurityConfiguration} requires interval metering (FB_4) and an electricity, gas or water
- * Function Block (FB_5 to FB_11) first. Those commodity Function Blocks decide which UsagePoints the feed holds
+ * URL rule in {@code SecurityConfiguration} ({@code ResourceFbPolicy#usageSubscription}, #187) requires interval
+ * metering (FB_4) and an electricity, gas or water Function Block (FB_5 to FB_11) first. Those commodity Function Blocks decide which UsagePoints the feed holds
  * (by service category), and the summary Function Blocks which summaries ({@link SubscriptionAccess#grants}).
  * Its entries are the same as in the root feeds, with ROOT-form links ({@link UsageEntries}): a resource is never
  * addressed through the Subscription, whose id changes with every grant.</p>
@@ -66,7 +68,7 @@ import java.util.regex.Pattern;
 @SecurityRequirement(name = "oauth2")
 // open-in-view is off: the Reader's subscription is loaded and its lazy UsagePoints read in this one transaction (#290)
 @Transactional(readOnly = true)
-public class BatchSubscriptionController {
+public class UsageSubscriptionController {
 
 	private static final String BATCH_SUBSCRIPTION = "/Batch/Subscription/";
 
@@ -79,7 +81,7 @@ public class BatchSubscriptionController {
 	private final SubscriptionFeedAssembler assembler;
 	private final UsageExportService usageExportService;
 
-	public BatchSubscriptionController(ScopeResolver scopeResolver, SubscriptionAccess subscriptionAccess,
+	public UsageSubscriptionController(ScopeResolver scopeResolver, SubscriptionAccess subscriptionAccess,
 									   SubscriptionFeedAssembler assembler, UsageExportService usageExportService) {
 		this.scopeResolver = scopeResolver;
 		this.subscriptionAccess = subscriptionAccess;

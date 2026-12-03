@@ -44,7 +44,7 @@ public enum FunctionBlockCategory {
 	/** Shape of energy data exposed: summaries, cost, power quality (FB 12, 15, 16, 17, 27, 28). */
 	ENERGY_DATA_SHAPE,
 
-	/** Customer / PII resources from customer.xsd (FB 54-62). */
+	/** Customer / PII resources from customer.xsd (FB 54-62 and 71). */
 	CUSTOMER_PII,
 
 	/** Delivery and query models: Download/Connect My Data, Query Parameters, PUSH (FB 02, 03, 37, 39, 52, 68, 69). */
