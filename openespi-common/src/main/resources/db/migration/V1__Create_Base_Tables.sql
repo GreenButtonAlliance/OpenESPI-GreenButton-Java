@@ -168,7 +168,7 @@ CREATE TABLE authorizations
     published_period_start     BIGINT,
     published_period_duration  BIGINT,
     application_information_id CHAR(36),
-    retail_customer_id         BIGINT,
+    retail_customer_id         CHAR(36),
     access_token               VARCHAR(1024),
     refresh_token              VARCHAR(1024),
     code                       VARCHAR(1024),
@@ -284,7 +284,7 @@ CREATE TABLE subscriptions
     -- A subscription has no independent lifecycle: it is always backed by an authorization
     -- (the aggregate root). One authorization may back two subscriptions (energy + customer/PII).
     authorization_id               CHAR(36) NOT NULL,
-    retail_customer_id             BIGINT NOT NULL,
+    retail_customer_id             CHAR(36) NOT NULL,
 
     FOREIGN KEY (application_information_id) REFERENCES application_information (id) ON DELETE CASCADE,
     FOREIGN KEY (authorization_id) REFERENCES authorizations (id) ON DELETE CASCADE

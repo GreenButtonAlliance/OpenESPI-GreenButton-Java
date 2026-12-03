@@ -19,6 +19,9 @@
 package org.greenbuttonalliance.espi.common.test;
 
 import net.datafaker.Faker;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
+import org.greenbuttonalliance.espi.common.ids.EspiIdProperties;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.customer.entity.*;
@@ -32,6 +35,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Minimal utility class for creating test data entities.
@@ -41,6 +45,18 @@ import java.util.UUID;
 public class TestDataBuilders {
 
     private static final Faker faker = new Faker();
+
+    /** The RetailCustomer factory for tests (#368), with the known-answer vector of CustodianIdGeneratorTest. */
+    private static final RetailCustomerFactory RETAIL_CUSTOMERS = new RetailCustomerFactory(new CustodianIdGenerator(
+            new EspiIdProperties("example.com", "0123456789abcdef0123456789abcdef")));
+
+    /** Billing party ids for test customers: 0x4800_0000_0000 and up, at least 48 bits. */
+    private static final AtomicLong NEXT_PARTY_ID = new AtomicLong(0x4800_0000_0000L);
+
+    /** The RetailCustomer factory tests create rows with (#368). */
+    public static RetailCustomerFactory retailCustomers() {
+        return RETAIL_CUSTOMERS;
+    }
 
     /**
      * Creates a valid CustomerEntity for testing.
@@ -166,7 +182,9 @@ public class TestDataBuilders {
      * Note: RetailCustomer is an application-specific correlation table (not part of ESPI standard).
      */
     public static RetailCustomerEntity createValidRetailCustomer() {
-        RetailCustomerEntity retailCustomer = new RetailCustomerEntity();
+        // A unique billing party id of at least 48 bits per call (#368); the id is derived from it.
+        RetailCustomerEntity retailCustomer = RETAIL_CUSTOMERS.customer(
+                String.valueOf(NEXT_PARTY_ID.getAndIncrement()), null, null, null, null);
 
         // Ensure enabled is set properly (@NotNull constraint)
         retailCustomer.setEnabled(true);

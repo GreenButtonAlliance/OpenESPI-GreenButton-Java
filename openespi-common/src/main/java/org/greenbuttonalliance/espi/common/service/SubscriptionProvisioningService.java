@@ -71,9 +71,7 @@ public interface SubscriptionProvisioningService {
 	 *                                 registered {@code ApplicationInformation})
 	 * @param grantedScope             the ESPI scope string the customer approved (must parse via
 	 *                                 {@link org.greenbuttonalliance.espi.common.scope.EspiScope#parse})
-	 * @param retailCustomerId         primary key of the {@code RetailCustomer} that authenticated
-	 *                                 (note: {@code RetailCustomerEntity} still uses {@code Long}
-	 *                                 ids; tracked separately from the UUID5 migration)
+	 * @param retailCustomerId         the UUID v5 id of the {@code RetailCustomer} that authenticated (#368)
 	 * @param selectedUsagePointIds    usage points the customer chose to share with this TP; may be
 	 *                                 empty for grants that include only customer/PII scope
 	 */
@@ -81,7 +79,7 @@ public interface SubscriptionProvisioningService {
 			String correlationId,
 			String clientId,
 			String grantedScope,
-			Long retailCustomerId,
+			UUID retailCustomerId,
 			List<UUID> selectedUsagePointIds
 	) {}
 

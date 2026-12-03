@@ -45,6 +45,6 @@ public interface SubscriptionService {
 	SubscriptionEntity addUsagePoint(SubscriptionEntity subscription,
 							   UsagePointEntity usagePoint);
 
-	Long findRetailCustomerId(UUID subscriptionId, UUID usagePointId);
+	UUID findRetailCustomerId(UUID subscriptionId, UUID usagePointId);
 
 }

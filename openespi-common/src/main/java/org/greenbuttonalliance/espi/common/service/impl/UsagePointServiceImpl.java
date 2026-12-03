@@ -64,7 +64,7 @@ public class UsagePointServiceImpl implements UsagePointService {
 	}
 
 	@Override
-	public UsagePointEntity findById(Long retailCustomerId, UUID usagePointId) {
+	public UsagePointEntity findById(UUID retailCustomerId, UUID usagePointId) {
 		// TODO: Implement scoped query for retailCustomer.usagePoint
 		return usagePointRepository.findById(usagePointId).orElse(null);
 	}
@@ -124,7 +124,7 @@ public class UsagePointServiceImpl implements UsagePointService {
 	}
 
 	@Override
-	public List<UUID> findAllIdsForRetailCustomer(Long id) {
+	public List<UUID> findAllIdsForRetailCustomer(UUID id) {
 		return usagePointRepository
 				.findAllIdsByRetailCustomerId(id);
 	}
@@ -144,7 +144,7 @@ public class UsagePointServiceImpl implements UsagePointService {
 	}
 
 	@Override
-	public List<UsagePointEntity> findAllByRetailCustomer(Long retailCustomerId) {
+	public List<UsagePointEntity> findAllByRetailCustomer(UUID retailCustomerId) {
 		return usagePointRepository.findAllByRetailCustomerId(retailCustomerId);
 	}
 

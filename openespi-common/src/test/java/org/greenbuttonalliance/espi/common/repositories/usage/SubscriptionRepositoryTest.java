@@ -462,7 +462,8 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
             // Act & Assert
             assertThat(subscriptionRepository.findByHashedId("nonexistent-hash")).isEmpty();
             assertThat(subscriptionRepository.findByAuthorization_Id(UUID.randomUUID())).isEmpty();
-            assertThat(subscriptionRepository.findByRetailCustomer_Id(999999L)).isEmpty();
+            assertThat(subscriptionRepository.findByRetailCustomer_Id(
+                    UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isEmpty();
             assertThat(subscriptionRepository.findByApplicationInformation_Id(UUID.randomUUID())).isEmpty();
         }
     }
@@ -711,14 +712,14 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
         void shouldCheckCustomerOwnership() {
             // Arrange
             RetailCustomerEntity customer = TestDataBuilders.createValidRetailCustomer();
-            customer.setId(123L);
 
             SubscriptionEntity subscription = createValidSubscription();
             subscription.setRetailCustomer(customer);
 
             // Act & Assert
-            assertThat(subscription.belongsToCustomer(123L)).isTrue();
-            assertThat(subscription.belongsToCustomer(456L)).isFalse();
+            assertThat(subscription.belongsToCustomer(customer.getId())).isTrue();
+            assertThat(subscription.belongsToCustomer(
+                    UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isFalse();
             assertThat(subscription.belongsToCustomer(null)).isFalse();
         }
 

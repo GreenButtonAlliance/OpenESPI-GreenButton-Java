@@ -377,9 +377,10 @@ class UsagePointRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle empty results gracefully")
         void shouldHandleEmptyResultsGracefully() {
             // Act & Assert - Test all indexed query methods with non-existent data
-            assertThat(usagePointRepository.findAllByRetailCustomerId(999999L)).isEmpty();
+            UUID unknownCustomer = UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe");
+            assertThat(usagePointRepository.findAllByRetailCustomerId(unknownCustomer)).isEmpty();
             assertThat(usagePointRepository.findByRelatedHref("nonexistent-href")).isEmpty();
-            assertThat(usagePointRepository.findAllIdsByRetailCustomerId(999999L)).isEmpty();
+            assertThat(usagePointRepository.findAllIdsByRetailCustomerId(unknownCustomer)).isEmpty();
             assertThat(usagePointRepository.findAllByUpdatedAfter(java.time.LocalDateTime.now())).isEmpty();
         }
     }

@@ -65,7 +65,7 @@ public interface SubscriptionRepository extends JpaRepository<SubscriptionEntity
 	 * @param id the retail customer ID
 	 * @return list of subscriptions
 	 */
-	List<SubscriptionEntity> findByRetailCustomer_Id(Long id);
+	List<SubscriptionEntity> findByRetailCustomer_Id(UUID id);
 
 	/**
 	 * Finds all subscriptions for an application.

@@ -61,7 +61,8 @@ class UsageSummaryRepositoryTest extends BaseRepositoryTest {
      * Creates a valid RetailCustomerEntity for testing.
      */
     private RetailCustomerEntity createValidRetailCustomer() {
-        RetailCustomerEntity customer = new RetailCustomerEntity();
+        // A UUID v5 id from a unique billing party id (#368)
+        RetailCustomerEntity customer = org.greenbuttonalliance.espi.common.test.TestDataBuilders.createValidRetailCustomer();
         customer.setUsername("testuser_" + faker.number().digits(6));
         customer.setFirstName(faker.name().firstName());
         customer.setLastName(faker.name().lastName());
@@ -312,7 +313,7 @@ class UsageSummaryRepositoryTest extends BaseRepositoryTest {
             UsageSummaryEntity summary = createCompleteTestSetup();
             UsageSummaryEntity saved = persistAndFlush(summary);
 
-            Long retailCustomerId = summary.getUsagePoint().getRetailCustomer().getId();
+            UUID retailCustomerId = summary.getUsagePoint().getRetailCustomer().getId();
             UUID usagePointId = summary.getUsagePoint().getId();
 
             // Act
@@ -329,7 +330,7 @@ class UsageSummaryRepositoryTest extends BaseRepositoryTest {
             UsageSummaryEntity summary = createCompleteTestSetup();
             UsageSummaryEntity saved = persistAndFlush(summary);
 
-            Long retailCustomerId = summary.getUsagePoint().getRetailCustomer().getId();
+            UUID retailCustomerId = summary.getUsagePoint().getRetailCustomer().getId();
             UUID usagePointId = summary.getUsagePoint().getId();
             UUID summaryId = saved.getId();
 

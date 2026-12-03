@@ -54,7 +54,7 @@ public interface UsagePointRepository extends JpaRepository<UsagePointEntity, UU
      * @param retailCustomerId the retail customer ID
      * @return list of usage points for the customer
      */
-    List<UsagePointEntity> findAllByRetailCustomerId(Long retailCustomerId);
+    List<UsagePointEntity> findAllByRetailCustomerId(UUID retailCustomerId);
 
     /**
      * Find usage point by related href.
@@ -83,7 +83,7 @@ public interface UsagePointRepository extends JpaRepository<UsagePointEntity, UU
      * @return list of usage point IDs for the customer
      */
     @Query("SELECT up.id FROM UsagePointEntity up WHERE up.retailCustomer.id = :retailCustomerId")
-    List<UUID> findAllIdsByRetailCustomerId(@Param("retailCustomerId") Long retailCustomerId);
+    List<UUID> findAllIdsByRetailCustomerId(@Param("retailCustomerId") UUID retailCustomerId);
 
     // Note: Use built-in existsById(UUID id) instead of custom existsByUuid
     // Note: Use built-in deleteById(UUID id) instead of custom deleteByUuid

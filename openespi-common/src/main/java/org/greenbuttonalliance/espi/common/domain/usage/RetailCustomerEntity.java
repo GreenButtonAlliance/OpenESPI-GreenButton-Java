@@ -24,43 +24,66 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.greenbuttonalliance.espi.common.utils.security.PasswordPolicy;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.proxy.HibernateProxy;
+import org.hibernate.type.SqlTypes;
+import org.springframework.data.domain.Persistable;
 
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Pure JPA/Hibernate entity for RetailCustomer without JAXB concerns.
  * <p>
- * Represents a retail energy customer for Green Button data access.
- * This is an application-specific correlation table (not part of ESPI standard).
- * Used to correlate UsagePoint energy data to individual users.
- * Authentication concerns are handled in DataCustodian/ThirdParty repositories.
+ * Represents a retail energy customer for Green Button data access, addressed as
+ * {@code .../RetailCustomer/{id}} and {@code Batch/RetailCustomer/{id}}.
+ * <p>
+ * Its id is a UUID v5 derived from the immutable {@link #getPartyId() partyId} (#368): create rows only
+ * through {@code RetailCustomerFactory}, which assigns both. The table also holds DC admin logins and the
+ * Third Party's own users, whose partyId is {@code "user:" + username} (#373 separates them).
  */
 @Entity
 @Table(name = "retail_customers")
 @Getter
 @Setter
 @NoArgsConstructor
-public class RetailCustomerEntity implements Serializable {
+public class RetailCustomerEntity implements Serializable, Persistable<UUID> {
 
     private static final long serialVersionUID = 1L;
 
     /**
-     * Primary key using database auto-increment.
-     * RetailCustomer is an application table, not an ESPI resource.
+     * UUID v5 of the partyId in the custodian namespace (#368), assigned at creation; never generated
+     * by the database and never changed.
      */
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id")
-    private Long id;
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "id", length = 36, columnDefinition = "char(36)", updatable = false, nullable = false)
+    @Setter(AccessLevel.NONE)
+    private UUID id;
+
+    /**
+     * The permanent key the id is derived from (#368): a utility customer's billing party id (Oracle CC&amp;B
+     * Person ID, SAP IS-U Business Partner number), or {@code "user:" + username} for a DC admin or Third Party
+     * user. Set once at creation, never updated, never published, logged or put in a message.
+     */
+    @Column(name = "party_id", length = 64, nullable = false, unique = true, updatable = false)
+    @Setter(AccessLevel.NONE)
+    private String partyId;
+
+    /** Spring Data: a row created by the factory is new until persisted, so save() inserts, not merges. */
+    @Transient
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private transient boolean newEntity;
 
     // Password policy validator
     private static final PasswordPolicy passwordPolicy = new PasswordPolicy();
@@ -192,32 +215,32 @@ public class RetailCustomerEntity implements Serializable {
     private List<AuthorizationEntity> authorizations = new ArrayList<>();
 
     /**
-     * Constructor with basic customer information.
-     * 
-     * @param username the unique username
+     * A new row. Use {@code RetailCustomerFactory}, which derives {@code id} from {@code partyId} (#368).
+     *
+     * @param id        the UUID v5 derived from {@code partyId}
+     * @param partyId   the permanent key, already validated and trimmed
+     * @param username  the unique username
      * @param firstName the customer's first name
-     * @param lastName the customer's last name
+     * @param lastName  the customer's last name
+     * @param email     the customer's email, or {@code null}
+     * @param role      the user role, or {@code null} for {@link #ROLE_USER}
      */
-    public RetailCustomerEntity(String username, String firstName, String lastName) {
+    public RetailCustomerEntity(UUID id, String partyId, String username, String firstName, String lastName,
+                                String email, String role) {
+        this.id = Objects.requireNonNull(id, "id");
+        this.partyId = Objects.requireNonNull(partyId, "partyId");
+        this.newEntity = true;
         this.username = username;
         this.firstName = firstName;
         this.lastName = lastName;
+        this.email = email;
+        this.role = role != null ? role : ROLE_USER;
         this.accountCreated = System.currentTimeMillis();
     }
 
-    /**
-     * Constructor with full customer information.
-     * 
-     * @param username the unique username
-     * @param firstName the customer's first name
-     * @param lastName the customer's last name
-     * @param email the customer's email
-     * @param role the user role
-     */
-    public RetailCustomerEntity(String username, String firstName, String lastName, String email, String role) {
-        this(username, firstName, lastName);
-        this.email = email;
-        this.role = role != null ? role : ROLE_USER;
+    @Override
+    public boolean isNew() {
+        return newEntity;
     }
 
     // Note: Collection accessors (getUsagePoints, getAuthorizations) are generated by Lombok @Data
@@ -488,6 +511,7 @@ public class RetailCustomerEntity implements Serializable {
     @PostLoad
     @PostPersist
     protected void onCreateRetailCustomer() {
+        newEntity = false;
         if (accountCreated == null) {
             accountCreated = System.currentTimeMillis();
         }
@@ -509,6 +533,7 @@ public class RetailCustomerEntity implements Serializable {
         return this instanceof HibernateProxy ? ((HibernateProxy) this).getHibernateLazyInitializer().getPersistentClass().hashCode() : getClass().hashCode();
     }
 
+    /** Omits partyId and the password (#368: partyId is never logged). */
     @Override
     public String toString() {
         return getClass().getSimpleName() + "(" +

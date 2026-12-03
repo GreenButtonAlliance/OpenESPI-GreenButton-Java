@@ -59,7 +59,8 @@ class SubscriptionProvisioningServiceImplTest {
 	private static final String BASE_URI = "https://dc.example.com/DataCustodian/espi/1_1/resource";
 	private static final String CLIENT_ID = "test-tp";
 	private static final String CORRELATION_ID = "corr-123";
-	private static final Long CUSTOMER_ID = 42L;
+	private static final UUID CUSTOMER_ID = UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96");
+	private static final UUID OTHER_CUSTOMER_ID = UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe");
 
 	@Mock private AuthorizationRepository authorizationRepository;
 	@Mock private ApplicationInformationRepository applicationInformationRepository;
@@ -77,8 +78,7 @@ class SubscriptionProvisioningServiceImplTest {
 	void setUp() {
 		ReflectionTestUtils.setField(service, "resourceBaseUri", BASE_URI);
 
-		customer = new RetailCustomerEntity();
-		customer.setId(CUSTOMER_ID);
+		customer = new RetailCustomerEntity(CUSTOMER_ID, "1000123", "customer", "Retail", "Customer", null, null);
 
 		application = new ApplicationInformationEntity();
 		application.setId(UUID.randomUUID());
@@ -278,10 +278,10 @@ class SubscriptionProvisioningServiceImplTest {
 	@Test
 	void unknownRetailCustomer_isRejected() {
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
-		when(retailCustomerRepository.findById(999L)).thenReturn(Optional.empty());
+		when(retailCustomerRepository.findById(OTHER_CUSTOMER_ID)).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
-				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", 999L, List.of(UUID.randomUUID()))))
+				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", OTHER_CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("Unknown retail_customer_id");
 	}
@@ -289,8 +289,8 @@ class SubscriptionProvisioningServiceImplTest {
 	@Test
 	void usagePointBelongingToDifferentCustomer_isRejected() {
 		UUID upId = UUID.randomUUID();
-		RetailCustomerEntity other = new RetailCustomerEntity();
-		other.setId(999L);
+		RetailCustomerEntity other =
+				new RetailCustomerEntity(OTHER_CUSTOMER_ID, "user:other", "other", "Other", "Customer", null, null);
 		UsagePointEntity foreign = new UsagePointEntity();
 		foreign.setId(upId);
 		foreign.setRetailCustomer(other);
