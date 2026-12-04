@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   test:
-    name: test (${{ matrix.module }})
+    name: test (${{ matrix.module }}${{ matrix.suite && format(' {0}', matrix.suite) || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -29,6 +29,11 @@ jobs:
         include:
           - module: openespi-handoff
           - module: openespi-common
+          # #376: the load test with timing assertions (@Tag("performance")), out of the module's default run.
+          # A `suite` entry uploads no JaCoCo report: the module's own entry does.
+          - module: openespi-common
+            suite: performance
+            test-args: -Dgroups=performance
           - module: openespi-datacustodian
           - module: openespi-thirdparty
           - module: openespi-authserver
@@ -48,7 +53,7 @@ jobs:
         run: mvn verify -pl ${{ matrix.module }} ${{ matrix.test-args }}
 
       - name: Stage JaCoCo report for SonarCloud
-        if: always()
+        if: always() && !matrix.suite
         run: |
           report="${{ matrix.module }}/target/site/jacoco/jacoco.xml"
           if [[ -f "$report" ]]; then
@@ -57,7 +62,7 @@ jobs:
           fi
 
       - name: Upload JaCoCo report
-        if: always()
+        if: always() && !matrix.suite
         uses: actions/upload-artifact@v7
         with:
           name: jacoco-${{ matrix.module }}
@@ -69,7 +74,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: surefire-reports-${{ matrix.module }}
+          name: surefire-reports-${{ matrix.module }}${{ matrix.suite && format('-{0}', matrix.suite) || '' }}
           path: ${{ matrix.module }}/target/surefire-reports/
           if-no-files-found: ignore
           retention-days: 14
