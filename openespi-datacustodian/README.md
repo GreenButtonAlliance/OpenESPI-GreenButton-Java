@@ -81,7 +81,7 @@ The application will be available at: **http://localhost:8080**
 
 | Profile | Database | Use Case |
 |---------|----------|----------|
-| `dev-mysql` | MySQL | Default development (active by default) |
+| `dev-mysql` | MySQL | Default development (the `mvn spring-boot:run` default only; a packaged jar needs `SPRING_PROFILES_ACTIVE`) |
 | `dev-postgresql` | PostgreSQL | PostgreSQL development |
 | `local` | H2 | Local development/testing |
 | `prod` | MySQL | Production deployment |
