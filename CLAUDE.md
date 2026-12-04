@@ -41,7 +41,8 @@ mvn install -DskipTests -pl <module> -am && mvn verify -pl <module>
 
 ### Run Applications
 ```bash
-# Data Custodian (spring-boot:run defaults to dev-mysql via the pom's spring-boot.run.profiles; the TP's is local)
+# Data Custodian (spring-boot:run defaults to dev-mysql via the pom's spring-boot.run.profiles, the TP's to local;
+# the default applies only while SPRING_PROFILES_ACTIVE is unset, so the variable still chooses the profile)
 cd openespi-datacustodian && mvn spring-boot:run
 # A packaged DC or TP jar has no default profile (#368): set SPRING_PROFILES_ACTIVE, or it refuses to start
 

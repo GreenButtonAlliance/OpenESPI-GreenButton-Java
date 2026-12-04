@@ -41,6 +41,18 @@ class NoProfileRefusesTheDevSecretTest {
 		assertThat(ProfileConfig.loadWithoutProfile().getActiveProfiles()).isEmpty();
 	}
 
+	/** The check reads only the jar's own configuration, whatever the shell running the tests exports (round 2). */
+	@Test
+	void theTestShellsProfileDoesNotReachTheCheck() {
+		System.setProperty("spring.profiles.active", "dev-mysql");
+		try {
+			assertThat(ProfileConfig.loadWithoutProfile().getActiveProfiles()).isEmpty();
+		}
+		finally {
+			System.clearProperty("spring.profiles.active");
+		}
+	}
+
 	@Test
 	void aJarStartedWithoutAProfileRefusesToStart() {
 		StandardEnvironment environment = ProfileConfig.loadWithoutProfile();

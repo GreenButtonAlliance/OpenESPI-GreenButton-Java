@@ -123,6 +123,32 @@ class RetailCustomerControllerTest {
 						"Username must be between 4 and 30 characters"));
 	}
 
+	/** The length is checked on the username as stored, after its invisible characters are removed (round 2). */
+	@Test
+	void aUsernameTooShortOnceCleanedIsAUsernameError() {
+		// A pasted non-breaking space: String.trim() keeps it, so "bob " looked like 4 characters
+		RetailCustomerEntity form = form("bob ");
+		BindingResult errors = errors(form);
+
+		new RetailCustomerController.RetailCustomerValidator().validate(form, errors);
+
+		assertThat(errors.getFieldError("username")).isNotNull()
+				.satisfies(error -> assertThat(error.getDefaultMessage()).isEqualTo(
+						"Username must be between 4 and 30 characters"));
+	}
+
+	@Test
+	void aUsernameOfInvisibleCharactersOnlyIsRequired() {
+		// Four zero-width spaces: not blank to String.isBlank(), empty once cleaned
+		RetailCustomerEntity form = form("​​​​");
+		BindingResult errors = errors(form);
+
+		new RetailCustomerController.RetailCustomerValidator().validate(form, errors);
+
+		assertThat(errors.getFieldError("username")).isNotNull()
+				.satisfies(error -> assertThat(error.getDefaultMessage()).isEqualTo("Username is required"));
+	}
+
 	/** A failed save re-renders the form with a username error, never the exception's text (PR #378 review). */
 	@Test
 	void aFailedSaveIsAUsernameErrorWithoutTheExceptionText(CapturedOutput output) {

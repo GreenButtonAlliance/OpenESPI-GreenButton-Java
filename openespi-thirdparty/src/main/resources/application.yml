@@ -259,6 +259,9 @@ logging:
     org.springframework.oauth2: INFO
     org.hibernate.SQL: WARN
     org.hibernate.type: WARN
+    # Hibernate logs a database error's message at WARN, and a constraint message names the offending values (a
+    # party id or a username): never log it (#368). The exception still reaches the caller.
+    org.hibernate.orm.jdbc.error: ERROR
     org.flywaydb: INFO
   pattern:
     console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

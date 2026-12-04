@@ -117,6 +117,44 @@ class RetailCustomerControllerPartyIdTest {
 		assertThat(errorsOf(result).getFieldErrorCount("partyId")).isZero();
 	}
 
+	/** The length is checked on the username as stored, after its invisible characters are removed (round 2). */
+	@Test
+	void aUsernameTooShortOnceCleanedIsAUsernameError() throws Exception {
+		// A pasted non-breaking space: String.trim() keeps it, so "bob " looked like 4 characters
+		mockMvc.perform(create("bob ", "4800000000111"))
+				.andExpect(status().isOk())
+				.andExpect(view().name(FORM_VIEW))
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "username"));
+
+		assertThat(repository.findById(ids.retailCustomerId("4800000000111"))).isEmpty();
+	}
+
+	@Test
+	void aUsernameOfInvisibleCharactersOnlyIsRequired() throws Exception {
+		// Four zero-width spaces: not blank to String.isBlank(), empty once cleaned
+		MvcResult result = mockMvc.perform(create("​​​​", "4800000000112"))
+				.andExpect(status().isOk())
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "username"))
+				.andReturn();
+
+		assertThat(errorsOf(result).getFieldError("username").getDefaultMessage()).isEqualTo("Username is required");
+		assertThat(repository.findById(ids.retailCustomerId("4800000000112"))).isEmpty();
+	}
+
+	/** Edit stores the username as create does, so a pasted "jsmith " can still log in (round 2, pre-existing). */
+	@Test
+	void editStoresTheCleanedUsername() throws Exception {
+		mockMvc.perform(create("pid-clean", "4800000000113"))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+		UUID id = ids.retailCustomerId("4800000000113");
+
+		mockMvc.perform(update(id, "u".repeat(30) + " ", RetailCustomerEntity.ROLE_USER))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+
+		assertThat(repository.findById(id))
+				.hasValueSatisfying(saved -> assertThat(saved.getUsername()).isEqualTo("u".repeat(30)));
+	}
+
 	@Test
 	void aDuplicatePartyIdIsRefusedWithoutNamingIt(CapturedOutput output) throws Exception {
 		mockMvc.perform(create("pid-dup-1", "4800000000777"))
@@ -199,7 +237,8 @@ class RetailCustomerControllerPartyIdTest {
 
 		assertThat(errorsOf(result).getFieldError("username").getDefaultMessage())
 				.isEqualTo("That username is already taken");
-		assertThat(output.getAll()).doesNotContain("4800000000333");
+		// The database's constraint message names the duplicate value: it must not reach the log (round 2)
+		assertThat(output.getAll()).doesNotContain("pid-taken-b").doesNotContain("Unique index");
 		assertThat(repository.findById(id))
 				.hasValueSatisfying(saved -> assertThat(saved.getUsername()).isEqualTo("pid-taken-a"));
 	}

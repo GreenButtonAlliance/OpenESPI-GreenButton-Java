@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.thirdparty.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
@@ -147,13 +148,14 @@ public class RetailCustomerController extends BaseController {
 		}
 
 		public void validate(Object target, Errors errors) {
-			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "username",
-					"field.required", "Username is required");
-			// The entity's username bounds, checked here so that a long username is a form error rather than a
-			// failed save (as on the DC form, #368)
-			String username = ((RetailCustomerEntity) target).getUsername();
-			if (username != null && !username.isBlank()
-					&& (username.trim().length() < USERNAME_MIN || username.trim().length() > USERNAME_MAX)) {
+			// Required and within the entity's bounds, measured on the username as stored (without its invisible
+			// characters at either end), so that a bad username is a form error rather than a failed save (as on
+			// the DC form, #368)
+			String username = CustodianIdGenerator.normalizePartyId(((RetailCustomerEntity) target).getUsername());
+			if (username.isEmpty()) {
+				errors.rejectValue("username", "field.required", "Username is required");
+			}
+			else if (username.length() < USERNAME_MIN || username.length() > USERNAME_MAX) {
 				errors.rejectValue("username", "field.size",
 						"Username must be between " + USERNAME_MIN + " and " + USERNAME_MAX + " characters");
 			}

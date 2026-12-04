@@ -42,15 +42,29 @@
 
     <properties>
         <maven.build.timestamp.format>yyyy/MM/dd hh:mm:ss a,z</maven.build.timestamp.format>
-        <!-- The Spring profile `mvn spring-boot:run` uses unless -Dspring-boot.run.profiles=<name> is given.
-             Only spring-boot:run reads it: a packaged jar has no default profile (#368). -->
-        <spring-boot.run.profiles>local</spring-boot.run.profiles>
     </properties>
 
-    <!-- No Maven profiles: the Spring profile (local by default for spring-boot:run, dev-mysql, dev-postgresql)
-         is chosen at run time with -Dspring-boot.run.profiles=<name> or SPRING_PROFILES_ACTIVE=<name> (#267). The
-         Maven profiles that used to be here only set properties nothing read, so -Plocal and the like
-         silently ran the default Spring profile. -->
+    <!-- The Spring profile (local by default for spring-boot:run, dev-mysql, dev-postgresql) is chosen at run time
+         with -Dspring-boot.run.profiles=<name> or SPRING_PROFILES_ACTIVE=<name> (#267), never with -P. The Maven
+         profiles that used to be here only set properties nothing read, so -Plocal and the like silently ran the
+         default Spring profile. -->
+    <profiles>
+        <!-- The Spring profile `mvn spring-boot:run` uses when neither SPRING_PROFILES_ACTIVE nor
+             -Dspring-boot.run.profiles=<name> chooses one. Only spring-boot:run reads it: a packaged jar has no
+             default profile (#368). Active only while SPRING_PROFILES_ACTIVE is unset, because the plugin passes
+             the profile as a command-line argument, which would outrank the variable. -->
+        <profile>
+            <id>spring-boot-run-default-profile</id>
+            <activation>
+                <property>
+                    <name>!env.SPRING_PROFILES_ACTIVE</name>
+                </property>
+            </activation>
+            <properties>
+                <spring-boot.run.profiles>local</spring-boot.run.profiles>
+            </properties>
+        </profile>
+    </profiles>
 
     <dependencies>
         <!-- OpenESPI Common -->

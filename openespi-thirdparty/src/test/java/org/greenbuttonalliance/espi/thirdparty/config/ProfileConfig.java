@@ -74,9 +74,16 @@ final class ProfileConfig {
 		return resolve(environment);
 	}
 
-	/** The configuration of a packaged jar started with no profile set (#368: it must not pick a dev profile). */
+	/**
+	 * The configuration of a packaged jar started with no profile set (#368: it must not pick a dev profile). Only
+	 * the jar's own configuration: the environment variables and system properties of the JVM running the tests
+	 * (a developer's {@code SPRING_PROFILES_ACTIVE} or {@code ESPI_IDS_*}) are left out.
+	 */
 	static StandardEnvironment loadWithoutProfile() {
-		return resolve(new StandardEnvironment());
+		StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+		return resolve(environment);
 	}
 
 	private static StandardEnvironment resolve(StandardEnvironment environment) {

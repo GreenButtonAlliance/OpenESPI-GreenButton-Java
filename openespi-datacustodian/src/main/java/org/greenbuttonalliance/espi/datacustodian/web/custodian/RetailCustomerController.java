@@ -21,6 +21,7 @@
 package org.greenbuttonalliance.espi.datacustodian.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -190,8 +191,7 @@ public class RetailCustomerController {
 		}
 		// On edit, password is optional (blank = keep current); the other fields stay required.
 		// We validate manually rather than via the create-time @Valid validator.
-		rejectIfBlank(result, "username", form.getUsername(), "Username is required");
-		rejectIfUsernameLength(result, form.getUsername());
+		rejectIfUsernameInvalid(result, form.getUsername());
 		rejectIfBlank(result, "firstName", form.getFirstName(), "First name is required");
 		rejectIfBlank(result, "lastName", form.getLastName(), "Last name is required");
 		// A customer is keyed by its billing party id, an account by "user:" + username (#368): a role change
@@ -207,7 +207,8 @@ public class RetailCustomerController {
 			model.put("partyId", existing.getPartyId());
 			return "custodian/retailcustomers/form";
 		}
-		existing.setUsername(form.getUsername());
+		// Cleaned as at create, so a pasted "jsmith " is stored as "jsmith" and can log in
+		existing.setUsername(CustodianIdGenerator.normalizePartyId(form.getUsername()));
 		existing.setFirstName(form.getFirstName());
 		existing.setLastName(form.getLastName());
 		if (form.getRole() != null && !form.getRole().isBlank()) {
@@ -253,12 +254,16 @@ public class RetailCustomerController {
 	}
 
 	/**
-	 * The entity's username bounds, checked on the form so that a long username is a username error: an account's
-	 * party id is {@code "user:" + username}, and its 64-character limit would otherwise report it (#368).
+	 * The username is required and within the entity's bounds, checked on the form so that a long username is a
+	 * username error: an account's party id is {@code "user:" + username}, and its 64-character limit would otherwise
+	 * report it (#368). Both are measured on the username as stored, without its invisible characters at either end.
 	 */
-	private static void rejectIfUsernameLength(Errors errors, String username) {
-		if (username != null && !username.isBlank()
-				&& (username.trim().length() < USERNAME_MIN || username.trim().length() > USERNAME_MAX)) {
+	private static void rejectIfUsernameInvalid(Errors errors, String username) {
+		String name = CustodianIdGenerator.normalizePartyId(username);
+		if (name.isEmpty()) {
+			errors.rejectValue("username", "field.required", "Username is required");
+		}
+		else if (name.length() < USERNAME_MIN || name.length() > USERNAME_MAX) {
 			errors.rejectValue("username", "field.size",
 					"Username must be between " + USERNAME_MIN + " and " + USERNAME_MAX + " characters");
 		}
@@ -278,9 +283,7 @@ public class RetailCustomerController {
 		}
 
 		public void validate(Object target, Errors errors) {
-			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "username",
-					"field.required", "Username is required");
-			rejectIfUsernameLength(errors, ((RetailCustomerEntity) target).getUsername());
+			rejectIfUsernameInvalid(errors, ((RetailCustomerEntity) target).getUsername());
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "password",
 					"field.required", "Password is required");
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "firstName",
