@@ -128,7 +128,7 @@ abstract class AbstractThirdPartySchemaTest {
 
 			Instant first = Instant.parse("2026-11-20T10:00:00Z");
 			String longBody = "x".repeat(100_000);
-			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/1";
+			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
 			feedFetchRepository.save(new SubscriptionFeedFetchEntity(authorizationId, first, uri,
 					Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-11-01T00:00:00Z"), 200, longBody,
 					new FeedValidation(XmlValidationMode.REPORT, Boolean.TRUE, 0, List.of())));
@@ -189,7 +189,7 @@ abstract class AbstractThirdPartySchemaTest {
 			UUID authorizationId = UUID.randomUUID();
 			authorization.setId(authorizationId);
 			authorizationRepository.save(authorization);
-			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/1";
+			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
 			Instant fetched = Instant.parse("2026-11-20T10:00:00Z");
 			Instant after2038 = Instant.parse("2040-01-02T00:00:00Z");
 

@@ -241,6 +241,13 @@ ESPI uses Atom XML feeds for data exchange. Key patterns:
 - Link type attributes use `espi-entry/{resource}` or `espi-feed/{resource}` format
 - Each entry carries its resource inside a bare `<atom:content>` (no `type`); feeds and entries have no `atom:author` (privacy). This is an ESPI profile of RFC 4287: do not "fix" it to match the RFC. See `docs/ESPI_ATOM_PROFILE.md`; `EspiXmlSchemaValidator` (openespi-common `xml/`) validates against atom.xsd + espi.xsd + customer.xsd
 
+### RetailCustomer ids (#368)
+- `RetailCustomerEntity` has an immutable `partyId` (no setter, `updatable = false`): a utility customer's billing party id, or `"user:" + username` (as at creation) for a DC admin or a Third Party user. Its UUID v5 id is derived from it: `v5(custodian namespace, "RetailCustomer:" + secret + ":" + partyId)`, the namespace being `v5(DNS, espi.ids.custodian-domain)`.
+- Create rows only through `RetailCustomerFactory.customer(...)` / `account(...)` (openespi-common `service/`); main code never calls the entity's argument constructor. Check for a duplicate by the derived id before saving, and never put the `partyId` or the secret in a log line, message, `toString()`, ESPI XML, link, the handoff or the back-channel.
+- `espi.ids.custodian-domain` and `espi.ids.name-secret` (`ESPI_IDS_CUSTODIAN_DOMAIN`, `ESPI_IDS_NAME_SECRET`) are required, never in a base `application.yml`. The committed dev values are in the `local`, `dev-mysql`, `dev-postgresql` and `test*` profile files (DC `datacustodian.dev.invalid`, TP `thirdparty.dev.invalid`); the dev secret refuses to start outside those profiles.
+- The AS carries the id as a validated lowercase UUID `String` (handoff principal, back-channel `retail_customer_id`); it never takes the DC's types.
+- Every example id in code, tests, contracts and docs is at least 48 bits: UUID v5 values, or `{placeholder}`s in prose. Follow-ups: #372 (custodian namespace and business-key UUID v5 names for the other resources), #373 (separate Third Party users and the DC admin login from `RetailCustomerEntity`).
+
 ### Core ESPI Resources
 
 **Usage Domain Resources** (from usage.xsd):
@@ -370,7 +377,7 @@ The codebase has been migrated to Spring Boot 4.0.1 and Java 25. Key migration a
 - Java 25 upgrade complete across all modules
 - Jakarta EE 10+ migration complete (javax → jakarta namespace)
 - Spring Boot 4.0.1 migration complete for all modules
-- UUID Version 5 primary keys migrated from Long IDs (RetailCustomer intentionally keeps its `Long` id - it is not an Atom resource)
+- UUID Version 5 primary keys migrated from Long IDs, RetailCustomer included (#368): see "RetailCustomer ids" under ESPI Compliance
 - OAuth2 modernized with Spring Security 7.x patterns: opaque reference tokens + introspection (#122, #160); customer login/consent delegated from the AS to the DC via openespi-handoff; OIDC removed (#134)
 - Spring Data JPA 4.x with Hibernate 7.x
 - Schema-compliance Phases 1-26 (entities, DTOs, mappers, Flyway for usage and customer domains) merged Dec 2025-Feb 2026

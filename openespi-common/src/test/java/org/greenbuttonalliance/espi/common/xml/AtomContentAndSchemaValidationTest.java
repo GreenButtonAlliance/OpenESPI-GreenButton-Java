@@ -61,11 +61,11 @@ class AtomContentAndSchemaValidationTest {
 			   <id>urn:uuid:3f1c2b2e-9d3a-5b1e-8f0e-000000000001</id>
 			   <title>Green Button Usage Feed</title>
 			   <updated>2026-01-01T00:00:00Z</updated>
-			   <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/1" type="espi-entry/Subscription"/>
+			   <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93" type="espi-entry/Subscription"/>
 			   <entry>
 			      <id>urn:uuid:07171718-b165-522a-b413-11d9eeb1ca43</id>
-			      <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/1/UsagePoint/1" type="espi-entry/UsagePoint"/>
-			      <link rel="up" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/1/UsagePoint" type="espi-feed/UsagePoint"/>
+			      <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43" type="espi-entry/UsagePoint"/>
+			      <link rel="up" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint" type="espi-feed/UsagePoint"/>
 			      <title>UsagePoint</title>
 			      <content>
 			         <espi:UsagePoint>
@@ -93,7 +93,7 @@ class AtomContentAndSchemaValidationTest {
 		UsagePointDto usagePoint = new UsagePointDto();
 		usagePoint.setStatus((short) 1);
 		return new UsageAtomEntryDto(UP_ID, "Sample residential electric service", TIME, TIME,
-				List.of(new LinkDto("self", BASE + "/UsagePoint/1", "espi-entry/UsagePoint"),
+				List.of(new LinkDto("self", BASE + "/UsagePoint/" + UP_ID.substring("urn:uuid:".length()), "espi-entry/UsagePoint"),
 						new LinkDto("up", BASE + "/UsagePoint", "espi-feed/UsagePoint")),
 				usagePoint);
 	}
@@ -117,8 +117,10 @@ class AtomContentAndSchemaValidationTest {
 	void customer_entry_wraps_the_resource_in_content() throws Exception {
 		CustomerAtomEntryDto entry = new CustomerAtomEntryDto("urn:uuid:a3a0d3c4-7c8e-5a8b-9a39-000000000002",
 				"Customer", TIME, TIME,
-				List.of(new LinkDto("self", BASE + "/RetailCustomer/1/Customer/2", "cust-entry/Customer"),
-						new LinkDto("up", BASE + "/RetailCustomer/1/Customer", "cust-feed/Customer")),
+				List.of(new LinkDto("self", BASE + "/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer/"
+								+ "a3a0d3c4-7c8e-5a8b-9a39-000000000002", "cust-entry/Customer"),
+						new LinkDto("up", BASE + "/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer",
+								"cust-feed/Customer")),
 				new CustomerDto());
 
 		assertThat(marshal(entry, CustomerAtomEntryDto.class))

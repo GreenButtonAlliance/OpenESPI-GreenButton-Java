@@ -60,7 +60,7 @@ class EspiXmlCaptureFilterTest {
     @Test
     @DisplayName("captures an XML resource response under a per-run sub-dir and passes the body through")
     void capturesXmlResponse(@TempDir Path dir) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/espi/1_1/resource/UsagePoint/503888");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/espi/1_1/resource/UsagePoint/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         new EspiXmlCaptureFilter(true, dir.toString())
@@ -69,7 +69,7 @@ class EspiXmlCaptureFilterTest {
         List<Path> files = xmlFiles(dir);
         assertThat(files).hasSize(1);
         Path captured = files.get(0);
-        assertThat(captured.getFileName().toString()).isEqualTo("GET_UsagePoint_503888.xml");
+        assertThat(captured.getFileName().toString()).isEqualTo("GET_UsagePoint_3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15.xml");
         assertThat(captured.getParent().getFileName().toString()).startsWith("run-");
         assertThat(Files.readString(captured)).isEqualTo(XML);
         // body is still delivered to the client
@@ -151,7 +151,7 @@ class EspiXmlCaptureFilterTest {
     @Test
     @DisplayName("#316: a row-level AccessDeniedException, wrapped by the DispatcherServlet, is recorded as a 403, not a 500")
     void capturesAccessDeniedAs403(@TempDir Path dir) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/espi/1_1/resource/Batch/Subscription/1");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93");
         MockHttpServletResponse response = new MockHttpServletResponse();
         jakarta.servlet.ServletException failure = new jakarta.servlet.ServletException("Request processing failed",
                 new org.springframework.security.access.AccessDeniedException("Not this token's subscription"));
@@ -187,7 +187,7 @@ class EspiXmlCaptureFilterTest {
     @Test
     @DisplayName("#247: a 4xx/5xx response writes an .error.txt with the status and body, not an .xml")
     void captures4xxResponse(@TempDir Path dir) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/espi/1_1/resource/Authorization/42");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/espi/1_1/resource/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         new EspiXmlCaptureFilter(true, dir.toString()).doFilter(request, response, (req, res) -> {

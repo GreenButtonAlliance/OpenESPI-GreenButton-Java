@@ -161,7 +161,7 @@ class NotificationServiceImplWireContractTest {
 		NotificationServiceImpl service =
 				new NotificationServiceImpl(RestClient.builder(), null, null, null);
 		assertThat(org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-				() -> service.notifyBatchList("  ", java.util.List.of("http://x/Subscription/1"))))
+				() -> service.notifyBatchList("  ", java.util.List.of("http://x/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93"))))
 				.hasMessageContaining("notification URL");
 	}
 

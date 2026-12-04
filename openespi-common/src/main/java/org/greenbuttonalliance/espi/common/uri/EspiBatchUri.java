@@ -92,7 +92,8 @@ public final class EspiBatchUri {
 
 	/**
 	 * Return the path segment immediately following {@code marker}, tolerant of deeper path segments and
-	 * query/fragment suffixes — e.g. {@code .../Batch/Subscription/42/UsagePoint/7?x=1} yields {@code 42}.
+	 * query/fragment suffixes — e.g. {@code .../Batch/Subscription/{subscriptionId}/UsagePoint/{usagePointId}?x=1}
+	 * yields {@code {subscriptionId}}.
 	 * Returns empty when the marker is absent or the id segment is empty.
 	 */
 	static Optional<String> idAfter(String uri, String marker) {

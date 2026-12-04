@@ -47,7 +47,7 @@ class BatchListXmlCodecTest {
 	@Test
 	@DisplayName("marshals to the ESPI BatchList root element and namespace (prefix-agnostic)")
 	void marshalProducesEspiBatchList() throws Exception {
-		String uri = EspiBatchUri.batchSubscription(BASE, "503888");
+		String uri = EspiBatchUri.batchSubscription(BASE, "5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93");
 		String xml = BatchListXmlCodec.marshal(new BatchListDto(List.of(uri)));
 
 		// The XML prefix (espi: vs default) is insignificant; the contract is the qualified name.
@@ -65,7 +65,7 @@ class BatchListXmlCodecTest {
 	@DisplayName("marshal then unmarshal round-trips the resource list")
 	void roundTrips() {
 		List<String> resources = List.of(
-				EspiBatchUri.batchSubscription(BASE, "503888"),
+				EspiBatchUri.batchSubscription(BASE, "5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93"),
 				EspiBatchUri.batchBulk(BASE, "BULK_1"));
 
 		BatchListDto parsed = BatchListXmlCodec.unmarshal(
@@ -83,10 +83,10 @@ class BatchListXmlCodecTest {
 
 		assertThat(parsed.getResources())
 				.singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
-				.contains("/Batch/Subscription/503888")
+				.contains("/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93")
 				.contains("published-min=")
 				.satisfies(uri ->
-						assertThat(EspiBatchUri.subscriptionId(uri)).contains("503888"));
+						assertThat(EspiBatchUri.subscriptionId(uri)).contains("5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93"));
 	}
 
 	@Test

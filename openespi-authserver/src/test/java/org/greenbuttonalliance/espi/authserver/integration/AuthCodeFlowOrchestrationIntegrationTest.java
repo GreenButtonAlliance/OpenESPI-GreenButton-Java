@@ -140,7 +140,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		UUID customerSubscriptionId = UUID.randomUUID();
 		String resourceUri = "https://dc.example/Subscription/" + resourceSubscriptionId;
 		String authorizationUri = "https://dc.example/Authorization/" + authorizationId;
-		String customerResourceUri = "https://dc.example/RetailCustomer/42/Customer/" + customerSubscriptionId;
+		String customerResourceUri = "https://dc.example/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer/" + customerSubscriptionId;
 		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(
 				authorizationId, resourceSubscriptionId, customerSubscriptionId,
 				resourceUri, authorizationUri, customerResourceUri));
@@ -251,7 +251,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		delegationStateService.save(correlationId, clientId, REDIRECT_URI, "tp-state-" + suffix, requested);
 		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(
 				UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-				"https://dc.example/Subscription/211", "https://dc.example/Authorization/211", null));
+				"https://dc.example/Subscription/2b6f8d14-7a3e-5c95-8f21-9e4c6a1d3b78",
+						"https://dc.example/Authorization/4f9c2e67-1b5a-5d38-9e46-7a3c8f2d1b94", null));
 
 		Instant now = Instant.now();
 		String handoff = codec.encode(SignedHandoff.Return.of(
@@ -349,7 +350,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		UUID resourceSubscriptionId = UUID.randomUUID();
 		String resourceUri = "https://dc.example/Batch/Subscription/" + resourceSubscriptionId;
 		String authorizationUri = "https://dc.example/Authorization/" + authorizationId;
-		String customerResourceUri = "https://dc.example/Batch/RetailCustomer/42";
+		String customerResourceUri = "https://dc.example/Batch/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9";
 		// A second provision (if the bug re-triggers it) would hand back DIFFERENT resources — exactly
 		// what a non-idempotent DC does — so the refreshed URIs would visibly change.
 		when(backchannelClient.provision(any()))
@@ -358,7 +359,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.thenReturn(new BackchannelResponse(UUID.randomUUID(), UUID.randomUUID(), null,
 						"https://dc.example/Batch/Subscription/second",
 						"https://dc.example/Authorization/second",
-						"https://dc.example/Batch/RetailCustomer/42"));
+						"https://dc.example/Batch/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9"));
 
 		String code = obtainAuthorizationCode(correlationId, UUID.randomUUID());
 
@@ -470,8 +471,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				java.security.MessageDigest.getInstance("SHA-256")
 						.digest(verifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
 		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(UUID.randomUUID(),
-				UUID.randomUUID(), UUID.randomUUID(), "https://dc.example/Subscription/1",
-				"https://dc.example/Authorization/1", "https://dc.example/RetailCustomer/42/Customer/1"));
+				UUID.randomUUID(), UUID.randomUUID(), "https://dc.example/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93",
+				"https://dc.example/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35", "https://dc.example/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer/8e4b1d72-5a9c-5f03-b6e2-2c7a9d4f1e68"));
 
 		// 1) Outbound: the Third Party's request, with its S256 challenge, is delegated with the challenge.
 		java.net.URI authorizeUri = org.springframework.web.util.UriComponentsBuilder.fromPath("/oauth2/authorize")
@@ -545,8 +546,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		String tpState = "tp-state-335-" + suffix;
 		registerClient(clientId, clientSecret);
 		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(UUID.randomUUID(),
-				UUID.randomUUID(), UUID.randomUUID(), "https://dc.example/Subscription/1",
-				"https://dc.example/Authorization/1", "https://dc.example/RetailCustomer/42/Customer/1"));
+				UUID.randomUUID(), UUID.randomUUID(), "https://dc.example/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93",
+				"https://dc.example/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35", "https://dc.example/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer/8e4b1d72-5a9c-5f03-b6e2-2c7a9d4f1e68"));
 
 		// 1) Outbound, without redirect_uri.
 		java.net.URI authorizeUri = org.springframework.web.util.UriComponentsBuilder.fromPath("/oauth2/authorize")
@@ -758,8 +759,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		delegationStateService.save(monthlyId, clientId, REDIRECT_URI, "tp-m-" + suffix, SCOPE);
 		delegationStateService.save(dailyId, clientId, REDIRECT_URI, "tp-d-" + suffix, daily);
 		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(UUID.randomUUID(),
-				UUID.randomUUID(), UUID.randomUUID(), "https://dc.example/Subscription/1",
-				"https://dc.example/Authorization/1", "https://dc.example/RetailCustomer/42/Customer/1"));
+				UUID.randomUUID(), UUID.randomUUID(), "https://dc.example/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93",
+				"https://dc.example/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35", "https://dc.example/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer/8e4b1d72-5a9c-5f03-b6e2-2c7a9d4f1e68"));
 
 		// Both tabs return from the DC before either follows its replay.
 		MvcResult monthlyContinue = mockMvc.perform(get("/oauth2/authorize/continue")

@@ -83,7 +83,7 @@ class GrantBackchannelTokenCustomizerTest {
 				AUTH_ID, RES_SUB_ID, CUST_SUB_ID,
 				"https://dc.example/Subscription/" + RES_SUB_ID,
 				"https://dc.example/Authorization/" + AUTH_ID,
-				"https://dc.example/RetailCustomer/42/Customer/" + CUST_SUB_ID));
+				"https://dc.example/RetailCustomer/" + CUSTOMER + "/Customer/" + CUST_SUB_ID));
 
 		OAuth2TokenClaimsContext ctx = buildContext(auth);
 		customizer.customize(ctx);
@@ -106,7 +106,7 @@ class GrantBackchannelTokenCustomizerTest {
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_AUTHORIZATION_URI,
 						"https://dc.example/Authorization/" + AUTH_ID)
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI,
-						"https://dc.example/RetailCustomer/42/Customer/" + CUST_SUB_ID);
+						"https://dc.example/RetailCustomer/" + CUSTOMER + "/Customer/" + CUST_SUB_ID);
 		// *_id claims removed in #160 — consumers parse ids from the canonical URIs (EspiBatchUri).
 	}
 
@@ -190,7 +190,7 @@ class GrantBackchannelTokenCustomizerTest {
 				AUTH_ID, RES_SUB_ID, CUST_SUB_ID,
 				"https://dc.example/Subscription/" + RES_SUB_ID,
 				"https://dc.example/Authorization/" + AUTH_ID,
-				"https://dc.example/RetailCustomer/9/Customer/" + CUST_SUB_ID));
+				"https://dc.example/RetailCustomer/c64a54b8-6a8f-5cd1-b9f7-85cf4f24ed79/Customer/" + CUST_SUB_ID));
 
 		OAuth2TokenClaimsContext ctx = buildContext(auth);
 		customizer.customize(ctx);
@@ -198,7 +198,7 @@ class GrantBackchannelTokenCustomizerTest {
 		assertThat(ctx.getClaims().build().getClaims())
 				.containsKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new))
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI,
-						"https://dc.example/RetailCustomer/9/Customer/" + CUST_SUB_ID);
+						"https://dc.example/RetailCustomer/c64a54b8-6a8f-5cd1-b9f7-85cf4f24ed79/Customer/" + CUST_SUB_ID);
 	}
 
 	@Test
@@ -238,7 +238,7 @@ class GrantBackchannelTokenCustomizerTest {
 		Map<String, Object> priorClaims = Map.of(
 				GrantBackchannelTokenCustomizer.CLAIM_RESOURCE_URI, "https://dc.example/Batch/Subscription/" + RES_SUB_ID,
 				GrantBackchannelTokenCustomizer.CLAIM_AUTHORIZATION_URI, "https://dc.example/Authorization/" + AUTH_ID,
-				GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI, "https://dc.example/Batch/RetailCustomer/42",
+				GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI, "https://dc.example/Batch/RetailCustomer/" + CUSTOMER,
 				"unrelated", "not-copied");
 		OAuth2AccessToken prior = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "old-token",
 				Instant.now().minusSeconds(60), Instant.now().plusSeconds(60));
@@ -257,7 +257,7 @@ class GrantBackchannelTokenCustomizerTest {
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_AUTHORIZATION_URI,
 						"https://dc.example/Authorization/" + AUTH_ID)
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI,
-						"https://dc.example/Batch/RetailCustomer/42")
+						"https://dc.example/Batch/RetailCustomer/" + CUSTOMER)
 				.doesNotContainKey("unrelated");
 	}
 

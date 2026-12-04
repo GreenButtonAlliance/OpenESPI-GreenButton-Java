@@ -53,10 +53,10 @@ import java.util.Set;
  * <pre>
  *   dev-xml-capture/
  *     run-20260605-231007-413/
- *       GET_UsagePoint_503888.xml
+ *       GET_UsagePoint_3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15.xml
  *       GET_Customer.xml
  *     run-20260605-233512-088/
- *       GET_UsagePoint_503888.xml
+ *       GET_UsagePoint_3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15.xml
  * </pre>
  * <p>Per-run sub-dirs (rather than a flat overwrite) let you {@code diff -r} the output of one run
  * against another to see the effect of a change. Within a run, filenames are stable per
@@ -213,7 +213,7 @@ public class EspiXmlCaptureFilter extends OncePerRequestFilter {
         }
     }
 
-    /** Stable per-run filename from the request, e.g. {@code GET_UsagePoint_503888.xml}. */
+    /** Stable per-run filename from the request, e.g. {@code GET_UsagePoint_3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15.xml}. */
     private String fileName(HttpServletRequest request, String suffix) {
         String path = request.getRequestURI();
         int idx = path.indexOf(RESOURCE_PATH);

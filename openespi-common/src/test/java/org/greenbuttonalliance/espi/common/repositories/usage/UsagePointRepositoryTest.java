@@ -299,7 +299,7 @@ class UsagePointRepositoryTest extends BaseRepositoryTest {
             flushAndClear();
 
             // Act - Test the query method with a non-existent href (should return empty)
-            Optional<UsagePointEntity> result = usagePointRepository.findByRelatedHref("/espi/1_1/resource/MeterReading/456");
+            Optional<UsagePointEntity> result = usagePointRepository.findByRelatedHref("/espi/1_1/resource/MeterReading/6a1e9c47-2b8d-5e13-a7f4-3c9d1b5e8a20");
 
             // Assert - Should return empty since no usage point has this related href
             assertThat(result).isEmpty();

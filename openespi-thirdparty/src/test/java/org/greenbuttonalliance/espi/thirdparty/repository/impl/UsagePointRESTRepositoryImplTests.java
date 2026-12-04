@@ -50,7 +50,7 @@ import static org.mockito.Mockito.when;
  */
 class UsagePointRESTRepositoryImplTests {
 
-	private static final String RESOURCE_URI = "https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/1";
+	private static final String RESOURCE_URI = "https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
 	private static final UUID USAGE_POINT_ID = UUID.fromString("07171718-b165-522a-b413-11d9eeb1ca43");
 	/** A Third Party user's RetailCustomer id: a UUID v5 (#368). */
 	private static final UUID RETAIL_CUSTOMER = UUID.fromString("5f08c1a0-e31f-5359-8e06-559757f698ea");
@@ -61,11 +61,11 @@ class UsagePointRESTRepositoryImplTests {
 			   <id>urn:uuid:3f1c2b2e-9d3a-5b1e-8f0e-000000000001</id>
 			   <title>Green Button Usage Feed</title>
 			   <updated>2026-01-01T00:00:00Z</updated>
-			   <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/1" type="espi-entry/Subscription"/>
+			   <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93" type="espi-entry/Subscription"/>
 			   <entry>
 			      <id>urn:uuid:07171718-b165-522a-b413-11d9eeb1ca43</id>
-			      <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/1/UsagePoint/1" type="espi-entry/UsagePoint"/>
-			      <link rel="up" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/1/UsagePoint" type="espi-feed/UsagePoint"/>
+			      <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43" type="espi-entry/UsagePoint"/>
+			      <link rel="up" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint" type="espi-feed/UsagePoint"/>
 			      <title>UsagePoint</title>
 			      <content>
 			         <espi:UsagePoint>
@@ -77,8 +77,8 @@ class UsagePointRESTRepositoryImplTests {
 			   </entry>
 			   <entry>
 			      <id>urn:uuid:41a6bd77-3d03-59c4-9ab2-65f2cb09b1ed</id>
-			      <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/1/UsagePoint/1/MeterReading/2" type="espi-entry/MeterReading"/>
-			      <link rel="up" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/1/UsagePoint/1/MeterReading" type="espi-feed/MeterReading"/>
+			      <link rel="self" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/MeterReading/41a6bd77-3d03-59c4-9ab2-65f2cb09b1ed" type="espi-entry/MeterReading"/>
+			      <link rel="up" href="https://dc.example/DataCustodian/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/MeterReading" type="espi-feed/MeterReading"/>
 			      <title>MeterReading</title>
 			      <content>
 			         <espi:MeterReading/>

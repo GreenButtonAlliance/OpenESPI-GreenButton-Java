@@ -56,7 +56,8 @@ contract above (#160) is the ESPI-standard companion; together they are "#150".
 | `backchannel-subscription-response.json` | DC → AS `201` response | AS consumer / DC provider |
 
 - Request fields: `correlation_id`, `client_id`, `granted_scope` (ESPI `FB=...` grammar),
-  `retail_customer_id`, `selected_usage_point_ids`.
+  `retail_customer_id`, `selected_usage_point_ids`. `retail_customer_id` is a JSON string holding
+  the RetailCustomer's lowercase UUID v5 id (#368); a number is refused with 400.
 - Response fields: `authorization_id`, `resource_subscription_id`, `customer_subscription_id`,
   `resource_uri`, `authorization_uri`, `customer_resource_uri`. The three `*_uri` fields are the
   canonical `Batch/...` / `Authorization/...` forms built by `EspiBatchUri`; the AS surfaces these

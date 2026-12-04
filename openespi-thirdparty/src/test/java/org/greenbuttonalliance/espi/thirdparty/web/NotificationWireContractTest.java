@@ -52,10 +52,10 @@ class NotificationWireContractTest {
 
 		assertThat(batchList.getResources())
 				.singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
-				.contains("/Batch/Subscription/503888")
+				.contains("/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93")
 				.contains("published-min=")
 				.satisfies(uri ->
-						assertThat(EspiBatchUri.subscriptionId(uri)).contains("503888"));
+						assertThat(EspiBatchUri.subscriptionId(uri)).contains("5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93"));
 	}
 
 	/** Resolve repo-root {@code contracts/} whether tests run from the module dir or the repo root. */
