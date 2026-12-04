@@ -219,7 +219,17 @@ public class RetailCustomerController {
 		if (form.getPassword() != null && !form.getPassword().isBlank()) {
 			existing.setPassword(customerPasswordEncoder.encode(form.getPassword()));
 		}
-		service.save(existing);
+		try {
+			service.save(existing);
+		}
+		catch (DataIntegrityViolationException e) {
+			// The unique username: the exception's message names the constraint's values, so never log or show it.
+			result.rejectValue("username", "username.duplicate", "That username is already taken");
+			model.put("formAction", "/custodian/retailcustomers/" + retailCustomerId + "/update");
+			model.put("editMode", true);
+			model.put("partyId", existing.getPartyId());
+			return "custodian/retailcustomers/form";
+		}
 		return "redirect:/custodian/retailcustomers";
 	}
 

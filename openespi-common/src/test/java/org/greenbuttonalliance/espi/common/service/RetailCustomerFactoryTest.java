@@ -71,6 +71,14 @@ class RetailCustomerFactoryTest {
 				.containsExactly(UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96"), "1000123");
 	}
 
+	/** A customer's username is cleaned as an account's is, so a pasted "jsmith " can still log in (PR #378). */
+	@Test
+	void customerStoresTheNormalizedUsername() {
+		RetailCustomerEntity customer = factory.customer("1000123", " jsmith ", "John", "Smith", null);
+
+		assertThat(customer.getUsername()).isEqualTo("jsmith");
+	}
+
 	@Test
 	void anAccountKeyIsStoredAsDerived() {
 		RetailCustomerEntity admin = factory.account("dc-admin ", "DC", "Admin", null,

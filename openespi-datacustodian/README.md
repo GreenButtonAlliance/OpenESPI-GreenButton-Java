@@ -60,14 +60,17 @@ mvn clean install -DskipTests
 ### Run Application
 
 ```bash
-# Start with MySQL (default)
+# Start with MySQL (the spring-boot:run default, set by spring-boot.run.profiles in the pom)
 mvn spring-boot:run
 
 # Start with PostgreSQL
-mvn spring-boot:run -Pdev-postgresql
+mvn spring-boot:run -Dspring-boot.run.profiles=dev-postgresql
 
 # Start with H2 (local development)
-mvn spring-boot:run -Plocal
+mvn spring-boot:run -Dspring-boot.run.profiles=local
+
+# A packaged jar has no default profile (#368): set SPRING_PROFILES_ACTIVE (or --spring.profiles.active),
+# or it refuses to start rather than run a dev profile with the committed dev id secret.
 ```
 
 The application will be available at: **http://localhost:8080**

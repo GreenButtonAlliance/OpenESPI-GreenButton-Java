@@ -69,11 +69,19 @@ final class ProfileConfig {
 	 */
 	static StandardEnvironment load(String profile) {
 		StandardEnvironment environment = new StandardEnvironment();
-		// As SpringApplication does: Boot's conversions (e.g. "read-only" -> Access.READ_ONLY).
-		environment.setConversionService(new ApplicationConversionService());
 		environment.getPropertySources().addFirst(
 				new MapPropertySource("profile under test", Map.of("spring.profiles.active", profile)));
+		return resolve(environment);
+	}
 
+	/** The configuration of a packaged jar started with no profile set (#368: it must not pick a dev profile). */
+	static StandardEnvironment loadWithoutProfile() {
+		return resolve(new StandardEnvironment());
+	}
+
+	private static StandardEnvironment resolve(StandardEnvironment environment) {
+		// As SpringApplication does: Boot's conversions (e.g. "read-only" -> Access.READ_ONLY).
+		environment.setConversionService(new ApplicationConversionService());
 		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
 				new DefaultBootstrapContext());
 		PropertiesEndpointAccessResolver access = new PropertiesEndpointAccessResolver(environment);

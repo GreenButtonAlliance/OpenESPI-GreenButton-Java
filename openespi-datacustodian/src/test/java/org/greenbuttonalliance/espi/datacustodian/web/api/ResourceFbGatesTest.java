@@ -117,7 +117,8 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 
 	@Test
 	void aNonUuidRetailCustomerPathSegmentIs400() throws Exception {
-		mockMvc.perform(get(R + "/RetailCustomer/42/UsagePoint/" + USAGE_POINT + "/MeterReading")
+		// A 48-bit number, not a UUID: the old Long form of the id (#368)
+		mockMvc.perform(get(R + "/RetailCustomer/169482659385044/UsagePoint/" + USAGE_POINT + "/MeterReading")
 						.with(bearer("SCOPE_DataCustodian_Admin_Access")))
 				.andExpect(status().isBadRequest());
 	}

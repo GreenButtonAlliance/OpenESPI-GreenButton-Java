@@ -25,6 +25,7 @@ import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.greenbuttonalliance.espi.thirdparty.web.BaseController;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
@@ -43,6 +44,10 @@ import java.util.UUID;
 @Controller
 @PreAuthorize("hasRole('ROLE_CUSTODIAN')")
 public class RetailCustomerController extends BaseController {
+
+	/** The entity's {@code @Size} bounds on the username. */
+	private static final int USERNAME_MIN = 4;
+	private static final int USERNAME_MAX = 30;
 
 	@Autowired
 	private RetailCustomerService service;
@@ -112,7 +117,10 @@ public class RetailCustomerController extends BaseController {
 			service.save(retailCustomer);
 			return "redirect:/custodian/retailcustomers";
 		}
-		catch (Exception e) {
+		catch (DataIntegrityViolationException e) {
+			// The key was checked above, so this is the unique username. The exception's message names the
+			// constraint's values: never log or show it.
+			result.rejectValue("username", "username.duplicate", "That username is already taken");
 			return "retailcustomers/form";
 		}
 	}
@@ -141,6 +149,14 @@ public class RetailCustomerController extends BaseController {
 		public void validate(Object target, Errors errors) {
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "username",
 					"field.required", "Username is required");
+			// The entity's username bounds, checked here so that a long username is a form error rather than a
+			// failed save (as on the DC form, #368)
+			String username = ((RetailCustomerEntity) target).getUsername();
+			if (username != null && !username.isBlank()
+					&& (username.trim().length() < USERNAME_MIN || username.trim().length() > USERNAME_MAX)) {
+				errors.rejectValue("username", "field.size",
+						"Username must be between " + USERNAME_MIN + " and " + USERNAME_MAX + " characters");
+			}
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "password",
 					"field.required", "Password is required");
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "firstName",

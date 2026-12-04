@@ -54,7 +54,9 @@ public class RetailCustomerFactory {
 			throw new IllegalArgumentException(
 					"a billing partyId cannot start with \"" + ACCOUNT_PARTY_ID_PREFIX + "\"");
 		}
-		return create(partyId, username, firstName, lastName, email, RetailCustomerEntity.ROLE_USER);
+		// The username is cleaned as an account's is, so a pasted "jsmith " is stored as "jsmith" and can log in
+		return create(partyId, CustodianIdGenerator.normalizePartyId(username), firstName, lastName, email,
+				RetailCustomerEntity.ROLE_USER);
 	}
 
 	/**

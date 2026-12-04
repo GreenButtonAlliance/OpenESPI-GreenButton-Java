@@ -182,6 +182,28 @@ class RetailCustomerControllerPartyIdTest {
 				.containsExactly(RetailCustomerEntity.ROLE_USER, RetailCustomerEntity.ROLE_CUSTODIAN);
 	}
 
+	/** Renaming to a username another row holds is a form error, not a 500 (PR #378 review, pre-existing). */
+	@Test
+	void editToATakenUsernameIsAUsernameErrorWithoutTheDatabaseMessage(CapturedOutput output) throws Exception {
+		mockMvc.perform(create("pid-taken-a", "4800000000333"))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+		mockMvc.perform(create("pid-taken-b", "4800000000222"))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+		UUID id = ids.retailCustomerId("4800000000333");
+
+		MvcResult result = mockMvc.perform(update(id, "pid-taken-b", RetailCustomerEntity.ROLE_USER))
+				.andExpect(status().isOk())
+				.andExpect(view().name(FORM_VIEW))
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "username"))
+				.andReturn();
+
+		assertThat(errorsOf(result).getFieldError("username").getDefaultMessage())
+				.isEqualTo("That username is already taken");
+		assertThat(output.getAll()).doesNotContain("4800000000333");
+		assertThat(repository.findById(id))
+				.hasValueSatisfying(saved -> assertThat(saved.getUsername()).isEqualTo("pid-taken-a"));
+	}
+
 	@Test
 	void editIgnoresASubmittedPartyId() throws Exception {
 		mockMvc.perform(create("pid-edit", "4800000000888"))
@@ -203,7 +225,8 @@ class RetailCustomerControllerPartyIdTest {
 
 	@Test
 	void aNonUuidRetailCustomerPathSegmentIs400() throws Exception {
-		mockMvc.perform(post("/custodian/retailcustomers/42/delete").with(csrf()))
+		// A 48-bit number, not a UUID: the old Long form of the id (#368)
+		mockMvc.perform(post("/custodian/retailcustomers/169482659385044/delete").with(csrf()))
 				.andExpect(status().isBadRequest());
 	}
 

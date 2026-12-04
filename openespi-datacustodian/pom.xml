@@ -40,6 +40,12 @@
         Data Custodian (Utility) Resource Server implementation with Spring Boot 4
     </description>
 
+    <properties>
+        <!-- The Spring profile `mvn spring-boot:run` uses unless -Dspring-boot.run.profiles=<name> is given.
+             Only spring-boot:run reads it: a packaged jar has no default profile (#368). -->
+        <spring-boot.run.profiles>dev-mysql</spring-boot.run.profiles>
+    </properties>
+
     <profiles>
         <!-- Development MySQL Profile -->
         <profile>

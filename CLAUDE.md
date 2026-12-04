@@ -41,8 +41,9 @@ mvn install -DskipTests -pl <module> -am && mvn verify -pl <module>
 
 ### Run Applications
 ```bash
-# Data Custodian (default: dev-mysql profile)
+# Data Custodian (spring-boot:run defaults to dev-mysql via the pom's spring-boot.run.profiles; the TP's is local)
 cd openespi-datacustodian && mvn spring-boot:run
+# A packaged DC or TP jar has no default profile (#368): set SPRING_PROFILES_ACTIVE, or it refuses to start
 
 # With specific profile
 cd openespi-datacustodian && mvn spring-boot:run -Dspring-boot.run.profiles=dev-postgresql
@@ -181,7 +182,7 @@ DTOs mirror ESPI XML schema structure and are used exclusively for XML represent
 
 ### Spring Profiles
 Application behavior is controlled via Spring profiles:
-- `dev-mysql` - MySQL development (default)
+- `dev-mysql` - MySQL development (the DC's `mvn spring-boot:run` default; a packaged jar has no default profile, #368)
 - `dev-postgresql` - PostgreSQL development
 - `local` - Local development settings
 - `docker` - Docker container deployment

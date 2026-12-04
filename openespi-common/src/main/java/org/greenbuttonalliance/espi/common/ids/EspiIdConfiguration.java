@@ -63,8 +63,9 @@ public class EspiIdConfiguration {
 					+ " datacustodian.example.com (no scheme, path, port or spaces)");
 		}
 		if (EspiIdProperties.DEV_NAME_SECRET.equals(properties.nameSecret())) {
-			// A deployment that forgets SPRING_PROFILES_ACTIVE runs the DC's dev-mysql or the TP's local default,
-			// and a mixed set such as prod,local is still a deployment: every active profile must be a dev one.
+			// A jar started without SPRING_PROFILES_ACTIVE has no active profile (the DC and TP set no default in
+			// application.yml; only `mvn spring-boot:run` defaults to a dev profile), so it is refused here. A mixed
+			// set such as prod,local is still a deployment: every active profile must be a dev one.
 			if (activeProfiles.length == 0
 					|| !Arrays.stream(activeProfiles).allMatch(EspiIdProperties.DEV_PROFILES::contains)) {
 				throw new IllegalStateException("espi.ids.name-secret is the committed dev secret, which is allowed"

@@ -110,6 +110,35 @@ class RetailCustomerControllerTest {
 		assertThat(saved.getValue().getEnabled()).isFalse();
 	}
 
+	/** The entity allows 4 to 30 characters: the form says so instead of failing at the save (PR #378 review). */
+	@Test
+	void aTooLongUsernameIsAUsernameError() {
+		RetailCustomerEntity form = form("u".repeat(31));
+		BindingResult errors = errors(form);
+
+		new RetailCustomerController.RetailCustomerValidator().validate(form, errors);
+
+		assertThat(errors.getFieldError("username")).isNotNull()
+				.satisfies(error -> assertThat(error.getDefaultMessage()).isEqualTo(
+						"Username must be between 4 and 30 characters"));
+	}
+
+	/** A failed save re-renders the form with a username error, never the exception's text (PR #378 review). */
+	@Test
+	void aFailedSaveIsAUsernameErrorWithoutTheExceptionText(CapturedOutput output) {
+		when(service.save(any())).thenThrow(
+				new org.springframework.dao.DataIntegrityViolationException("Duplicate entry 'user:alice'"));
+		RetailCustomerEntity form = form("alice");
+		BindingResult errors = errors(form);
+
+		String view = controller.create(form, errors);
+
+		assertThat(view).isEqualTo("retailcustomers/form");
+		assertThat(errors.getFieldError("username")).isNotNull()
+				.satisfies(error -> assertThat(error.getDefaultMessage()).isEqualTo("That username is already taken"));
+		assertThat(output.getAll()).doesNotContain("Duplicate entry");
+	}
+
 	@Test
 	void aDuplicateAccountIsRefusedBeforeTheSaveWithoutNamingIt(CapturedOutput output) {
 		when(service.findById(IDS.retailCustomerId("user:alice"))).thenReturn(form("alice"));
