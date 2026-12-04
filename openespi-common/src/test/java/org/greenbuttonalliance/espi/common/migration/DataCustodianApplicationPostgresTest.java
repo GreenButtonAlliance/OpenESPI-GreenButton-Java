@@ -45,7 +45,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * running in a Docker container, and that Flyway migrations execute correctly with the new
  * vendor-specific migration structure.
  */
-@SpringBootTest(classes = { TestApplication.class })
+// test-postgres has no profile file (#374 renames it), so the id properties (#368) are given here.
+@SpringBootTest(classes = { TestApplication.class }, properties = {
+		"espi.ids.custodian-domain=datacustodian.dev.invalid",
+		"espi.ids.name-secret=dev-only-espi-ids-name-secret-not-for-deployment" })
 @ActiveProfiles("test-postgres")
 @Testcontainers
 @DisplayName("PostgreSQL Test Container Integration Tests")

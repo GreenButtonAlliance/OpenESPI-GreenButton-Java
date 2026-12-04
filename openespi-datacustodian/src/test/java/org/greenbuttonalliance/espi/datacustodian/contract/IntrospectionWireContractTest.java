@@ -56,9 +56,12 @@ class IntrospectionWireContractTest {
 		assertFbGrammarOnlyScope(c.get("scope").asString(), 4, 5, 15);
 
 		// Consumer parses ids out of the canonical Batch URIs (the contract).
-		assertThat(EspiBatchUri.subscriptionId(c.get("resourceURI").asString())).contains("503888");
-		assertThat(EspiBatchUri.authorizationId(c.get("authorizationURI").asString())).contains("503888");
-		assertThat(EspiBatchUri.retailCustomerId(c.get("customerResourceURI").asString())).contains("503888");
+		assertThat(EspiBatchUri.subscriptionId(c.get("resourceURI").asString()))
+				.contains("5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93");
+		assertThat(EspiBatchUri.authorizationId(c.get("authorizationURI").asString()))
+				.contains("9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35");
+		assertThat(EspiBatchUri.retailCustomerId(c.get("customerResourceURI").asString()))
+				.contains("89b48a80-4453-5af4-beec-f80e151886f9");
 	}
 
 	@Test

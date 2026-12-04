@@ -118,7 +118,7 @@ public class MeterReadingController {
     )
     public ResponseEntity<byte[]> getUsagePointMeterReadings(
             @Parameter(description = "Identifier of the Retail Customer", required = true)
-            @PathVariable Long retailCustomerId,
+            @PathVariable UUID retailCustomerId,
             @Parameter(description = "Unique identifier of the Usage Point", required = true)
             @PathVariable UUID usagePointId,
             Authentication authentication) {

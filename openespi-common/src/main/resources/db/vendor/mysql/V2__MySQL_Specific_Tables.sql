@@ -148,7 +148,7 @@ CREATE TABLE usage_points
     service_priority          VARCHAR(32),                            -- 21. servicePriority (Phase 16a)
 
     -- Foreign key relationships
-    retail_customer_id        BIGINT,
+    retail_customer_id        CHAR(36),
     service_delivery_point_id BIGINT,
     local_time_parameters_id  CHAR(36),
     subscription_id           CHAR(36),
@@ -563,7 +563,11 @@ CREATE TABLE line_items
 -- Used to correlate UsagePoint energy data to individual users
 CREATE TABLE retail_customers
 (
-    id                     BIGINT AUTO_INCREMENT PRIMARY KEY,
+    -- UUID v5 of party_id in the custodian namespace, assigned by the application (#368)
+    id                     CHAR(36) PRIMARY KEY,
+    -- Permanent key the id is derived from: billing party id, or 'user:' + username (#368); never updated
+    -- Binary collation: compared case-sensitively, as in Java and PostgreSQL (each case derives a different id)
+    party_id               VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE,
 
     -- Application correlation fields
     username               VARCHAR(255) UNIQUE,
@@ -584,17 +588,17 @@ CREATE TABLE retail_customers
 CREATE INDEX idx_retail_customer_username ON retail_customers (username);
 
 -- Add foreign key constraint for authorizations.retail_customer_id
--- (Column type changed to BIGINT in V1, FK constraint added here after retail_customers table exists)
+-- (CHAR(36) column created in V1, FK constraint added here after retail_customers table exists)
 ALTER TABLE authorizations ADD CONSTRAINT fk_authorization_retail_customer
     FOREIGN KEY (retail_customer_id) REFERENCES retail_customers (id) ON DELETE CASCADE;
 
 -- Add foreign key constraint for subscriptions.retail_customer_id
--- (Column type changed to BIGINT in V1, FK constraint added here after retail_customers table exists)
+-- (CHAR(36) column created in V1, FK constraint added here after retail_customers table exists)
 ALTER TABLE subscriptions ADD CONSTRAINT fk_subscription_retail_customer
     FOREIGN KEY (retail_customer_id) REFERENCES retail_customers (id) ON DELETE CASCADE;
 
 -- Add foreign key constraint for usage_points.retail_customer_id
--- (Column type changed to BIGINT, FK constraint added here after retail_customers table is created)
+-- (CHAR(36) column, FK constraint added here after retail_customers table is created)
 ALTER TABLE usage_points ADD CONSTRAINT fk_usage_point_retail_customer
     FOREIGN KEY (retail_customer_id) REFERENCES retail_customers (id) ON DELETE CASCADE;
 

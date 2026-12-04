@@ -50,7 +50,7 @@ public record SubscriptionProvisionRequest(
 		@NotBlank String grantedScope,
 
 		@JsonProperty("retail_customer_id")
-		@NotNull Long retailCustomerId,
+		@NotNull UUID retailCustomerId,
 
 		@JsonProperty("selected_usage_point_ids")
 		List<UUID> selectedUsagePointIds

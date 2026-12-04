@@ -95,7 +95,7 @@ class SubscriptionClientTest {
 			"https://dc.example/espi/../other/Batch/Subscription/abc",
 			"https://dc.example/espi/1_1/resource/UsagePoint/abc",
 			"https://dc.example/espi/1_1/resource/Batch/Subscription/",
-			"https://dc.example/espi/1_1/resource/Batch/Subscription/abc/../../RetailCustomer/5/UsagePoint",
+			"https://dc.example/espi/1_1/resource/Batch/Subscription/abc/../../RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/UsagePoint",
 			"https://dc.example/espi/1_1/resource/Batch/Subscription/abc/UsagePoint",
 			"https://dc.example/espi/1_1/resource/Batch/Subscription/abc?published-min=2020-01-01T00:00:00Z",
 			"https://dc.example/espi/1_1/resource/Batch/Subscription/abc#frag",

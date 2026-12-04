@@ -20,11 +20,15 @@
 package org.greenbuttonalliance.espi.thirdparty.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.greenbuttonalliance.espi.thirdparty.web.BaseController;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
 import org.springframework.validation.BindingResult;
@@ -36,12 +40,24 @@ import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.Valid;
 
+import java.util.UUID;
+
 @Controller
 @PreAuthorize("hasRole('ROLE_CUSTODIAN')")
 public class RetailCustomerController extends BaseController {
 
+	/** The entity's {@code @Size} bounds on the username. */
+	private static final int USERNAME_MIN = 4;
+	private static final int USERNAME_MAX = 30;
+
 	@Autowired
 	private RetailCustomerService service;
+
+	@Autowired
+	private RetailCustomerFactory retailCustomerFactory;
+
+	@Autowired
+	private PasswordEncoder customerPasswordEncoder;
 
 	public void setService(RetailCustomerService service) {
 		this.service = service;
@@ -70,24 +86,56 @@ public class RetailCustomerController extends BaseController {
 		return "retailcustomers/form";
 	}
 
+	/**
+	 * Creates a Third Party user through {@link RetailCustomerFactory} (#368): keyed by {@code "user:" + username},
+	 * its id derived from that key, so a duplicate is found before the save. Neither the key nor a database message
+	 * is put in a message or a log line.
+	 */
 	@RequestMapping(value = "/custodian/retailcustomers", method = RequestMethod.POST)
 	public String create(
-			@ModelAttribute("retailCustomer") @Valid RetailCustomerEntity retailCustomer,
+			@ModelAttribute("retailCustomer") @Valid RetailCustomerEntity form,
 			BindingResult result) {
 		if (result.hasErrors()) {
 			return "retailcustomers/form";
-		} else {
- 		try {
- 			service.save(retailCustomer);
- 			return "redirect:/custodian/retailcustomers";
- 		} catch (Exception e) {
- 			return "retailcustomers/form";
- 		}
+		}
+		RetailCustomerEntity retailCustomer;
+		try {
+			retailCustomer = retailCustomerFactory.account(form.getUsername(), form.getFirstName(),
+					form.getLastName(), form.getEmail(), form.getRole());
+		}
+		catch (IllegalArgumentException e) {
+			result.rejectValue("username", "username.invalid", "Username is not valid");
+			return "retailcustomers/form";
+		}
+		if (service.findById(retailCustomer.getId()) != null) {
+			result.rejectValue("username", "username.duplicate", "That username is already taken");
+			return "retailcustomers/form";
+		}
+		// Store the BCrypt hash, never the submitted cleartext: form login checks the hash, as on the DC form.
+		retailCustomer.setPassword(customerPasswordEncoder.encode(form.getPassword()));
+		retailCustomer.setEnabled(form.getEnabled() != null ? form.getEnabled() : Boolean.TRUE);
+		try {
+			service.save(retailCustomer);
+			return "redirect:/custodian/retailcustomers";
+		}
+		catch (DataIntegrityViolationException e) {
+			// The key was checked above, so this is the unique username. The exception's message names the
+			// constraint's values: never log or show it.
+			result.rejectValue("username", "username.duplicate", "That username is already taken");
+			return "retailcustomers/form";
 		}
 	}
 
+	public void setRetailCustomerFactory(RetailCustomerFactory retailCustomerFactory) {
+		this.retailCustomerFactory = retailCustomerFactory;
+	}
+
+	public void setCustomerPasswordEncoder(PasswordEncoder customerPasswordEncoder) {
+		this.customerPasswordEncoder = customerPasswordEncoder;
+	}
+
 	@RequestMapping(value = "/custodian/retailcustomers/{retailCustomerId}", method = RequestMethod.GET)
-	public String show(@PathVariable Long retailCustomerId, ModelMap model) {
+	public String show(@PathVariable UUID retailCustomerId, ModelMap model) {
 		RetailCustomerEntity retailCustomer = service.findById(retailCustomerId);
 		model.put("retailCustomer", retailCustomer);
 		return "/custodian/retailcustomers/show";
@@ -100,8 +148,17 @@ public class RetailCustomerController extends BaseController {
 		}
 
 		public void validate(Object target, Errors errors) {
-			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "username",
-					"field.required", "Username is required");
+			// Required and within the entity's bounds, measured on the username as stored (without its invisible
+			// characters at either end), so that a bad username is a form error rather than a failed save (as on
+			// the DC form, #368)
+			String username = CustodianIdGenerator.normalizePartyId(((RetailCustomerEntity) target).getUsername());
+			if (username.isEmpty()) {
+				errors.rejectValue("username", "field.required", "Username is required");
+			}
+			else if (username.length() < USERNAME_MIN || username.length() > USERNAME_MAX) {
+				errors.rejectValue("username", "field.size",
+						"Username must be between " + USERNAME_MIN + " and " + USERNAME_MAX + " characters");
+			}
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "password",
 					"field.required", "Password is required");
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "firstName",

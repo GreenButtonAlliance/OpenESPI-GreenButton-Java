@@ -397,7 +397,8 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle empty results gracefully")
         void shouldHandleEmptyResultsGracefully() {
             // Act & Assert
-            assertThat(authorizationRepository.findAllByRetailCustomerId(999999L)).isEmpty();
+            assertThat(authorizationRepository.findAllByRetailCustomerId(
+                    UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isEmpty();
             assertThat(authorizationRepository.findByState("nonexistent-state")).isEmpty();
             assertThat(authorizationRepository.findByAccessToken("nonexistent-token")).isEmpty();
             assertThat(authorizationRepository.findByRefreshToken("nonexistent-refresh-token")).isEmpty();

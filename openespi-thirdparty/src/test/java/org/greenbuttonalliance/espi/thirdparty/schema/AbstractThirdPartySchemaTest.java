@@ -24,6 +24,7 @@ import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.thirdparty.subscription.FeedValidation;
@@ -95,8 +96,7 @@ abstract class AbstractThirdPartySchemaTest {
 	void retail_customers_round_trip() {
 		// RetailCustomerEntity allows 4-30 characters.
 		String username = "schema-" + UUID.randomUUID().toString().substring(0, 8);
-		RetailCustomerEntity account = new RetailCustomerEntity(username, "Schema", "Test",
-				username + "@example.local", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity account = TestAccounts.account(username, "Schema", "Test", RetailCustomerEntity.ROLE_USER);
 		account.setPassword("$2a$10$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu");
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);
@@ -115,8 +115,7 @@ abstract class AbstractThirdPartySchemaTest {
 	@DisplayName("saved Subscription feeds (subscription_feed_fetches) round-trip a 100 000 character body, newest first, and go with their authorization")
 	void subscription_feed_fetches_round_trip() {
 		String username = "feeds-" + UUID.randomUUID().toString().substring(0, 8);
-		RetailCustomerEntity account = new RetailCustomerEntity(username, "Schema", "Test",
-				username + "@example.local", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity account = TestAccounts.account(username, "Schema", "Test", RetailCustomerEntity.ROLE_USER);
 		account.setPassword("$2a$10$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu");
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);
@@ -129,7 +128,7 @@ abstract class AbstractThirdPartySchemaTest {
 
 			Instant first = Instant.parse("2026-11-20T10:00:00Z");
 			String longBody = "x".repeat(100_000);
-			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/1";
+			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
 			feedFetchRepository.save(new SubscriptionFeedFetchEntity(authorizationId, first, uri,
 					Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-11-01T00:00:00Z"), 200, longBody,
 					new FeedValidation(XmlValidationMode.REPORT, Boolean.TRUE, 0, List.of())));
@@ -180,8 +179,7 @@ abstract class AbstractThirdPartySchemaTest {
 	@DisplayName("saved Subscription feeds keep any range FetchRange accepts: the 1970 default without HistoryLength, after 2038, and its earliest and latest bounds")
 	void subscription_feed_fetches_keep_every_range_fetch_range_accepts() {
 		String username = "range-" + UUID.randomUUID().toString().substring(0, 8);
-		RetailCustomerEntity account = new RetailCustomerEntity(username, "Schema", "Test",
-				username + "@example.local", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity account = TestAccounts.account(username, "Schema", "Test", RetailCustomerEntity.ROLE_USER);
 		account.setPassword("$2a$10$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu");
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);
@@ -191,7 +189,7 @@ abstract class AbstractThirdPartySchemaTest {
 			UUID authorizationId = UUID.randomUUID();
 			authorization.setId(authorizationId);
 			authorizationRepository.save(authorization);
-			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/1";
+			String uri = "https://dc.example.local/DataCustodian/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
 			Instant fetched = Instant.parse("2026-11-20T10:00:00Z");
 			Instant after2038 = Instant.parse("2040-01-02T00:00:00Z");
 

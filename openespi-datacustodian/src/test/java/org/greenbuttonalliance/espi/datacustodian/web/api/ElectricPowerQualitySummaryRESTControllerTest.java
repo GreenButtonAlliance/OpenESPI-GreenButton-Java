@@ -143,7 +143,7 @@ public class ElectricPowerQualitySummaryRESTControllerTest extends AbstractContr
         @Test
         @DisplayName("a token with no subscription gets 403 (#286)")
         void tokenWithoutSubscriptionIsRefused() throws Exception {
-            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/1/UsagePoint/" + UUID.randomUUID() + "/ElectricPowerQualitySummary")
+            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/" + UUID.randomUUID() + "/UsagePoint/" + UUID.randomUUID() + "/ElectricPowerQualitySummary")
                             .with(bearer("FB_17"))
                             .accept(MediaType.APPLICATION_ATOM_XML))
                     .andExpect(refusedByRowScope());

@@ -84,8 +84,24 @@ public class EspiIdGeneratorService {
     }
 
     /**
+     * The RFC 4122 name-based (version 5, SHA-1) UUID of {@code name} in {@code namespace}. This is the one
+     * v5 routine: every generator in the project, including {@code CustodianIdGenerator} (#368), uses it.
+     *
+     * @param namespace the namespace UUID
+     * @param name the name to hash, as UTF-8
+     * @return the version 5, IETF-variant UUID
+     */
+    public static UUID uuid5(UUID namespace, String name) {
+        try {
+            return new EspiIdGeneratorService().generateUUID5(namespace, name);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-1 algorithm not available", e);
+        }
+    }
+
+    /**
      * Generates a UUID5 using the specified namespace and name.
-     * 
+     *
      * @param namespace the namespace UUID
      * @param name the name to hash
      * @return the generated UUID5

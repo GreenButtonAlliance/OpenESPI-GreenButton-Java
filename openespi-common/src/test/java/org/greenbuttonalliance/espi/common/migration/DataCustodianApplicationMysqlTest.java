@@ -106,6 +106,28 @@ class DataCustodianApplicationMysqlTest {
      * This verifies that both base migrations and MySQL-specific migrations created the expected tables.
      */
     @Test
+    @DisplayName("party_id is compared case-sensitively on MySQL, as in Java and PostgreSQL (#368)")
+    void partyIdUniquenessIsCaseSensitive() throws SQLException {
+        String lower = "case-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String upper = lower.toUpperCase(java.util.Locale.ROOT);
+        try (Connection connection = mysqlContainer.createConnection("");
+             java.sql.PreparedStatement insert = connection.prepareStatement(
+                     "INSERT INTO retail_customers (id, party_id) VALUES (?, ?)")) {
+            for (String partyId : new String[] {lower, upper}) {
+                insert.setString(1, java.util.UUID.randomUUID().toString());
+                insert.setString(2, partyId);
+                insert.executeUpdate();
+            }
+            try (java.sql.Statement count = connection.createStatement();
+                 ResultSet rows = count.executeQuery("SELECT COUNT(*) FROM retail_customers WHERE party_id IN ('"
+                         + lower + "', '" + upper + "')")) {
+                rows.next();
+                assertEquals(2, rows.getInt(1), "two party ids that differ only in case are two rows");
+            }
+        }
+    }
+
+    @Test
     @DisplayName("Database migrations execute successfully")
     void databaseMigrationsExecute() throws SQLException {
         // Verify that the MySQL container is running

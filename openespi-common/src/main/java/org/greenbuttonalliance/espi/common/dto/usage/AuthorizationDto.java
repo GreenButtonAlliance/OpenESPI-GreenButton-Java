@@ -105,17 +105,17 @@ public class AuthorizationDto {
     private String errorUri;
 
     @Schema(description = "URI for accessing the authorized energy usage resource",
-            example = "https://api.example.com/espi/1_1/resource/Batch/Subscription/12345",
+            example = "https://api.example.com/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93",
             required = true)
     private String resourceURI;
 
     @Schema(description = "URI for managing this authorization",
-            example = "https://api.example.com/espi/1_1/resource/Authorization/67890",
+            example = "https://api.example.com/espi/1_1/resource/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35",
             required = true)
     private String authorizationUri;
 
     @Schema(description = "URI for accessing PII data the Third Party is authorized to access. Points to PII resource subscription endpoint with different namespace than resourceURI.",
-            example = "https://api.example.com/customer/espi/1_1/resource/Batch/RetailCustomer/12345")
+            example = "https://api.example.com/customer/espi/1_1/resource/Batch/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9")
     private String customerResourceURI;
 
     // OAuth2 implementation fields (not in ESPI XSD - marked as @XmlTransient)

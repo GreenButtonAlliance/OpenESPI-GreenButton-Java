@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
 import java.util.Iterator;
+import java.util.UUID;
 
 // @Controller - COMMENTED OUT: UI not needed in resource server
 // @Component
@@ -42,7 +43,7 @@ public class MeterReadingController {
 
 	@Transactional(readOnly = true)
 	@GetMapping("/RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/MeterReading/{meterReadingId}/show")
-	public String show(@PathVariable Long retailCustomerId,
+	public String show(@PathVariable UUID retailCustomerId,
 			@PathVariable Long usagePointId, @PathVariable Long meterReadingId,
 			ModelMap model) {
 		// TODO: Implement proper meter reading lookup by path parameters

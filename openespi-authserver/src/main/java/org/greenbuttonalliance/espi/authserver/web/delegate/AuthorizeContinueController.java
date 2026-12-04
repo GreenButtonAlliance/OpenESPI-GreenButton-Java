@@ -47,6 +47,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Receives the customer's redirect from DC after they've authenticated and completed the
@@ -150,7 +151,7 @@ public class AuthorizeContinueController {
 			throw new InvalidHandoffException("registered client disappeared: " + state.clientId());
 		}
 		requireNarrowingOfRequest(payload.approvedScope(), state.requestedScope());
-		Long retailCustomerId = parseRetailCustomerId(payload.principal());
+		String retailCustomerId = parseRetailCustomerId(payload.principal());
 		// /authorize/delegate always resolves one; refuse (400) before anything is kept rather than fail later.
 		if (!StringUtils.hasText(state.redirectUri())) {
 			throw new InvalidHandoffException("no redirect_uri for client " + state.clientId());
@@ -268,19 +269,22 @@ public class AuthorizeContinueController {
 	}
 
 	/**
-	 * Parse the Return handoff's opaque principal into the numeric customer id that DC's
-	 * back-channel ({@code SubscriptionProvisionRequest.retailCustomerId: Long}) requires.
-	 * A non-numeric principal indicates a contract violation between DC and AS — the DC sets
-	 * {@code String.valueOf(customer.getId())} on the Return handoff. Reject loudly rather than
-	 * silently substituting; the operator can see the cause in logs and fix the DC side.
+	 * Validates the Return handoff's principal as the customer id DC's back-channel
+	 * ({@code SubscriptionProvisionRequest.retailCustomerId: UUID}) requires (#368): a canonical
+	 * lowercase UUID, as the DC sets {@code customer.getId().toString()}. Any other form (the
+	 * pre-#368 numeric id, an uppercase UUID) is a DC↔AS contract violation and is refused. The
+	 * principal is never put in the message: the 400 and its log line must not echo it.
 	 */
-	private static Long parseRetailCustomerId(String principal) {
+	static String parseRetailCustomerId(String principal) {
 		try {
-			return Long.parseLong(principal);
-		} catch (NumberFormatException e) {
-			throw new InvalidHandoffException(
-					"non-numeric principal '" + principal + "'; cannot map to retail_customer_id");
+			if (principal != null && UUID.fromString(principal).toString().equals(principal)) {
+				return principal;
+			}
 		}
+		catch (IllegalArgumentException e) {
+			// fall through: not a UUID
+		}
+		throw new InvalidHandoffException("principal is not a UUID");
 	}
 
 	@ExceptionHandler(InvalidHandoffException.class)

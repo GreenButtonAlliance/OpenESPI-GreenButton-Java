@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.thirdparty.config;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,7 +84,7 @@ class H2ConsoleSecurityTest {
 	@BeforeEach
 	void createAdmin() {
 		deleteAdmin();
-		RetailCustomerEntity admin = new RetailCustomerEntity(ADMIN, "Console", "Admin", "h2@example.local",
+		RetailCustomerEntity admin = TestAccounts.FACTORY.account(ADMIN, "Console", "Admin", "h2@example.local",
 				RetailCustomerEntity.ROLE_CUSTODIAN);
 		admin.setPassword(customerPasswordEncoder.encode(PASSWORD));
 		admin.setEnabled(Boolean.TRUE);

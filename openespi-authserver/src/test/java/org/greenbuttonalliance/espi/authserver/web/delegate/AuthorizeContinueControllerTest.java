@@ -22,6 +22,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
@@ -73,11 +75,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Uses real codec + real {@link DelegationStateService} and {@link GrantContextSessionStore} for end-to-end
  * fidelity; nonce service, authorization service and registered-client repo are mocked.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 @DisplayName("AuthorizeContinueController")
 class AuthorizeContinueControllerTest {
 
 	private static final String SIGNING_KEY = "test-signing-key-must-be-at-least-32-chars-long";
+	/** The DC's handoff principal: the RetailCustomer's UUID v5 id, lowercase (#368). */
+	private static final String PRINCIPAL = "89b48a80-4453-5af4-beec-f80e151886f9";
 	private static final String ESPI_SCOPE =
 			"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
 	/** Each replay value is form-encoded (#305 review), so ';' and ':' and '/' are encoded too. */
@@ -147,9 +151,9 @@ class AuthorizeContinueControllerTest {
 					.extracting(GrantContext::clientId, GrantContext::registeredClientId, GrantContext::principal,
 							GrantContext::replay, GrantContext::retailCustomerId, GrantContext::approvedScope,
 							GrantContext::selectedUsagePointIds)
-					.containsExactly("tp-1", "client-internal-id-1", "42",
+					.containsExactly("tp-1", "client-internal-id-1", PRINCIPAL,
 							new GrantContext.Replay("https://tp.example/cb", "tp-state-1", null, null),
-							42L, ESPI_SCOPE, List.of(usagePoint));
+							PRINCIPAL, ESPI_SCOPE, List.of(usagePoint));
 			// #305: the customer is signed in only on the replay, never in the session.
 			assertThat(session.getAttribute(SECURITY_CONTEXT_KEY)).isNull();
 
@@ -310,7 +314,7 @@ class AuthorizeContinueControllerTest {
 			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
 			OAuth2Authorization pending = OAuth2Authorization.withRegisteredClient(client(ESPI_SCOPE))
 					.id("pending-id")
-					.principalName("42")
+					.principalName(PRINCIPAL)
 					.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 					.build();
 			when(authorizationService.findById("pending-id")).thenReturn(pending);
@@ -524,6 +528,34 @@ class AuthorizeContinueControllerTest {
 			mockMvc.perform(get("/oauth2/authorize/continue"))
 					.andExpect(status().isBadRequest());
 		}
+
+		@Test
+		@DisplayName("a non-UUID principal (the pre-#368 numeric form): 400, and neither the response nor the log names it")
+		void aNonUuidPrincipalIsRejectedWithoutEchoingIt(CapturedOutput output) throws Exception {
+			// A distinctive 48-bit number, so an incidental "42" in a timestamp cannot pass or fail the check.
+			String numeric = "169482659385044";
+			assertPrincipalRejected("corr-numeric", numeric, output);
+		}
+
+		@Test
+		@DisplayName("an uppercase UUID principal is not the DC's canonical form: 400")
+		void anUppercaseUuidPrincipalIsRejected(CapturedOutput output) throws Exception {
+			assertPrincipalRejected("corr-upper", PRINCIPAL.toUpperCase(java.util.Locale.ROOT), output);
+		}
+
+		private void assertPrincipalRejected(String cid, String principal, CapturedOutput output) throws Exception {
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", ESPI_SCOPE);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+			String token = codec.encode(allowReturn(cid, ESPI_SCOPE, List.of(), principal));
+
+			String body = mockMvc.perform(get("/oauth2/authorize/continue").session(session).param("handoff", token))
+					.andExpect(status().isBadRequest())
+					.andReturn().getResponse().getContentAsString();
+
+			assertThat(body).doesNotContain(principal);
+			assertThat(output.getAll()).doesNotContain(principal);
+			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
+		}
 	}
 
 	// --- Helpers ---
@@ -541,11 +573,16 @@ class AuthorizeContinueControllerTest {
 	}
 
 	private static SignedHandoff.Return allowReturn(String cid, String approvedScope, List<UUID> usagePoints) {
+		return allowReturn(cid, approvedScope, usagePoints, PRINCIPAL);
+	}
+
+	private static SignedHandoff.Return allowReturn(String cid, String approvedScope, List<UUID> usagePoints,
+													String principal) {
 		Instant now = Instant.now();
 		return SignedHandoff.Return.of(
 				cid, now, now.plusSeconds(120),
 				UUID.randomUUID().toString().replace("-", ""),
-				"42",
+				principal,
 				usagePoints,
 				SignedHandoff.Return.CONSENT_ALLOW,
 				approvedScope);
@@ -556,7 +593,7 @@ class AuthorizeContinueControllerTest {
 		return SignedHandoff.Return.of(
 				cid, now, now.plusSeconds(120),
 				UUID.randomUUID().toString().replace("-", ""),
-				"42",
+				PRINCIPAL,
 				List.of(),
 				SignedHandoff.Return.CONSENT_DENY,
 				null);

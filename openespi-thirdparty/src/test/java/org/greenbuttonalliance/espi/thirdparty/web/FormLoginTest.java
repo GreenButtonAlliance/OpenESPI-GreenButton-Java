@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.thirdparty.web;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.thirdparty.config.H2ConsoleSecurityConfiguration;
 import org.greenbuttonalliance.espi.thirdparty.security.RetailCustomerUserDetailsService;
@@ -92,7 +93,7 @@ class FormLoginTest {
 	}
 
 	private RetailCustomerEntity account(String username, String role, boolean locked) {
-		RetailCustomerEntity entity = new RetailCustomerEntity(username, "Test", "Account", username + "@example.local", role);
+		RetailCustomerEntity entity = TestAccounts.account(username, "Test", "Account", role);
 		entity.setPassword(customerPasswordEncoder.encode(PASSWORD));
 		entity.setEnabled(Boolean.TRUE);
 		entity.setAccountLocked(locked);

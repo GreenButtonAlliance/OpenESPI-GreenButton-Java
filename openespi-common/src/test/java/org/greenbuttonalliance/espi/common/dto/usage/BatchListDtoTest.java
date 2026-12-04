@@ -35,9 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("BatchListDto Tests")
 class BatchListDtoTest {
 
-    private static final String TEST_URI_1 = "https://greenbuttondata.org/espi/1_1/resource/UsagePoint/1";
-    private static final String TEST_URI_2 = "https://greenbuttondata.org/espi/1_1/resource/MeterReading/2";
-    private static final String TEST_URI_3 = "https://greenbuttondata.org/espi/1_1/resource/IntervalBlock/3";
+    private static final String TEST_URI_1 = "https://greenbuttondata.org/espi/1_1/resource/UsagePoint/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15";
+    private static final String TEST_URI_2 = "https://greenbuttondata.org/espi/1_1/resource/MeterReading/6a1e9c47-2b8d-5e13-a7f4-3c9d1b5e8a20";
+    private static final String TEST_URI_3 = "https://greenbuttondata.org/espi/1_1/resource/IntervalBlock/b27d5f93-8e4a-5c61-9d08-4f2a7c1e6b53";
 
     @Test
     @DisplayName("Should create empty BatchListDto with no-arg constructor")

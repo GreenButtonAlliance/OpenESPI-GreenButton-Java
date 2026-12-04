@@ -22,24 +22,21 @@ package org.greenbuttonalliance.espi.thirdparty.schema;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The Third Party started with <em>no</em> profile chosen, as {@code mvn spring-boot:run} does: it
- * must default to {@code local} (in-memory H2 in MySQL mode). Runs on its own in-memory database so
- * it never meets other test contexts. No {@code @ActiveProfiles} on purpose.
+ * The Third Party on the {@code local} profile (in-memory H2 in MySQL mode), the profile {@code mvn spring-boot:run}
+ * starts by default through the pom's {@code spring-boot.run.profiles}. A jar started with no profile refuses to
+ * start instead (#368, {@code NoProfileRefusesTheDevSecretTest}). Runs on its own in-memory database so it never
+ * meets other test contexts.
  */
 @SpringBootTest(properties =
 		"spring.datasource.url=jdbc:h2:mem:tp-local-schema-test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE")
-@DisplayName("Third Party schema: default profile is local (H2)")
+@ActiveProfiles("local")
+@DisplayName("Third Party schema: local profile (H2)")
 class LocalProfileSchemaTest extends AbstractThirdPartySchemaTest {
-
-	@Test
-	@DisplayName("with no profile chosen, the Third Party runs on local (not dev-mysql from openespi-common)")
-	void default_profile_is_local() {
-		assertThat(environment.getActiveProfiles()).containsExactly("local");
-	}
 
 	@Test
 	@DisplayName("the default local profile listens on loopback only, so its DEV ONLY accounts never reach the network")

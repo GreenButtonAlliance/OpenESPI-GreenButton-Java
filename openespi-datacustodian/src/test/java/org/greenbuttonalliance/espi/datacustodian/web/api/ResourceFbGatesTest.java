@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * The Function Block gates in {@code SecurityConfiguration}, built from {@code ResourceFbPolicy} (#187).
@@ -46,9 +47,9 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 
 	private static final String R = "/espi/1_1/resource";
 
-	// Every identifier in a path is at least 48 bits, as CMD certification requires: the resources' UUID v5 ids,
-	// and a 48-bit RetailCustomer id (its top bit set).
-	private static final String RETAIL_CUSTOMER = String.valueOf(0x9A3C_5E17_B2D4L);
+	// Every identifier in a path is at least 48 bits, as CMD certification requires: UUID v5 ids, the
+	// RetailCustomer's included (#368).
+	private static final String RETAIL_CUSTOMER = "89b48a80-4453-5af4-beec-f80e151886f9";
 	private static final String SUBSCRIPTION = "5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
 	private static final String USAGE_POINT = "3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15";
 	private static final String CUSTOMER = "8e4b1d72-5a9c-5f03-b6e2-2c7a9d4f1e68";
@@ -112,6 +113,14 @@ class ResourceFbGatesTest extends AbstractControllerMockTest {
 	void aSummaryOnlyTokenReachesItsXPathSummariesPastTheUsageRule() throws Exception {
 		mockMvc.perform(get(path("/RetailCustomer/{rc}/UsagePoint/{usagePoint}/UsageSummary"))
 				.with(bearer("FB_15"))).andExpect(passedTheFbGate());
+	}
+
+	@Test
+	void aNonUuidRetailCustomerPathSegmentIs400() throws Exception {
+		// A 48-bit number, not a UUID: the old Long form of the id (#368)
+		mockMvc.perform(get(R + "/RetailCustomer/169482659385044/UsagePoint/" + USAGE_POINT + "/MeterReading")
+						.with(bearer("SCOPE_DataCustodian_Admin_Access")))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test

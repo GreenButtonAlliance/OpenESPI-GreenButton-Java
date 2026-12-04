@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Service implementation for RetailCustomer operations.
@@ -50,7 +51,7 @@ public class RetailCustomerServiceImpl implements RetailCustomerService {
 	}
 
 	@Override
-	public RetailCustomerEntity findById(Long id) {
+	public RetailCustomerEntity findById(UUID id) {
 		return retailCustomerRepository.findById(id).orElse(null);
 	}
 
@@ -70,7 +71,7 @@ public class RetailCustomerServiceImpl implements RetailCustomerService {
 	}
 
 	@Override
-	public void deleteById(Long retailCustomerId) {
+	public void deleteById(UUID retailCustomerId) {
 		retailCustomerRepository.deleteById(retailCustomerId);
 	}
 

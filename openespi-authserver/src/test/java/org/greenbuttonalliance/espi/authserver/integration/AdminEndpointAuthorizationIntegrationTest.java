@@ -435,7 +435,7 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 		String handoff = codec.encode(SignedHandoff.Return.of(
 				correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""),
-				"42",
+				"89b48a80-4453-5af4-beec-f80e151886f9", // the DC's RetailCustomer id, a UUID (#368)
 				List.of(UUID.randomUUID()),
 				SignedHandoff.Return.CONSENT_ALLOW,
 				SCOPE));

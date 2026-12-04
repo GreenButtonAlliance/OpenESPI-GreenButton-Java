@@ -120,7 +120,7 @@ public class UsageSummaryRESTControllerTest extends AbstractControllerMockTest {
         @Test
         @DisplayName("a token with no subscription gets 403 (#286)")
         void tokenWithoutSubscriptionIsRefused() throws Exception {
-            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/1/UsagePoint/" + UUID.randomUUID() + "/UsageSummary")
+            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/" + UUID.randomUUID() + "/UsagePoint/" + UUID.randomUUID() + "/UsageSummary")
                             .with(bearer("FB_15"))
                             .accept(MediaType.APPLICATION_ATOM_XML))
                     .andExpect(refusedByRowScope());

@@ -462,7 +462,8 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
             // Act & Assert
             assertThat(subscriptionRepository.findByHashedId("nonexistent-hash")).isEmpty();
             assertThat(subscriptionRepository.findByAuthorization_Id(UUID.randomUUID())).isEmpty();
-            assertThat(subscriptionRepository.findByRetailCustomer_Id(999999L)).isEmpty();
+            assertThat(subscriptionRepository.findByRetailCustomer_Id(
+                    UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isEmpty();
             assertThat(subscriptionRepository.findByApplicationInformation_Id(UUID.randomUUID())).isEmpty();
         }
     }
@@ -711,14 +712,14 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
         void shouldCheckCustomerOwnership() {
             // Arrange
             RetailCustomerEntity customer = TestDataBuilders.createValidRetailCustomer();
-            customer.setId(123L);
 
             SubscriptionEntity subscription = createValidSubscription();
             subscription.setRetailCustomer(customer);
 
             // Act & Assert
-            assertThat(subscription.belongsToCustomer(123L)).isTrue();
-            assertThat(subscription.belongsToCustomer(456L)).isFalse();
+            assertThat(subscription.belongsToCustomer(customer.getId())).isTrue();
+            assertThat(subscription.belongsToCustomer(
+                    UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isFalse();
             assertThat(subscription.belongsToCustomer(null)).isFalse();
         }
 
@@ -726,8 +727,9 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should extract subscription ID from URI")
         void shouldExtractSubscriptionIdFromUri() {
             // Act & Assert
-            assertThat(SubscriptionEntity.getSubscriptionIdFromUri("/espi/1_1/resource/Subscription/12345"))
-                    .isEqualTo("12345");
+            assertThat(SubscriptionEntity.getSubscriptionIdFromUri(
+                    "/espi/1_1/resource/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93"))
+                    .isEqualTo("5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93");
             assertThat(SubscriptionEntity.getSubscriptionIdFromUri("/espi/1_1/resource/Subscription/uuid-value"))
                     .isEqualTo("uuid-value");
             assertThat(SubscriptionEntity.getSubscriptionIdFromUri(null)).isNull();

@@ -33,6 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ResourceScopeTest {
 
     private static final UUID UP = UUID.fromString("00000000-0000-5000-8000-000000000001");
+    private static final UUID RC = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
+    private static final UUID OTHER_RC = UUID.fromString("c64a54b8-6a8f-5cd1-b9f7-85cf4f24ed79");
 
     @Test
     @DisplayName("admin permits everything")
@@ -41,18 +43,18 @@ class ResourceScopeTest {
         assertThat(admin.admin()).isTrue();
         assertThat(admin.isDenied()).isFalse();
         assertThat(admin.permitsUsagePoint(UUID.randomUUID())).isTrue();
-        assertThat(admin.permitsRetailCustomer(1L)).isTrue();
+        assertThat(admin.permitsRetailCustomer(OTHER_RC)).isTrue();
     }
 
     @Test
     @DisplayName("of(...) permits only listed ids; denies others")
     void scopedPermitsOnlyListed() {
-        ResourceScope scope = ResourceScope.of(Set.of(UP), Set.of(42L));
+        ResourceScope scope = ResourceScope.of(Set.of(UP), Set.of(RC));
         assertThat(scope.admin()).isFalse();
         assertThat(scope.permitsUsagePoint(UP)).isTrue();
         assertThat(scope.permitsUsagePoint(UUID.randomUUID())).isFalse();
-        assertThat(scope.permitsRetailCustomer(42L)).isTrue();
-        assertThat(scope.permitsRetailCustomer(7L)).isFalse();
+        assertThat(scope.permitsRetailCustomer(RC)).isTrue();
+        assertThat(scope.permitsRetailCustomer(OTHER_RC)).isFalse();
         assertThat(scope.isDenied()).isFalse();
     }
 
@@ -63,13 +65,13 @@ class ResourceScopeTest {
         assertThat(denied.admin()).isFalse();
         assertThat(denied.isDenied()).isTrue();
         assertThat(denied.permitsUsagePoint(UP)).isFalse();
-        assertThat(denied.permitsRetailCustomer(42L)).isFalse();
+        assertThat(denied.permitsRetailCustomer(RC)).isFalse();
     }
 
     @Test
     @DisplayName("null id arguments are never permitted (except under admin)")
     void nullIdsNotPermitted() {
-        ResourceScope scope = ResourceScope.of(Set.of(UP), Set.of(42L));
+        ResourceScope scope = ResourceScope.of(Set.of(UP), Set.of(RC));
         assertThat(scope.permitsUsagePoint(null)).isFalse();
         assertThat(scope.permitsRetailCustomer(null)).isFalse();
         assertThat(ResourceScope.unfiltered().permitsUsagePoint(null)).isTrue();

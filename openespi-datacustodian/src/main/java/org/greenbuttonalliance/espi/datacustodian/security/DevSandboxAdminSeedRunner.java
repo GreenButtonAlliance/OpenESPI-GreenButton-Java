@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -54,18 +55,21 @@ public class DevSandboxAdminSeedRunner implements CommandLineRunner {
 	private static final String DEFAULT_ADMIN_PASSWORD = "admin";
 
 	private final RetailCustomerRepository repository;
+	private final RetailCustomerFactory retailCustomerFactory;
 	private final PasswordEncoder customerPasswordEncoder;
 
 	@Override
 	public void run(String... args) {
-		if (repository.findByUsername(DEFAULT_ADMIN_USERNAME).isPresent()) {
+		RetailCustomerEntity admin = retailCustomerFactory.account(
+				DEFAULT_ADMIN_USERNAME, "Sandbox", "Admin",
+				"admin@example.local", RetailCustomerEntity.ROLE_CUSTODIAN);
+		// Idempotent by the derived id (#368): a second persist of the same partyId would fail, not merge.
+		// The username check keeps a renamed account from colliding on the unique username.
+		if (repository.existsById(admin.getId()) || repository.findByUsername(DEFAULT_ADMIN_USERNAME).isPresent()) {
 			log.debug("Dev sandbox admin '{}' already present; skipping seed.", DEFAULT_ADMIN_USERNAME);
 			return;
 		}
 
-		RetailCustomerEntity admin = new RetailCustomerEntity(
-				DEFAULT_ADMIN_USERNAME, "Sandbox", "Admin",
-				"admin@example.local", RetailCustomerEntity.ROLE_CUSTODIAN);
 		admin.setPassword(customerPasswordEncoder.encode(DEFAULT_ADMIN_PASSWORD));
 		admin.setEnabled(Boolean.TRUE);
 		admin.setAccountLocked(Boolean.FALSE);

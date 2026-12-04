@@ -5,9 +5,10 @@ spring:
   application:
     name: OpenESPI-DataCustodian
   
-  profiles:
-    active: ${SPRING_PROFILES_ACTIVE:dev-mysql}
-  
+  # No default profile (#368): a packaged jar must be started with SPRING_PROFILES_ACTIVE, so a deployment that
+  # forgets it never runs a dev profile with the committed dev name secret; it refuses to start. The developer
+  # default for `mvn spring-boot:run` is dev-mysql, set by the spring-boot.run.profiles property in the pom.
+
   # JPA Configuration
   jpa:
     open-in-view: false
@@ -195,6 +196,9 @@ logging:
     org.springframework.web: INFO
     org.hibernate.SQL: WARN
     org.hibernate.type: WARN
+    # Hibernate logs a database error's message at WARN, and a constraint message names the offending values (a
+    # party id or a username): never log it (#368). The exception still reaches the caller.
+    org.hibernate.orm.jdbc.error: ERROR
     org.flywaydb: INFO
   pattern:
     console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

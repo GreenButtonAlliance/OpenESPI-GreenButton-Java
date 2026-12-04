@@ -138,7 +138,7 @@ public class IntervalBlockRESTControllerTest extends AbstractControllerMockTest 
             when(intervalBlockRepository.findAllByMeterReadingId(mrId))
                     .thenReturn(List.of(new IntervalBlockEntity()));
 
-            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/1/UsagePoint/" + UUID.randomUUID() + "/MeterReading/" + mrId + "/IntervalBlock")
+            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/" + UUID.randomUUID() + "/UsagePoint/" + UUID.randomUUID() + "/MeterReading/" + mrId + "/IntervalBlock")
                             .with(bearer("FB_4", "FB_5"))
                             .accept(MediaType.APPLICATION_ATOM_XML))
                     .andExpect(refusedByRowScope());
@@ -148,7 +148,7 @@ public class IntervalBlockRESTControllerTest extends AbstractControllerMockTest 
         @WithMockUser(authorities = "SCOPE_Wrong_Authority")
         @DisplayName("Should return 403 Forbidden for user without proper authority")
         void shouldReturn403ForWrongAuthority() throws Exception {
-            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/1/UsagePoint/" + UUID.randomUUID() + "/MeterReading/" + UUID.randomUUID() + "/IntervalBlock"))
+            mockMvc.perform(get("/espi/1_1/resource/RetailCustomer/" + UUID.randomUUID() + "/UsagePoint/" + UUID.randomUUID() + "/MeterReading/" + UUID.randomUUID() + "/IntervalBlock"))
                     .andExpect(status().isForbidden());
         }
     }

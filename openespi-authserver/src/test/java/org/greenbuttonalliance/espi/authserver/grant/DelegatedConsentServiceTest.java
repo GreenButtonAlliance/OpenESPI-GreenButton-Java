@@ -55,17 +55,17 @@ class DelegatedConsentServiceTest {
 	void replayGetsTheApprovedScope() {
 		replayOf(SCOPE + "  " + SECOND);
 
-		assertThat(consents.findById("reg-tp", "42"))
+		assertThat(consents.findById("reg-tp", GrantContexts.CUSTOMER))
 				.extracting(OAuth2AuthorizationConsent::getRegisteredClientId, OAuth2AuthorizationConsent::getPrincipalName,
 						OAuth2AuthorizationConsent::getScopes)
-				.containsExactly("reg-tp", "42", java.util.Set.of(SCOPE, SECOND));
+				.containsExactly("reg-tp", GrantContexts.CUSTOMER, java.util.Set.of(SCOPE, SECOND));
 	}
 
 	@Test
 	@DisplayName("any other request gets no delegated consent, and nothing is ever stored")
 	void noDelegationNoConsent() {
-		assertThat(consents.findById("reg-tp", "42")).isNull();
-		assertThat(stored.findById("reg-tp", "42")).isNull();
+		assertThat(consents.findById("reg-tp", GrantContexts.CUSTOMER)).isNull();
+		assertThat(stored.findById("reg-tp", GrantContexts.CUSTOMER)).isNull();
 	}
 
 	@Test
@@ -73,7 +73,7 @@ class DelegatedConsentServiceTest {
 	void otherClientOrCustomerGetsNoConsent() {
 		replayOf(SCOPE);
 
-		assertThat(consents.findById("reg-other", "42")).isNull();
+		assertThat(consents.findById("reg-other", GrantContexts.CUSTOMER)).isNull();
 		assertThat(consents.findById("reg-tp", "77")).isNull();
 	}
 

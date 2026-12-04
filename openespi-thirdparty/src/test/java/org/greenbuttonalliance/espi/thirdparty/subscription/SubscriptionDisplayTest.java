@@ -152,11 +152,13 @@ class SubscriptionDisplayTest {
 	void titleFallsBackToTheAtomId() {
 		assertThat(new String[] {display.title(entry("Sample residential electric service")), display.title(entry(" ")),
 				display.title(entry(null))})
-				.containsExactly("Sample residential electric service", "urn:uuid:1", "urn:uuid:1");
+				.containsExactly("Sample residential electric service",
+						"urn:uuid:3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15", "urn:uuid:3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15");
 	}
 
 	private static SubscriptionTree.Entry<Object> entry(String title) {
-		return new SubscriptionTree.Entry<>("urn:uuid:1", title, "http://dc/UsagePoint/1", null, null, new Object());
+		return new SubscriptionTree.Entry<>("urn:uuid:3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15", title,
+				"http://dc/UsagePoint/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15", null, null, new Object());
 	}
 
 	@Test

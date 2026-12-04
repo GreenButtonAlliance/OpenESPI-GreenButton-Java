@@ -28,7 +28,7 @@ import java.util.UUID;
 
 public interface AuthorizationService {
 	// residue from random stories
-	List<AuthorizationEntity> findAllByRetailCustomerId(Long retailCustomerId);
+	List<AuthorizationEntity> findAllByRetailCustomerId(UUID retailCustomerId);
 
 	/**
 	 * @param applicationInformationId
@@ -43,7 +43,7 @@ public interface AuthorizationService {
 
 	AuthorizationEntity findByState(String state);
 
-	AuthorizationEntity findByScope(String scope, Long retailCustomerId);
+	AuthorizationEntity findByScope(String scope, UUID retailCustomerId);
 
 	AuthorizationEntity findByAccessToken(String accessToken);
 
@@ -68,7 +68,7 @@ public interface AuthorizationService {
 	// import-exportResource services
 	AuthorizationEntity importResource(InputStream stream);
 
-	AuthorizationEntity findById(Long retailCustomerId, UUID authorizationId);
+	AuthorizationEntity findById(UUID retailCustomerId, UUID authorizationId);
 
 	AuthorizationEntity findByUUID(UUID uuid);
 

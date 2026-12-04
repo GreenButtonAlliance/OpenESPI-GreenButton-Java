@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 
 import java.util.Iterator;
+import java.util.UUID;
 
 @Controller
 @RequestMapping()
@@ -42,7 +43,7 @@ public class MeterReadingController extends BaseController {
 
 	@Transactional(readOnly = true)
 	@RequestMapping(value = "/RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/MeterReading/{meterReadingId}/show", method = RequestMethod.GET)
-	public String show(@PathVariable Long retailCustomerId,
+	public String show(@PathVariable UUID retailCustomerId,
 			@PathVariable Long usagePointId, @PathVariable Long meterReadingId,
 			ModelMap model) {
 		// TODO need to walk the subtree to force the load (for now)

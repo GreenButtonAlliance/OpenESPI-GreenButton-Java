@@ -184,8 +184,8 @@ ServiceLocationEntity extends IdentifiedObject {
      * Per ESPI 4.0 customer.xsd lines 1106-1111: UsagePoints element contains sequence of UsagePoint elements,
      * where each UsagePoint is of type xs:anyURI.
      *
-     * Example: ["https://api.example.com/espi/1_1/resource/UsagePoint/12345",
-     *           "https://api.example.com/espi/1_1/resource/UsagePoint/67890"]
+     * Example: ["https://api.example.com/espi/1_1/resource/UsagePoint/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15",
+     *           "https://api.example.com/espi/1_1/resource/UsagePoint/e9a35c18-6d2f-5a87-b4e0-1c7f3a9d5b62"]
      *
      * ServiceLocation exists in PII data stream, UsagePoint exists in non-PII data stream.
      * This collection provides cross-stream references without violating data separation.

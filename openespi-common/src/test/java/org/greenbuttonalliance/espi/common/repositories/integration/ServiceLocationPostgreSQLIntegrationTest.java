@@ -140,8 +140,8 @@ class ServiceLocationPostgreSQLIntegrationTest extends BaseTestContainersTest {
 
             // Usage point hrefs
             List<String> usagePointHrefs = new ArrayList<>();
-            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/300001");
-            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/300002");
+            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000300001");
+            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000300002");
             location.setUsagePointHrefs(usagePointHrefs);
 
             // Act
@@ -182,7 +182,7 @@ class ServiceLocationPostgreSQLIntegrationTest extends BaseTestContainersTest {
 
             assertThat(result.getUsagePointHrefs()).isNotNull();
             assertThat(result.getUsagePointHrefs()).hasSize(2);
-            assertThat(result.getUsagePointHrefs().get(0)).contains("UsagePoint/300001");
+            assertThat(result.getUsagePointHrefs().get(0)).contains("UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000300001");
         }
 
         @Test
@@ -392,9 +392,9 @@ class ServiceLocationPostgreSQLIntegrationTest extends BaseTestContainersTest {
             location.setType("PostgreSQL UsagePoint Href Test");
 
             List<String> usagePointHrefs = new ArrayList<>();
-            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/400001");
-            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/400002");
-            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/400003");
+            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000400001");
+            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000400002");
+            usagePointHrefs.add("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000400003");
             location.setUsagePointHrefs(usagePointHrefs);
 
             // Act
@@ -407,9 +407,9 @@ class ServiceLocationPostgreSQLIntegrationTest extends BaseTestContainersTest {
             List<String> retrievedHrefs = retrieved.get().getUsagePointHrefs();
             assertThat(retrievedHrefs).isNotNull();
             assertThat(retrievedHrefs).hasSize(3);
-            assertThat(retrievedHrefs).contains("https://api.example.com/espi/1_1/resource/UsagePoint/400001");
-            assertThat(retrievedHrefs).contains("https://api.example.com/espi/1_1/resource/UsagePoint/400002");
-            assertThat(retrievedHrefs).contains("https://api.example.com/espi/1_1/resource/UsagePoint/400003");
+            assertThat(retrievedHrefs).contains("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000400001");
+            assertThat(retrievedHrefs).contains("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000400002");
+            assertThat(retrievedHrefs).contains("https://api.example.com/espi/1_1/resource/UsagePoint/d63c7e29-1f4a-5b82-9e3d-000000400003");
         }
     }
 }

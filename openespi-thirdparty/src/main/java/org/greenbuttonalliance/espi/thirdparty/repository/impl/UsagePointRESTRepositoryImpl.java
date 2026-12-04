@@ -109,7 +109,7 @@ public class UsagePointRESTRepositoryImpl implements UsagePointRESTRepository {
 	}
 
 	@Override
-	public List<UsagePointEntity> findAllByRetailCustomerId(Long retailCustomerId)
+	public List<UsagePointEntity> findAllByRetailCustomerId(UUID retailCustomerId)
 			throws JAXBException {
 
 		AuthorizationEntity authorization = findAuthorization(retailCustomerId);
@@ -176,7 +176,7 @@ public class UsagePointRESTRepositoryImpl implements UsagePointRESTRepository {
 	}
 
 	@Override
-	public UsagePointEntity findByHashedId(Long retailCustomerId,
+	public UsagePointEntity findByHashedId(UUID retailCustomerId,
 			String usagePointHashedId) throws JAXBException {
 		List<UsagePointEntity> usagePoints = findAllByRetailCustomerId(retailCustomerId);
 
@@ -191,7 +191,7 @@ public class UsagePointRESTRepositoryImpl implements UsagePointRESTRepository {
 	}
 
 
-	private AuthorizationEntity findAuthorization(Long retailCustomerId) {
+	private AuthorizationEntity findAuthorization(UUID retailCustomerId) {
 		List<AuthorizationEntity> authorizations = authorizationService
 				.findAllByRetailCustomerId(retailCustomerId);
 		return authorizations.get(authorizations.size() - 1);

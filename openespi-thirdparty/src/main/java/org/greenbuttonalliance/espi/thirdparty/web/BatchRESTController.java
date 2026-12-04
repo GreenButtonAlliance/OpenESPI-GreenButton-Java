@@ -29,6 +29,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/batch")
@@ -45,7 +46,7 @@ public class BatchRESTController {
 
 	@GetMapping("/download/{customerId}")
 	public ResponseEntity<List<UsagePointDto>> downloadCustomerData(
-			@PathVariable Long customerId,
+			@PathVariable UUID customerId,
 			@RequestHeader("Authorization") String accessToken) {
 		
 		try {
@@ -68,7 +69,7 @@ public class BatchRESTController {
 
 	@GetMapping("/download/{customerId}/usage-point/{usagePointId}")
 	public ResponseEntity<UsagePointDto> downloadUsagePointData(
-			@PathVariable Long customerId,
+			@PathVariable UUID customerId,
 			@PathVariable Long usagePointId,
 			@RequestHeader("Authorization") String accessToken) {
 		

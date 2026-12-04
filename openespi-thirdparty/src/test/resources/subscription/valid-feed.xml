@@ -12,11 +12,11 @@
         <atom:link rel="self" href="http://localhost:8081/DataCustodian/espi/1_1/resource/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43" type="espi-entry/UsagePoint"/>
         <atom:link rel="up" href="http://localhost:8081/DataCustodian/espi/1_1/resource/UsagePoint" type="espi-feed/UsagePoint"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/LocalTimeParameters/6ec9a71a-bb36-5f65-a4c9-39865c2bc384" type="espi-entry/LocalTimeParameters"/>
-        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/1/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/MeterReading" type="espi-feed/MeterReading"/>
+        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/MeterReading" type="espi-feed/MeterReading"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/MeterReading/9cfe568e-72be-55e1-9a7d-25c71e3368c5" type="espi-entry/MeterReading"/>
-        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/1/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/UsageSummary" type="espi-feed/UsageSummary"/>
+        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/UsageSummary" type="espi-feed/UsageSummary"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/UsageSummary/c7301c45-8b02-5abe-a86f-a7d67d22e7b6" type="espi-entry/UsageSummary"/>
-        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/1/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/ElectricPowerQualitySummary" type="espi-feed/ElectricPowerQualitySummary"/>
+        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/ElectricPowerQualitySummary" type="espi-feed/ElectricPowerQualitySummary"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/ElectricPowerQualitySummary/2515fd82-08d9-56ca-a163-c8918c086836" type="espi-entry/ElectricPowerQualitySummary"/>
         <atom:content>
             <espi:UsagePoint>
@@ -34,7 +34,7 @@
         <atom:link rel="up" href="http://localhost:8081/DataCustodian/espi/1_1/resource/MeterReading" type="espi-feed/MeterReading"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/ReadingType/00b283ed-f26a-5b2f-a73e-52a34e1ba25c" type="espi-entry/ReadingType"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43" type="espi-entry/UsagePoint"/>
-        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/1/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/MeterReading/9cfe568e-72be-55e1-9a7d-25c71e3368c5/IntervalBlock" type="espi-feed/IntervalBlock"/>
+        <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/UsagePoint/07171718-b165-522a-b413-11d9eeb1ca43/MeterReading/9cfe568e-72be-55e1-9a7d-25c71e3368c5/IntervalBlock" type="espi-feed/IntervalBlock"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/IntervalBlock/b3e75607-31de-53a7-9300-42b8be3ddb73" type="espi-entry/IntervalBlock"/>
         <atom:link rel="related" href="http://localhost:8081/DataCustodian/espi/1_1/resource/IntervalBlock/48b371f7-b1a2-52ef-a86e-0788a3d97328" type="espi-entry/IntervalBlock"/>
         <atom:content>

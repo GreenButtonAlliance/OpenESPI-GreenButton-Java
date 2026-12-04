@@ -22,6 +22,7 @@ package org.greenbuttonalliance.espi.thirdparty.web;
 import com.sun.net.httpserver.HttpServer;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.thirdparty.oauth.DataCustodianRegistrations;
@@ -84,13 +85,15 @@ class DataCustodianAuthorizationTest {
 	private static final String ADMIN = "tp-oauth-admin";
 	private static final String TP_BASE = "http://localhost:8082/ThirdParty";
 	private static final String CALLBACK = "/login/oauth2/code/" + DataCustodianRegistrations.MONTHLY;
-	private static final String RESOURCE_URI = "http://localhost:8081/DataCustodian/espi/1_1/resource/Subscription/5/UsagePoint";
-	private static final String AUTHORIZATION_URI = "http://localhost:8081/DataCustodian/espi/1_1/resource/Authorization/7";
-	private static final String CUSTOMER_RESOURCE_URI = "http://localhost:8081/DataCustodian/espi/1_1/resource/Batch/RetailCustomer/3";
+	// Every id is a UUID v5, at least 48 bits as CMD certification requires (#368).
+	private static final String R = "http://localhost:8081/DataCustodian/espi/1_1/resource";
+	private static final String RESOURCE_URI = R + "/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93/UsagePoint";
+	private static final String AUTHORIZATION_URI = R + "/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35";
+	private static final String CUSTOMER_RESOURCE_URI = R + "/Batch/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9";
 	// The client access token's URIs name the Bulk feeds: energy usage and Customer (PII) data (#202).
-	private static final String BULK_RESOURCE_URI = "http://localhost:8081/DataCustodian/espi/1_1/resource/Batch/Bulk/11";
-	private static final String BULK_AUTHORIZATION_URI = "http://localhost:8081/DataCustodian/espi/1_1/resource/Authorization/12";
-	private static final String BULK_CUSTOMER_RESOURCE_URI = "http://localhost:8081/DataCustodian/espi/1_1/resource/Batch/Bulk/13";
+	private static final String BULK_RESOURCE_URI = R + "/Batch/Bulk/71f3c9a2-5e8d-5b40-a6c1-8d2f4e7b9a13";
+	private static final String BULK_AUTHORIZATION_URI = R + "/Authorization/4f9c2e67-1b5a-5d38-9e46-7a3c8f2d1b94";
+	private static final String BULK_CUSTOMER_RESOURCE_URI = R + "/Batch/Bulk/0c8e4a59-3f7b-5d12-b9a6-5e1d7c3f8a27";
 	private static final String MONTHLY_SCOPE ="FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
 
 	/** HttpSessionRequestCache's session attribute: the request saved for after sign-in. */
@@ -185,7 +188,7 @@ class DataCustodianAuthorizationTest {
 	}
 
 	private static RetailCustomerEntity account(String username, String role) {
-		RetailCustomerEntity entity = new RetailCustomerEntity(username, "Test", "Account", username + "@example.local", role);
+		RetailCustomerEntity entity = TestAccounts.account(username, "Test", "Account", role);
 		entity.setPassword("{noop}unused");
 		entity.setEnabled(Boolean.TRUE);
 		entity.setAccountLocked(Boolean.FALSE);

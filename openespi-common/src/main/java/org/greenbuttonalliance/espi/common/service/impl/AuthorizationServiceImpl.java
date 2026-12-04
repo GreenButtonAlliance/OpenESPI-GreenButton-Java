@@ -50,7 +50,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private final AuthorizationMapper authorizationMapper;
 
 	@Override
-	public List<AuthorizationEntity> findAllByRetailCustomerId(Long retailCustomerId) {
+	public List<AuthorizationEntity> findAllByRetailCustomerId(UUID retailCustomerId) {
 		return authorizationRepository
 				.findAllByRetailCustomerId(retailCustomerId);
 	}
@@ -87,7 +87,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	}
 
 	@Override
-	public AuthorizationEntity findByScope(String scope, Long retailCustomerId) {
+	public AuthorizationEntity findByScope(String scope, UUID retailCustomerId) {
 		return authorizationRepository.findByScope(scope, retailCustomerId).orElse(null);
 	}
 
@@ -176,7 +176,7 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	}
 
 	@Override
-	public AuthorizationEntity findById(Long retailCustomerId, UUID authorizationId) {
+	public AuthorizationEntity findById(UUID retailCustomerId, UUID authorizationId) {
 		return this.authorizationRepository.findById(authorizationId).orElse(null);
 	}
 

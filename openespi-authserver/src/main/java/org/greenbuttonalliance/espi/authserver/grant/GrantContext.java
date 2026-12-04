@@ -48,10 +48,11 @@ import java.util.UUID;
  * @param principal             the customer identity the DC returned (the authorization's principal name)
  * @param replay                the request parameters of the replayed {@code /oauth2/authorize} besides
  *                              {@code client_id} and {@code scope} (the approved scope)
- * @param retailCustomerId      DC primary key of the authenticated customer; numeric per DC's
- *                              {@code SubscriptionProvisionRequest} contract. The AS parses the
- *                              return handoff's opaque {@code principal} into this Long at
- *                              {@code /continue} time; non-numeric principals are rejected.
+ * @param retailCustomerId      DC id of the authenticated customer: a canonical lowercase UUID string
+ *                              (#368), per DC's {@code SubscriptionProvisionRequest} contract. The AS
+ *                              validates the return handoff's {@code principal} at {@code /continue}
+ *                              time and refuses any other form. A String, not a UUID type, so the AS
+ *                              carries no DC domain type.
  * @param approvedScope         the customer's effective scope (post Authorization-Screen
  *                              narrowing); {@code ;}-delimited ESPI tokens
  * @param selectedUsagePointIds usage points the customer chose to share with the TP; may be empty
@@ -64,7 +65,7 @@ public record GrantContext(
 		String registeredClientId,
 		String principal,
 		Replay replay,
-		Long retailCustomerId,
+		String retailCustomerId,
 		String approvedScope,
 		List<UUID> selectedUsagePointIds,
 		Instant expiresAt

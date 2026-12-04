@@ -35,6 +35,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -100,6 +101,9 @@ class CommittedDataUsageFeedIntegrationTest {
 	private RetailCustomerRepository retailCustomerRepository;
 
 	@Autowired
+	private RetailCustomerFactory retailCustomerFactory;
+
+	@Autowired
 	private ApplicationInformationRepository applicationInformationRepository;
 
 	@Autowired
@@ -108,15 +112,15 @@ class CommittedDataUsageFeedIntegrationTest {
 	@Autowired
 	private UsagePointRepository usagePointRepository;
 
-	private Long retailCustomerId;
+	private UUID retailCustomerId;
 	private UUID applicationId;
 	private UUID authorizationId;
 
 	@BeforeEach
 	void commitFixture() {
 		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-			RetailCustomerEntity customer = new RetailCustomerEntity("committed01", "Sample", "Customer",
-					"committed01@example.com", RetailCustomerEntity.ROLE_USER);
+			RetailCustomerEntity customer = retailCustomerFactory.customer("committed-party-01", "committed01",
+					"Sample", "Customer", "committed01@example.com");
 			customer.setPassword("not-used");
 			customer.setEnabled(Boolean.TRUE);
 			customer = retailCustomerRepository.save(customer);

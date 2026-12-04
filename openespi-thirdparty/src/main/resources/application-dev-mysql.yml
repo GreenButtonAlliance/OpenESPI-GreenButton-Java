@@ -37,6 +37,10 @@ server:
   port: 8082
 
 espi:
+  # Id derivation (#368): the committed dev values, allowed only in the dev and test profiles.
+  ids:
+    custodian-domain: thirdparty.dev.invalid
+    name-secret: dev-only-espi-ids-name-secret-not-for-deployment
   thirdparty:
     base-url: http://localhost:8082/ThirdParty
   datacustodian:

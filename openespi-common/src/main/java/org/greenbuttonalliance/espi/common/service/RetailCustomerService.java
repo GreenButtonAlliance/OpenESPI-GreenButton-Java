@@ -21,6 +21,7 @@ package org.greenbuttonalliance.espi.common.service;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Service interface for RetailCustomer operations.
@@ -30,12 +31,12 @@ public interface RetailCustomerService {
 
 	List<RetailCustomerEntity> findAll();
 
-	RetailCustomerEntity findById(Long retailCustomerId);
+	RetailCustomerEntity findById(UUID retailCustomerId);
 
 	RetailCustomerEntity save(RetailCustomerEntity customer);
 
 	RetailCustomerEntity findByUsername(String username);
 
-	void deleteById(Long retailCustomerId);
+	void deleteById(UUID retailCustomerId);
 
 }

@@ -27,6 +27,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Modern Spring Data JPA repository for RetailCustomer entities.
@@ -34,7 +35,7 @@ import java.util.Optional;
  * Replaces the legacy RetailCustomerRepositoryImpl with modern Spring Data patterns.
  */
 @Repository
-public interface RetailCustomerRepository extends JpaRepository<RetailCustomerEntity, Long> {
+public interface RetailCustomerRepository extends JpaRepository<RetailCustomerEntity, UUID> {
 
     // JpaRepository provides: save(), findById(), findAll(), deleteById(), etc.
 
@@ -77,7 +78,7 @@ public interface RetailCustomerRepository extends JpaRepository<RetailCustomerEn
      * Find all retail customer IDs (performance optimized - selects only IDs).
      */
     @Query("SELECT rc.id FROM RetailCustomerEntity rc")
-    List<Long> findAllIds();
+    List<UUID> findAllIds();
 
     /**
      * Find retail customers created after timestamp.

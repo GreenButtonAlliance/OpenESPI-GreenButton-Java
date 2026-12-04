@@ -49,9 +49,9 @@ class DelegatedCustomerAuthenticationFilterTest {
 
 	/** Delegation {@code cid} of client {@code tp}, whose replay carries an S256 challenge. */
 	private GrantContext delegation(MockHttpSession in) {
-		GrantContext ctx = new GrantContext("cid", "tp", "reg-tp", "42",
+		GrantContext ctx = new GrantContext("cid", "tp", "reg-tp", GrantContexts.CUSTOMER,
 				new GrantContext.Replay(GrantContexts.REDIRECT_URI, GrantContexts.STATE, CHALLENGE, "S256"),
-				42L, SCOPE, List.of(), Instant.now().plusSeconds(300));
+				GrantContexts.CUSTOMER, SCOPE, List.of(), Instant.now().plusSeconds(300));
 		grantContexts.put(in, ctx);
 		return ctx;
 	}
@@ -91,7 +91,7 @@ class DelegatedCustomerAuthenticationFilterTest {
 		Seen seen = during(replay());
 
 		assertThat(seen.signedIn()).isNotNull()
-				.satisfies(a -> assertThat(a.getName()).isEqualTo("42"))
+				.satisfies(a -> assertThat(a.getName()).isEqualTo(GrantContexts.CUSTOMER))
 				.satisfies(a -> assertThat(a.isAuthenticated()).isTrue())
 				.satisfies(a -> assertThat(a.getAuthorities()).extracting(GrantedAuthority::getAuthority)
 						.containsExactly("ROLE_CUSTOMER"));
@@ -130,9 +130,9 @@ class DelegatedCustomerAuthenticationFilterTest {
 	@Test
 	@DisplayName("#335: a delegation whose Third Party left redirect_uri out is replayed without it, and only that is its replay")
 	void delegationWithoutRedirectUriMatchesOnlyAReplayWithoutIt() throws Exception {
-		GrantContext ctx = new GrantContext("cid", "tp", "reg-tp", "42",
+		GrantContext ctx = new GrantContext("cid", "tp", "reg-tp", GrantContexts.CUSTOMER,
 				new GrantContext.Replay(null, GrantContexts.STATE, CHALLENGE, "S256"),
-				42L, SCOPE, List.of(), Instant.now().plusSeconds(300));
+				GrantContexts.CUSTOMER, SCOPE, List.of(), Instant.now().plusSeconds(300));
 		grantContexts.put(session, ctx);
 		MockHttpServletRequest withRedirectUri = replay();
 		MockHttpServletRequest withoutRedirectUri = replay();
@@ -158,7 +158,7 @@ class DelegatedCustomerAuthenticationFilterTest {
 	@Test
 	@DisplayName("#305 review: a context without replay parameters (an earlier version's) matches nothing, no error")
 	void contextWithoutReplayParametersMatchesNothing() throws Exception {
-		grantContexts.put(session, new GrantContext("cid", "tp", "reg-tp", "42", null, 42L, SCOPE, List.of(),
+		grantContexts.put(session, new GrantContext("cid", "tp", "reg-tp", GrantContexts.CUSTOMER, null, GrantContexts.CUSTOMER, SCOPE, List.of(),
 				Instant.now().plusSeconds(300)));
 
 		assertThat(during(replay())).isEqualTo(new Seen(null, null));

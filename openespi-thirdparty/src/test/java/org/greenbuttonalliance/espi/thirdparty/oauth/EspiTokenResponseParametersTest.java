@@ -38,8 +38,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class EspiTokenResponseParametersTest {
 
-	private static final String RESOURCE_URI = "https://dc.example/espi/1_1/resource/Batch/Subscription/1";
-	private static final String AUTHORIZATION_URI = "https://dc.example/espi/1_1/resource/Authorization/2";
+	private static final String RESOURCE_URI =
+			"https://dc.example/espi/1_1/resource/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93";
+	private static final String AUTHORIZATION_URI =
+			"https://dc.example/espi/1_1/resource/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35";
 
 	/** A clock the test moves forward. */
 	private static final class MovableClock extends Clock {

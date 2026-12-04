@@ -202,14 +202,14 @@ class MigrationVerificationTest {
             1331784000L, // timeStamp
             "W",         // uom
             5000L,       // value
-            "/espi/1_1/resource/ReadingType/07" // readingTypeRef
+            "/espi/1_1/resource/ReadingType/c4e81a36-9f2b-5d74-8a15-2b6e9f3d7c40" // readingTypeRef
         );
         
         assertEquals("3", dto.getPowerOfTenMultiplier());
         assertEquals(1331784000L, dto.getTimeStamp());
         assertEquals("W", dto.getUom());
         assertEquals(5000L, dto.getValue());
-        assertEquals("/espi/1_1/resource/ReadingType/07", dto.getReadingTypeRef());
+        assertEquals("/espi/1_1/resource/ReadingType/c4e81a36-9f2b-5d74-8a15-2b6e9f3d7c40", dto.getReadingTypeRef());
     }
 
     @Test

@@ -228,7 +228,7 @@ public class SubscriptionEntity implements Serializable {
      * @param customerId the customer ID to check
      * @return true if belongs to customer, false otherwise
      */
-    public boolean belongsToCustomer(Long customerId) {
+    public boolean belongsToCustomer(UUID customerId) {
         return retailCustomer != null && customerId != null &&
                customerId.equals(retailCustomer.getId());
     }

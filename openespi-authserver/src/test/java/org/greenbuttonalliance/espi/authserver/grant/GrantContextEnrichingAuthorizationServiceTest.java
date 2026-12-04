@@ -84,7 +84,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	@Test
 	@DisplayName("enriches the code's authorization with the replay's grant context, then delegates save")
 	void enrichesFromTheReplaysContext() {
-		replayOf(context("corr-1", "42", "FB_1;FB_4_5", List.of(UP_1, UP_2)));
+		replayOf(context("corr-1", GrantContexts.CUSTOMER, "FB_1;FB_4_5", List.of(UP_1, UP_2)));
 
 		service.save(codeAuthorization("auth-1"));
 
@@ -92,7 +92,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 		verify(delegate).save(cap.capture());
 		assertThat(cap.getValue())
 				.satisfies(saved -> assertThat(saved.<String>getAttribute(
-						GrantContextEnrichingAuthorizationService.ATTR_RETAIL_CUSTOMER_ID)).isEqualTo("42"))
+						GrantContextEnrichingAuthorizationService.ATTR_RETAIL_CUSTOMER_ID)).isEqualTo(GrantContexts.CUSTOMER))
 				.satisfies(saved -> assertThat(saved.<String>getAttribute(
 						GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE)).isEqualTo("FB_1;FB_4_5"))
 				.satisfies(saved -> assertThat(saved.<String>getAttribute(
@@ -106,7 +106,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	@Test
 	@DisplayName("already-enriched authorization passes through unchanged")
 	void alreadyEnrichedNotDoubled() {
-		replayOf(context("corr-3", "42", "FB_1", List.of()));
+		replayOf(context("corr-3", GrantContexts.CUSTOMER, "FB_1", List.of()));
 
 		// The incoming authorization already has the marker attribute, so the wrapper must leave it alone.
 		OAuth2Authorization pre = OAuth2Authorization.from(codeAuthorization("auth-3"))
@@ -132,7 +132,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	@Test
 	@DisplayName("#305: a state-only authorization (consent-page redirect) is not enriched")
 	void authorizationWithoutCodeIsNotEnriched() {
-		replayOf(context("corr-5", "42", "FB_1", List.of()));
+		replayOf(context("corr-5", GrantContexts.CUSTOMER, "FB_1", List.of()));
 
 		service.save(authorization("auth-5").build());
 
@@ -195,7 +195,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 				.build();
 		return OAuth2Authorization.withRegisteredClient(client)
 				.id(id)
-				.principalName("42")
+				.principalName(GrantContexts.CUSTOMER)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE);
 	}
 }

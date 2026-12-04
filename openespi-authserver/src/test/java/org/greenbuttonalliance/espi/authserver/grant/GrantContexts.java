@@ -24,14 +24,17 @@ public final class GrantContexts {
 	private GrantContexts() {
 	}
 
-	/** A live context of customer 42 for client {@code tp} (registered id {@code reg-tp}). */
+	/** The DC's handoff principal: a RetailCustomer's lowercase UUID v5 id (#368). */
+	public static final String CUSTOMER = "89b48a80-4453-5af4-beec-f80e151886f9";
+
+	/** A live context of {@link #CUSTOMER} for client {@code tp} (registered id {@code reg-tp}). */
 	public static GrantContext of(String correlationId, String approvedScope, List<UUID> usagePoints) {
-		return of(correlationId, "tp", "reg-tp", "42", approvedScope, usagePoints, Instant.now().plusSeconds(300));
+		return of(correlationId, "tp", "reg-tp", CUSTOMER, approvedScope, usagePoints, Instant.now().plusSeconds(300));
 	}
 
 	public static GrantContext of(String correlationId, String clientId, String registeredClientId, String principal,
 								  String approvedScope, List<UUID> usagePoints, Instant expiresAt) {
 		return new GrantContext(correlationId, clientId, registeredClientId, principal, REPLAY,
-				Long.valueOf(principal), approvedScope, usagePoints, expiresAt);
+				principal, approvedScope, usagePoints, expiresAt);
 	}
 }

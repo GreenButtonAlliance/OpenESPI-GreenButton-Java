@@ -37,12 +37,16 @@ Now the application should be available at [http://localhost:9000/](http://local
 # From the repository root: build the Third Party and the modules it depends on
 mvn clean install -pl openespi-thirdparty -am
 
-# Run it. The Spring profile is chosen at run time, not with mvn -P:
+# Run it. The Spring profile is chosen at run time with -Dspring-boot.run.profiles or SPRING_PROFILES_ACTIVE,
+# not with mvn -P (one passed in -Dspring-boot.run.arguments or jvmArguments is overridden by, or added to, the default):
 cd openespi-thirdparty
-mvn spring-boot:run                                          # local (default): in-memory H2, no database server
+mvn spring-boot:run                                          # local (the spring-boot:run default): in-memory H2, no database server
 mvn spring-boot:run -Dspring-boot.run.profiles=dev-mysql      # MySQL on localhost:3306 (database thirdparty, user espi)
 mvn spring-boot:run -Dspring-boot.run.profiles=dev-postgresql # PostgreSQL on localhost:5432 (database thirdparty, user espi)
 ```
+
+A packaged jar has no default profile (#368): start it with `SPRING_PROFILES_ACTIVE` (or `--spring.profiles.active`),
+or it refuses to start rather than run a dev profile with the committed dev id secret.
 
 In every profile Flyway creates the schema from the openespi-common scripts (`db/migration` plus
 `db/vendor/{h2,mysql,postgres}`), and Hibernate only validates it (`ddl-auto: validate`).

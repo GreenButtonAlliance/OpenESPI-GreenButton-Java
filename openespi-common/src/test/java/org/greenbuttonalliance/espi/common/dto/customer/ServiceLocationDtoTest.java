@@ -286,8 +286,8 @@ class ServiceLocationDtoTest {
         // Assert - Verify UsagePoints collection contains href URLs
         assertThat(xml)
             .contains("<cust:UsagePoints>")
-            .contains("https://api.example.com/espi/1_1/resource/UsagePoint/12345")
-            .contains("https://api.example.com/espi/1_1/resource/UsagePoint/67890");
+            .contains("https://api.example.com/espi/1_1/resource/UsagePoint/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15")
+            .contains("https://api.example.com/espi/1_1/resource/UsagePoint/e9a35c18-6d2f-5a87-b4e0-1c7f3a9d5b62");
     }
 
     /**
@@ -336,8 +336,8 @@ class ServiceLocationDtoTest {
 
         // ServiceLocation fields
         List<String> usagePointHrefs = List.of(
-            "https://api.example.com/espi/1_1/resource/UsagePoint/12345",
-            "https://api.example.com/espi/1_1/resource/UsagePoint/67890"
+            "https://api.example.com/espi/1_1/resource/UsagePoint/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15",
+            "https://api.example.com/espi/1_1/resource/UsagePoint/e9a35c18-6d2f-5a87-b4e0-1c7f3a9d5b62"
         );
 
         return new ServiceLocationDto(

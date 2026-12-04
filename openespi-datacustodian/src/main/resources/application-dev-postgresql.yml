@@ -38,6 +38,10 @@ server:
   port: 8081
 
 espi:
+  # Id derivation (#368): the committed dev values, allowed only in the dev and test profiles.
+  ids:
+    custodian-domain: datacustodian.dev.invalid
+    name-secret: dev-only-espi-ids-name-secret-not-for-deployment
   datacustodian:
     base-url: http://localhost:8081/DataCustodian
   authorization-server:

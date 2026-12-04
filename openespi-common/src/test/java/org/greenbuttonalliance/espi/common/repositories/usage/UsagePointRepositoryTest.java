@@ -299,7 +299,7 @@ class UsagePointRepositoryTest extends BaseRepositoryTest {
             flushAndClear();
 
             // Act - Test the query method with a non-existent href (should return empty)
-            Optional<UsagePointEntity> result = usagePointRepository.findByRelatedHref("/espi/1_1/resource/MeterReading/456");
+            Optional<UsagePointEntity> result = usagePointRepository.findByRelatedHref("/espi/1_1/resource/MeterReading/6a1e9c47-2b8d-5e13-a7f4-3c9d1b5e8a20");
 
             // Assert - Should return empty since no usage point has this related href
             assertThat(result).isEmpty();
@@ -377,9 +377,10 @@ class UsagePointRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle empty results gracefully")
         void shouldHandleEmptyResultsGracefully() {
             // Act & Assert - Test all indexed query methods with non-existent data
-            assertThat(usagePointRepository.findAllByRetailCustomerId(999999L)).isEmpty();
+            UUID unknownCustomer = UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe");
+            assertThat(usagePointRepository.findAllByRetailCustomerId(unknownCustomer)).isEmpty();
             assertThat(usagePointRepository.findByRelatedHref("nonexistent-href")).isEmpty();
-            assertThat(usagePointRepository.findAllIdsByRetailCustomerId(999999L)).isEmpty();
+            assertThat(usagePointRepository.findAllIdsByRetailCustomerId(unknownCustomer)).isEmpty();
             assertThat(usagePointRepository.findAllByUpdatedAfter(java.time.LocalDateTime.now())).isEmpty();
         }
     }

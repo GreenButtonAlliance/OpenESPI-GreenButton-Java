@@ -35,7 +35,7 @@ public record BackchannelRequest(
 		@JsonProperty("correlation_id") String correlationId,
 		@JsonProperty("client_id") String clientId,
 		@JsonProperty("granted_scope") String grantedScope,
-		@JsonProperty("retail_customer_id") Long retailCustomerId,
+		@JsonProperty("retail_customer_id") String retailCustomerId,
 		@JsonProperty("selected_usage_point_ids") List<UUID> selectedUsagePointIds
 ) {
 }

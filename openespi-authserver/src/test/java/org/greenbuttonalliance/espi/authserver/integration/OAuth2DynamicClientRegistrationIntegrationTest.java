@@ -283,14 +283,15 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
         delegationStateService.save(correlationId, clientId, REDIRECT_URI, "dcr-state-" + suffix, ESPI_SCOPE);
         when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(
                 UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                "https://dc.example/Subscription/1", "https://dc.example/Authorization/1",
-                "https://dc.example/RetailCustomer/42/Customer/1"));
+                "https://dc.example/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93",
+                "https://dc.example/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35",
+                "https://dc.example/RetailCustomer/89b48a80-4453-5af4-beec-f80e151886f9/Customer/8e4b1d72-5a9c-5f03-b6e2-2c7a9d4f1e68"));
 
         Instant now = Instant.now();
         String handoff = codec.encode(SignedHandoff.Return.of(
                 correlationId, now, now.plusSeconds(300),
                 UUID.randomUUID().toString().replace("-", ""),
-                "42",
+                "89b48a80-4453-5af4-beec-f80e151886f9", // the DC's RetailCustomer id, a UUID (#368)
                 List.of(UUID.randomUUID()),
                 SignedHandoff.Return.CONSENT_ALLOW,
                 ESPI_SCOPE));

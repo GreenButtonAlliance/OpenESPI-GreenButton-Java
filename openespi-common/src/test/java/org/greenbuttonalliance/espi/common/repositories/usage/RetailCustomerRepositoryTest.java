@@ -50,6 +50,78 @@ class RetailCustomerRepositoryTest extends BaseRepositoryTest {
     private RetailCustomerRepository retailCustomerRepository;
 
     @Nested
+    @DisplayName("UUID v5 id and immutable partyId (#368)")
+    class PartyIdTest {
+
+        @Test
+        @DisplayName("save() inserts a new row and returns the same instance")
+        void saveInsertsAndReturnsTheSameInstance() {
+            RetailCustomerEntity customer = TestDataBuilders.retailCustomers()
+                    .customer("4800000000101", "partyid101", "Party", "One", null);
+
+            RetailCustomerEntity saved = retailCustomerRepository.save(customer);
+            flushAndClear();
+
+            assertThat(saved).isSameAs(customer);
+            assertThat(retailCustomerRepository.findById(customer.getId()))
+                    .hasValueSatisfying(found -> assertThat(found)
+                            .extracting(RetailCustomerEntity::getPartyId, RetailCustomerEntity::getUsername)
+                            .containsExactly("4800000000101", "partyid101"));
+        }
+
+        @Test
+        @DisplayName("the partyId and the id survive a username change")
+        void thePartyIdCannotBeUpdated() {
+            RetailCustomerEntity customer = TestDataBuilders.retailCustomers()
+                    .customer("4800000000102", "partyid102", "Party", "Two", null);
+            retailCustomerRepository.save(customer);
+            flushAndClear();
+
+            RetailCustomerEntity loaded = retailCustomerRepository.findById(customer.getId()).orElseThrow();
+            loaded.setUsername("renamed102");
+            retailCustomerRepository.save(loaded);
+            flushAndClear();
+
+            assertThat(retailCustomerRepository.findById(customer.getId()))
+                    .hasValueSatisfying(found -> assertThat(found)
+                            .extracting(RetailCustomerEntity::getId, RetailCustomerEntity::getPartyId,
+                                    RetailCustomerEntity::getUsername)
+                            .containsExactly(customer.getId(), "4800000000102", "renamed102"));
+        }
+
+        @Test
+        @DisplayName("a row saved and deleted in the same transaction is gone (isNew cleared at persist)")
+        void aRowSavedThenDeletedInOneTransactionIsGone() {
+            RetailCustomerEntity customer = TestDataBuilders.retailCustomers()
+                    .customer("4800000000104", "partyid104", "Party", "Four", null);
+
+            retailCustomerRepository.save(customer);
+            retailCustomerRepository.delete(customer);
+            flushAndClear();
+
+            assertThat(retailCustomerRepository.findById(customer.getId())).isEmpty();
+        }
+
+        @Test
+        @DisplayName("a second row with the same partyId is refused")
+        void aDuplicatePartyIdIsRefused() {
+            retailCustomerRepository.save(TestDataBuilders.retailCustomers()
+                    .customer("4800000000103", "partyid103", "Party", "Three", null));
+            flushAndClear();
+
+            RetailCustomerEntity duplicate = TestDataBuilders.retailCustomers()
+                    .customer("4800000000103", "partyid103b", "Party", "Three", null);
+
+            assertThatThrownBy(() -> {
+                retailCustomerRepository.save(duplicate);
+                flushAndClear();
+            }).isInstanceOfAny(org.springframework.dao.DataIntegrityViolationException.class,
+                    // flushAndClear() flushes through TestEntityManager, outside Spring's exception translation
+                    org.hibernate.exception.ConstraintViolationException.class);
+        }
+    }
+
+    @Nested
     @DisplayName("CRUD Operations")
     class CrudOperationsTest {
 
@@ -102,7 +174,7 @@ class RetailCustomerRepositoryTest extends BaseRepositoryTest {
             RetailCustomerEntity retailCustomer = TestDataBuilders.createValidRetailCustomer();
             retailCustomer.setUsername("delete@example.com");
             RetailCustomerEntity saved = retailCustomerRepository.save(retailCustomer);
-            Long retailCustomerId = saved.getId();
+            java.util.UUID retailCustomerId = saved.getId();
             flushAndClear();
 
             // Act
@@ -124,7 +196,8 @@ class RetailCustomerRepositoryTest extends BaseRepositoryTest {
 
             // Act & Assert
             assertThat(retailCustomerRepository.existsById(saved.getId())).isTrue();
-            assertThat(retailCustomerRepository.existsById(999999L)).isFalse();
+            assertThat(retailCustomerRepository.existsById(
+                    java.util.UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isFalse();
         }
 
         @Test
@@ -327,7 +400,7 @@ class RetailCustomerRepositoryTest extends BaseRepositoryTest {
             flushAndClear();
 
             // Act
-            List<Long> allIds = retailCustomerRepository.findAllIds();
+            List<java.util.UUID> allIds = retailCustomerRepository.findAllIds();
 
             // Assert
             assertThat(allIds).hasSizeGreaterThanOrEqualTo(3);
@@ -568,37 +641,32 @@ class RetailCustomerRepositoryTest extends BaseRepositoryTest {
     class EntityFunctionalityTest {
 
         @Test
-        @DisplayName("Should auto-generate ID on persist")
-        void shouldAutoGenerateIdOnPersist() {
+        @DisplayName("The id is a UUID v5 assigned before persist, not generated by the database (#368)")
+        void theIdIsAssignedBeforePersist() {
             // Arrange
             RetailCustomerEntity retailCustomer = TestDataBuilders.createValidRetailCustomer();
             retailCustomer.setUsername("autoid@example.com");
-
-            // Verify ID is null before save
-            assertThat(retailCustomer.getId()).isNull();
+            java.util.UUID assigned = retailCustomer.getId();
 
             // Act
             RetailCustomerEntity saved = retailCustomerRepository.save(retailCustomer);
             flushAndClear();
 
-            // Assert - ID should be auto-generated by database
-            assertThat(saved.getId()).isNotNull();
-            assertThat(saved.getId()).isInstanceOf(Long.class);
-            assertThat(saved.getId()).isPositive();
+            // Assert - the id the factory derived is the one stored
+            assertThat(saved.getId()).isEqualTo(assigned).extracting(java.util.UUID::version).isEqualTo(5);
         }
 
         @Test
-        @DisplayName("Should test equals and hashCode with Long ID")
-        void shouldTestEqualsAndHashCodeWithLongId() {
+        @DisplayName("Should test equals and hashCode with the UUID id")
+        void shouldTestEqualsAndHashCodeWithUuidId() {
             // Arrange
             RetailCustomerEntity customer1 = TestDataBuilders.createValidRetailCustomer();
             customer1.setUsername("customer1@example.com");
             RetailCustomerEntity savedCustomer1 = retailCustomerRepository.save(customer1);
             flushAndClear();
 
-            RetailCustomerEntity customer2 = TestDataBuilders.createValidRetailCustomer();
-            customer2.setId(savedCustomer1.getId());
-            customer2.setUsername("customer2@example.com");
+            RetailCustomerEntity customer2 = new RetailCustomerEntity(savedCustomer1.getId(),
+                    savedCustomer1.getPartyId(), "customer2@example.com", "Second", "Customer", null, null);
 
             // Act & Assert - entities with same ID should be equal
             assertThat(customer2).isEqualTo(savedCustomer1);
