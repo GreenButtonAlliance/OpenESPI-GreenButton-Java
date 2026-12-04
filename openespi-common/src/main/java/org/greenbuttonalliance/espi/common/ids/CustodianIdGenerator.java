@@ -54,17 +54,47 @@ public class CustodianIdGenerator {
 	}
 
 	/**
-	 * The RetailCustomer id for a party id. The party id is trimmed; it is never logged or put in a message.
+	 * A party id as it is keyed: without the invisible characters a paste can bring at either end (any Unicode
+	 * space, including the non-breaking ones, a control character or a format character such as a byte-order mark
+	 * or zero-width space). {@code null} becomes {@code ""}. Nothing inside the id is changed (#368).
+	 */
+	public static String normalizePartyId(String partyId) {
+		if (partyId == null) {
+			return "";
+		}
+		int start = 0;
+		int end = partyId.length();
+		while (start < end && isInvisible(partyId.charAt(start))) {
+			start++;
+		}
+		while (end > start && isInvisible(partyId.charAt(end - 1))) {
+			end--;
+		}
+		return partyId.substring(start, end);
+	}
+
+	private static boolean isInvisible(char c) {
+		return Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)
+				|| Character.getType(c) == Character.FORMAT;
+	}
+
+	/**
+	 * The RetailCustomer id for a party id. The party id is normalized with {@link #normalizePartyId}; it is never
+	 * logged or put in a message.
 	 *
-	 * @throws IllegalArgumentException if the party id is blank or longer than {@value #MAX_PARTY_ID_LENGTH}
+	 * @throws IllegalArgumentException if the party id is blank, longer than {@value #MAX_PARTY_ID_LENGTH}
+	 *                                  characters, or has a space, control or format character inside it
 	 */
 	public UUID retailCustomerId(String partyId) {
-		String key = partyId == null ? "" : partyId.trim();
+		String key = normalizePartyId(partyId);
 		if (key.isEmpty()) {
 			throw new IllegalArgumentException("partyId is required");
 		}
 		if (key.length() > MAX_PARTY_ID_LENGTH) {
 			throw new IllegalArgumentException("partyId is longer than " + MAX_PARTY_ID_LENGTH + " characters");
+		}
+		if (key.chars().anyMatch(c -> isInvisible((char) c))) {
+			throw new IllegalArgumentException("partyId must not contain a space or a control character");
 		}
 		return EspiIdGeneratorService.uuid5(custodianNamespace, "RetailCustomer:" + nameSecret + ":" + key);
 	}

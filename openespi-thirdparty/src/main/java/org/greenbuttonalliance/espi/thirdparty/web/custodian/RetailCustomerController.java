@@ -107,6 +107,7 @@ public class RetailCustomerController extends BaseController {
 		}
 		// Store the BCrypt hash, never the submitted cleartext: form login checks the hash, as on the DC form.
 		retailCustomer.setPassword(customerPasswordEncoder.encode(form.getPassword()));
+		retailCustomer.setEnabled(form.getEnabled() != null ? form.getEnabled() : Boolean.TRUE);
 		try {
 			service.save(retailCustomer);
 			return "redirect:/custodian/retailcustomers";

@@ -63,6 +63,35 @@ class RetailCustomerFactoryTest {
 	}
 
 	@Test
+	void aPastedBillingPartyIdIsStoredWithoutItsUnicodeSpace() {
+		RetailCustomerEntity customer = factory.customer(" 1000123﻿", "alice", "Alice", "Smith", null);
+
+		assertThat(customer)
+				.extracting(RetailCustomerEntity::getId, RetailCustomerEntity::getPartyId)
+				.containsExactly(UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96"), "1000123");
+	}
+
+	@Test
+	void anAccountKeyIsStoredAsDerived() {
+		RetailCustomerEntity admin = factory.account("dc-admin ", "DC", "Admin", null,
+				RetailCustomerEntity.ROLE_CUSTODIAN);
+
+		assertThat(admin)
+				.extracting(RetailCustomerEntity::getId, RetailCustomerEntity::getUsername,
+						RetailCustomerEntity::getPartyId)
+				.containsExactly(UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"), "dc-admin", "user:dc-admin");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"1000 123", "1000 123", "1000\u0000123"})
+	void aBillingPartyIdWithSpaceOrAControlCharacterInsideIsRejected(String billingPartyId) {
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> factory.customer(billingPartyId, "alice", "Alice", "Smith", null))
+				.withMessageContaining("partyId")
+				.withMessageNotContaining("1000");
+	}
+
+	@Test
 	void accountPrefixesTheUsername() {
 		RetailCustomerEntity admin = factory.account("dc-admin", "DC", "Admin", null,
 				RetailCustomerEntity.ROLE_CUSTODIAN);

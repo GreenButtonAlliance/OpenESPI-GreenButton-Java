@@ -43,12 +43,13 @@ public class RetailCustomerFactory {
 	 * A utility customer, keyed by the party id in the utility's billing system (Oracle CC&amp;B Person ID,
 	 * SAP IS-U Business Partner number). Role {@link RetailCustomerEntity#ROLE_USER}.
 	 *
-	 * @throws IllegalArgumentException if the billing party id is blank, longer than 64 characters, or starts
-	 *                                  with {@value #ACCOUNT_PARTY_ID_PREFIX}
+	 * @throws IllegalArgumentException if the billing party id is blank, longer than 64 characters, starts with
+	 *                                  {@value #ACCOUNT_PARTY_ID_PREFIX}, or has a space or control character
+	 *                                  inside it (see {@link CustodianIdGenerator#normalizePartyId})
 	 */
 	public RetailCustomerEntity customer(String billingPartyId, String username, String firstName, String lastName,
 										 String email) {
-		String partyId = billingPartyId == null ? "" : billingPartyId.trim();
+		String partyId = CustodianIdGenerator.normalizePartyId(billingPartyId);
 		if (partyId.regionMatches(true, 0, ACCOUNT_PARTY_ID_PREFIX, 0, ACCOUNT_PARTY_ID_PREFIX.length())) {
 			throw new IllegalArgumentException(
 					"a billing partyId cannot start with \"" + ACCOUNT_PARTY_ID_PREFIX + "\"");
@@ -64,7 +65,7 @@ public class RetailCustomerFactory {
 	 */
 	public RetailCustomerEntity account(String username, String firstName, String lastName, String email,
 										String role) {
-		String name = username == null ? "" : username.trim();
+		String name = CustodianIdGenerator.normalizePartyId(username);
 		if (name.isEmpty()) {
 			throw new IllegalArgumentException("username is required for an account partyId");
 		}
@@ -73,7 +74,8 @@ public class RetailCustomerFactory {
 
 	private RetailCustomerEntity create(String partyId, String username, String firstName, String lastName,
 										String email, String role) {
-		return new RetailCustomerEntity(ids.retailCustomerId(partyId), partyId.trim(), username, firstName,
+		// partyId is already normalized, so the stored key is the one the id is derived from
+		return new RetailCustomerEntity(ids.retailCustomerId(partyId), partyId, username, firstName,
 				lastName, email, role);
 	}
 }

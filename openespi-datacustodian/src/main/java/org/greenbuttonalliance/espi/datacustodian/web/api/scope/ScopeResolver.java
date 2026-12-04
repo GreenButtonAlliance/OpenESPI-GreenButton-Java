@@ -53,7 +53,7 @@ import java.util.UUID;
  *       store ({@link SubscriptionRepository#findUsagePointIdsBySubscriptionId}). Read by
  *       {@link #subscriptionId}, so never for a Third Party client access token ({@code FB=34_35}).</li>
  *   <li>Token {@code customerResourceURI} = {@code …/Batch/RetailCustomer/{id}} → the granted
- *       RetailCustomer id (PII scope; {@code Long} correlation key).</li>
+ *       RetailCustomer id (PII scope; a UUID v5, #368).</li>
  *   <li>Otherwise → {@link ResourceScope#denied()} (sees nothing).</li>
  * </ol>
  *

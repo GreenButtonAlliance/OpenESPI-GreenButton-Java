@@ -133,6 +133,55 @@ class RetailCustomerControllerPartyIdTest {
 		assertThat(repository.findByUsername("pid-dup-2")).isEmpty();
 	}
 
+	/** Focus item 5 end to end: a pasted id with invisible characters around it is the same customer (M5). */
+	@Test
+	void aPastedPartyIdWithUnicodeSpaceFindsTheExistingCustomer() throws Exception {
+		mockMvc.perform(create("pid-paste-1", "4800000000666"))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+
+		mockMvc.perform(create("pid-paste-2", " 4800000000666﻿"))
+				.andExpect(status().isOk())
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "partyId"));
+
+		assertThat(repository.findByUsername("pid-paste-2")).isEmpty();
+	}
+
+	@Test
+	void aPartyIdWithASpaceInsideIsRefusedWithoutNamingIt(CapturedOutput output) throws Exception {
+		MvcResult result = mockMvc.perform(create("pid-inner", "4800000 000555"))
+				.andExpect(status().isOk())
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "partyId"))
+				.andReturn();
+
+		assertThat(errorsOf(result).getFieldError("partyId").getDefaultMessage())
+				.contains("space")
+				.doesNotContain("000555");
+		assertThat(output.getAll()).doesNotContain("000555");
+		assertThat(repository.findByUsername("pid-inner")).isEmpty();
+	}
+
+	/** A customer is keyed by its billing party id, an account by its username: the role cannot cross over (M3). */
+	@Test
+	void editCannotTurnACustomerIntoAnAccountOrBack() throws Exception {
+		mockMvc.perform(create("pid-role-c", "4800000000444"))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+		mockMvc.perform(create("pid-role-a", null, RetailCustomerEntity.ROLE_CUSTODIAN))
+				.andExpect(redirectedUrl("/custodian/retailcustomers"));
+		UUID customerId = ids.retailCustomerId("4800000000444");
+		UUID accountId = ids.retailCustomerId("user:pid-role-a");
+
+		mockMvc.perform(update(customerId, "pid-role-c", RetailCustomerEntity.ROLE_CUSTODIAN))
+				.andExpect(status().isOk())
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "role"));
+		mockMvc.perform(update(accountId, "pid-role-a", RetailCustomerEntity.ROLE_USER))
+				.andExpect(status().isOk())
+				.andExpect(model().attributeHasFieldErrors("retailCustomer", "role"));
+
+		assertThat(new String[] {repository.findById(customerId).orElseThrow().getRole(),
+				repository.findById(accountId).orElseThrow().getRole()})
+				.containsExactly(RetailCustomerEntity.ROLE_USER, RetailCustomerEntity.ROLE_CUSTODIAN);
+	}
+
 	@Test
 	void editIgnoresASubmittedPartyId() throws Exception {
 		mockMvc.perform(create("pid-edit", "4800000000888"))
@@ -170,6 +219,14 @@ class RetailCustomerControllerPartyIdTest {
 				.param("lastName", "Customer")
 				.param("role", role);
 		return partyId == null ? request : request.param("partyId", partyId);
+	}
+
+	private static MockHttpServletRequestBuilder update(UUID id, String username, String role) {
+		return post("/custodian/retailcustomers/" + id + "/update").with(csrf())
+				.param("username", username)
+				.param("firstName", "Party")
+				.param("lastName", "Customer")
+				.param("role", role);
 	}
 
 	private static BindingResult errorsOf(MvcResult result) {

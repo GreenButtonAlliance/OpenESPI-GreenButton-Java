@@ -117,7 +117,8 @@ public class RetailCustomerController {
 		}
 		catch (IllegalArgumentException e) {
 			result.rejectValue(customer ? "partyId" : "username", "partyId.invalid", customer
-					? "Billing party id must be at most 64 characters and must not start with \"user:\""
+					? "Billing party id must be at most 64 characters, must not contain a space or a control"
+							+ " character, and must not start with \"user:\""
 					: "Username is not valid");
 			return createForm(model, partyId);
 		}
@@ -149,6 +150,11 @@ public class RetailCustomerController {
 
 	private static boolean isCustomer(String role) {
 		return role == null || role.isBlank() || RetailCustomerEntity.ROLE_USER.equals(role);
+	}
+
+	private static boolean isAccount(RetailCustomerEntity retailCustomer) {
+		return retailCustomer.getPartyId().regionMatches(true, 0, RetailCustomerFactory.ACCOUNT_PARTY_ID_PREFIX, 0,
+				RetailCustomerFactory.ACCOUNT_PARTY_ID_PREFIX.length());
 	}
 
 	private static String createForm(ModelMap model, String partyId) {
@@ -188,6 +194,13 @@ public class RetailCustomerController {
 		rejectIfUsernameLength(result, form.getUsername());
 		rejectIfBlank(result, "firstName", form.getFirstName(), "First name is required");
 		rejectIfBlank(result, "lastName", form.getLastName(), "Last name is required");
+		// A customer is keyed by its billing party id, an account by "user:" + username (#368): a role change
+		// that crosses between the two would leave the row under the other kind's key.
+		if (form.getRole() != null && !form.getRole().isBlank()
+				&& isCustomer(form.getRole()) == isAccount(existing)) {
+			result.rejectValue("role", "role.crossesKey",
+					"A customer cannot become an account or an account a customer: create a new one instead");
+		}
 		if (result.hasErrors()) {
 			model.put("formAction", "/custodian/retailcustomers/" + retailCustomerId + "/update");
 			model.put("editMode", true);

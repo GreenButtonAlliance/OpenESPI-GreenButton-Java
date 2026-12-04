@@ -97,6 +97,19 @@ class RetailCustomerControllerTest {
 				.satisfies(hash -> assertThat(encoder.matches("Secret-123", hash)).isTrue());
 	}
 
+	/** The account is built by the factory, so the form's flags must be copied onto it, as on the DC form (M6). */
+	@Test
+	void createKeepsTheSubmittedEnabledFlag() {
+		RetailCustomerEntity form = form("alice");
+		form.setEnabled(Boolean.FALSE);
+
+		controller.create(form, errors(form));
+
+		ArgumentCaptor<RetailCustomerEntity> saved = ArgumentCaptor.forClass(RetailCustomerEntity.class);
+		verify(service).save(saved.capture());
+		assertThat(saved.getValue().getEnabled()).isFalse();
+	}
+
 	@Test
 	void aDuplicateAccountIsRefusedBeforeTheSaveWithoutNamingIt(CapturedOutput output) {
 		when(service.findById(IDS.retailCustomerId("user:alice"))).thenReturn(form("alice"));

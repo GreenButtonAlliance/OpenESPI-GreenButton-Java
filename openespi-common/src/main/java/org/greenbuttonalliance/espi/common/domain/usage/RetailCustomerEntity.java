@@ -511,10 +511,6 @@ public class RetailCustomerEntity implements Serializable, Persistable<UUID> {
     }
 
     /**
-     * Post-construct callback to set account creation time.
-     * Called after entity creation but before persistence.
-     */
-    /**
      * Spring Data's documented pattern for assigned ids: no longer new once persist() is called, not only after the
      * flush, so a delete() in the same transaction is not skipped.
      */

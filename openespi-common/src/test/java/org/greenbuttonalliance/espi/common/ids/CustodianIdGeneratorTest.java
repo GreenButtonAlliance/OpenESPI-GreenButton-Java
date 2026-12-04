@@ -99,9 +99,36 @@ class CustodianIdGeneratorTest {
 		assertThat(generator.retailCustomerId(" 1000123 ")).isEqualTo(generator.retailCustomerId("1000123"));
 	}
 
+	/** A pasted id often carries a non-breaking or other Unicode space, a tab or a byte-order mark (M5). */
+	@ParameterizedTest
+	@ValueSource(strings = {" 1000123 ", " 1000123", "1000123 ", "﻿1000123", "\t1000123\r\n",
+			"​1000123　"})
+	void unicodeSpaceAroundThePartyIdIsStripped(String partyId) {
+		assertThat(generator.retailCustomerId(partyId))
+				.isEqualTo(UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"1000 123", "1000 123", "1000\t123", "1000\u0000123", "1000​123",
+			"1000﻿123", "1000\u007F123"})
+	void aPartyIdWithSpaceOrAControlCharacterInsideIsRejected(String partyId) {
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> generator.retailCustomerId(partyId))
+				.withMessageContaining("partyId")
+				.withMessageNotContaining("1000")
+				.withMessageNotContaining("123");
+	}
+
+	@Test
+	void normalizePartyIdStripsUnicodeSpaceOnly() {
+		assertThat(new String[] {CustodianIdGenerator.normalizePartyId("  1000123﻿"),
+				CustodianIdGenerator.normalizePartyId("1000 123"), CustodianIdGenerator.normalizePartyId(null)})
+				.containsExactly("1000123", "1000 123", "");
+	}
+
 	@ParameterizedTest
 	@NullAndEmptySource
-	@ValueSource(strings = {"  ", "12345678901234567890123456789012345678901234567890123456789012345"})
+	@ValueSource(strings = {"  ", " ​", "12345678901234567890123456789012345678901234567890123456789012345"})
 	void aBlankOrOverlongPartyIdIsRejected(String partyId) {
 		assertThatIllegalArgumentException()
 				.isThrownBy(() -> generator.retailCustomerId(partyId))
