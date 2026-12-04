@@ -26,6 +26,7 @@ import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.greenbuttonalliance.espi.thirdparty.web.BaseController;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
 import org.springframework.validation.BindingResult;
@@ -48,6 +49,9 @@ public class RetailCustomerController extends BaseController {
 
 	@Autowired
 	private RetailCustomerFactory retailCustomerFactory;
+
+	@Autowired
+	private PasswordEncoder customerPasswordEncoder;
 
 	public void setService(RetailCustomerService service) {
 		this.service = service;
@@ -101,7 +105,8 @@ public class RetailCustomerController extends BaseController {
 			result.rejectValue("username", "username.duplicate", "That username is already taken");
 			return "retailcustomers/form";
 		}
-		retailCustomer.setPassword(form.getPassword());
+		// Store the BCrypt hash, never the submitted cleartext: form login checks the hash, as on the DC form.
+		retailCustomer.setPassword(customerPasswordEncoder.encode(form.getPassword()));
 		try {
 			service.save(retailCustomer);
 			return "redirect:/custodian/retailcustomers";
@@ -113,6 +118,10 @@ public class RetailCustomerController extends BaseController {
 
 	public void setRetailCustomerFactory(RetailCustomerFactory retailCustomerFactory) {
 		this.retailCustomerFactory = retailCustomerFactory;
+	}
+
+	public void setCustomerPasswordEncoder(PasswordEncoder customerPasswordEncoder) {
+		this.customerPasswordEncoder = customerPasswordEncoder;
 	}
 
 	@RequestMapping(value = "/custodian/retailcustomers/{retailCustomerId}", method = RequestMethod.GET)

@@ -32,6 +32,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 
@@ -55,6 +57,8 @@ class RetailCustomerControllerTest {
 	@Mock
 	private RetailCustomerService service;
 
+	private final PasswordEncoder encoder = new BCryptPasswordEncoder();
+
 	private RetailCustomerController controller;
 
 	@BeforeEach
@@ -62,6 +66,7 @@ class RetailCustomerControllerTest {
 		controller = new RetailCustomerController();
 		controller.setService(service);
 		controller.setRetailCustomerFactory(new RetailCustomerFactory(IDS));
+		controller.setCustomerPasswordEncoder(encoder);
 	}
 
 	@Test
@@ -77,6 +82,19 @@ class RetailCustomerControllerTest {
 				.extracting(RetailCustomerEntity::getPartyId, RetailCustomerEntity::getId,
 						RetailCustomerEntity::getUsername, RetailCustomerEntity::getFirstName)
 				.containsExactly("user:alice", IDS.retailCustomerId("user:alice"), "alice", "Alice");
+	}
+
+	@Test
+	void createStoresTheBCryptHashOfThePassword() {
+		RetailCustomerEntity form = form("alice");
+
+		controller.create(form, errors(form));
+
+		ArgumentCaptor<RetailCustomerEntity> saved = ArgumentCaptor.forClass(RetailCustomerEntity.class);
+		verify(service).save(saved.capture());
+		assertThat(saved.getValue().getPassword())
+				.isNotEqualTo("Secret-123")
+				.satisfies(hash -> assertThat(encoder.matches("Secret-123", hash)).isTrue());
 	}
 
 	@Test
