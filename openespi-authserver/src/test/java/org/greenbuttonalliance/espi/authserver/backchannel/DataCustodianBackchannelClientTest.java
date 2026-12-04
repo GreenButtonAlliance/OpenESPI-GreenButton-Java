@@ -49,6 +49,8 @@ class DataCustodianBackchannelClientTest {
 	private static final UUID AUTH_ID = UUID.fromString("11111111-1111-5111-8111-111111111111");
 	private static final UUID RES_SUB_ID = UUID.fromString("22222222-2222-5222-8222-222222222222");
 	private static final UUID CUST_SUB_ID = UUID.fromString("33333333-3333-5333-8333-333333333333");
+	/** The DC's RetailCustomer id, sent as a JSON string (#368). */
+	private static final String RETAIL_CUSTOMER_ID = "89b48a80-4453-5af4-beec-f80e151886f9";
 	private static final String RESOURCE_BASE =
 			"https://utilityapi.com/DataCustodian/espi/1_1/resource";
 
@@ -79,7 +81,7 @@ class DataCustodianBackchannelClientTest {
 		BackchannelResponse response = client.provision(new BackchannelRequest(
 				"corr-7f3a1c20", "third_party",
 				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
-				42L, List.of(UP_1)));
+				RETAIL_CUSTOMER_ID, List.of(UP_1)));
 
 		assertThat(response)
 				.extracting(BackchannelResponse::authorizationId,
@@ -91,7 +93,7 @@ class DataCustodianBackchannelClientTest {
 				.containsExactly(AUTH_ID, RES_SUB_ID, CUST_SUB_ID,
 						RESOURCE_BASE + "/Batch/Subscription/" + RES_SUB_ID,
 						RESOURCE_BASE + "/Authorization/" + AUTH_ID,
-						RESOURCE_BASE + "/Batch/RetailCustomer/42");
+						RESOURCE_BASE + "/Batch/RetailCustomer/" + RETAIL_CUSTOMER_ID);
 
 		server.verify();
 	}
@@ -107,7 +109,7 @@ class DataCustodianBackchannelClientTest {
 								"""));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "", 1L, List.of())))
+				new BackchannelRequest("c", "tp", "", RETAIL_CUSTOMER_ID, List.of())))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("400")
 				.hasMessageContaining("granted_scope is missing");
@@ -122,7 +124,7 @@ class DataCustodianBackchannelClientTest {
 						.body("{\"error\":\"internal\"}"));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "FB_1", 1L, List.of())))
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("500");
 	}
@@ -134,7 +136,7 @@ class DataCustodianBackchannelClientTest {
 				.andRespond(withRawStatus(418).body("no coffee"));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "FB_1", 1L, List.of())))
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("418");
 	}

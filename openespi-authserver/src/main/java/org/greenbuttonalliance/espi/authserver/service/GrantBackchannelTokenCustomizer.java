@@ -128,7 +128,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 			return;
 		}
 
-		String retailCustomerIdStr = authorization.getAttribute(
+		String retailCustomerId = authorization.getAttribute(
 				GrantContextEnrichingAuthorizationService.ATTR_RETAIL_CUSTOMER_ID);
 		String correlationId = authorization.getAttribute(
 				GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID);
@@ -143,7 +143,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				correlationId,
 				clientId,
 				grantedScope,
-				Long.valueOf(retailCustomerIdStr),
+				retailCustomerId,
 				selectedUps);
 
 		BackchannelResponse response;

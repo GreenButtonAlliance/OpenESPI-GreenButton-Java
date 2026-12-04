@@ -82,7 +82,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	private static final String REDIRECT_URI = "https://tp.example/cb";
 	private static final String SCOPE = "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
-	private static final String CUSTOMER_ID = "42";
+	/** The DC's handoff principal and back-channel retail_customer_id: a lowercase UUID v5 (#368). */
+	private static final String CUSTOMER_ID = "89b48a80-4453-5af4-beec-f80e151886f9";
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -205,7 +206,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		assertThat(sent.correlationId()).isEqualTo(correlationId);
 		assertThat(sent.clientId()).isEqualTo(clientId);
 		assertThat(sent.grantedScope()).isEqualTo(SCOPE);
-		assertThat(sent.retailCustomerId()).isEqualTo(42L);
+		assertThat(sent.retailCustomerId()).isEqualTo(CUSTOMER_ID);
 		assertThat(sent.selectedUsagePointIds()).containsExactly(selectedUsagePoint);
 
 		// 4) Introspection (#160 follow-up): /oauth2/introspect must surface the SAME ESPI URI claims
