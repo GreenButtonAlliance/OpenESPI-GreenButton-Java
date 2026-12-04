@@ -25,51 +25,25 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import jakarta.validation.Validator;
 
 /**
- * Base class for TestContainers integration tests providing MySQL and PostgreSQL container setup.
+ * Base class for TestContainers integration tests.
  *
  * This abstract class provides:
- * - TestContainers setup for MySQL and PostgreSQL
- * - Dynamic datasource configuration from containers
  * - DataJpaTest configuration with real databases
  * - TestEntityManager for direct entity operations
  * - Validator for constraint testing
  *
- * Subclasses should use either {@link #mysqlContainer} or {@link #postgresqlContainer}
- * and configure the datasource properties accordingly.
+ * Tests extend {@link AbstractMySqlIntegrationTest} or {@link AbstractPostgreSqlIntegrationTest}, which take the
+ * run's one container per database from {@link SharedContainers} (#376).
  */
 @DataJpaTest
-@Testcontainers
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = org.greenbuttonalliance.espi.common.TestApplication.class)
 @ActiveProfiles("test")
 public abstract class BaseTestContainersTest {
-
-    /**
-     * MySQL 8.0 container for integration testing.
-     * Reusable across tests for better performance.
-     */
-    protected static final MySQLContainer<?> mysqlContainer = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("openespi_test")
-            .withUsername("test")
-            .withPassword("test")
-            .withReuse(true);
-
-    /**
-     * PostgreSQL 15 container for integration testing.
-     * Reusable across tests for better performance.
-     */
-    protected static final PostgreSQLContainer<?> postgresqlContainer = new PostgreSQLContainer<>("postgres:18")
-            .withDatabaseName("openespi_test")
-            .withUsername("test")
-            .withPassword("test")
-            .withReuse(true);
 
     /**
      * TestEntityManager for direct entity operations in tests.

@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.common.migration;
 
 import org.greenbuttonalliance.espi.common.TestApplication;
+import org.greenbuttonalliance.espi.common.test.SharedContainers;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,8 +28,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.sql.Connection;
@@ -50,16 +49,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 		"espi.ids.custodian-domain=datacustodian.dev.invalid",
 		"espi.ids.name-secret=dev-only-espi-ids-name-secret-not-for-deployment" })
 @ActiveProfiles("test-postgres")
-@Testcontainers
 @DisplayName("PostgreSQL Test Container Integration Tests")
 class DataCustodianApplicationPostgresTest {
 
-    @Container
-    static PostgreSQLContainer postgresContainer = new PostgreSQLContainer("postgres:18")
-            .withDatabaseName("openespi_test")
-            .withUsername("testuser")
-            .withPassword("testpass")
-            .withReuse(true);
+    // The run's one PostgreSQL container, shared with the repository tests (#376)
+    private static final PostgreSQLContainer postgresContainer = SharedContainers.postgres();
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -92,8 +86,8 @@ class DataCustodianApplicationPostgresTest {
         
         // Verify that the container has the expected configuration
         assertEquals("openespi_test", postgresContainer.getDatabaseName());
-        assertEquals("testuser", postgresContainer.getUsername());
-        assertEquals("testpass", postgresContainer.getPassword());
+        assertEquals(SharedContainers.USERNAME, postgresContainer.getUsername());
+        assertEquals(SharedContainers.PASSWORD, postgresContainer.getPassword());
         
         // This test passes if the application context loads without errors
         // It validates the entire Spring Boot configuration including:

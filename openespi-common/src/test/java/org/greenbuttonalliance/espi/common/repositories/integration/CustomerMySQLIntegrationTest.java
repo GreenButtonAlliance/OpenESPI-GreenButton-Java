@@ -31,16 +31,12 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddr
 import org.greenbuttonalliance.espi.common.domain.customer.common.StreetAddress;
 import org.greenbuttonalliance.espi.common.domain.customer.common.TelephoneNumber;
 import org.greenbuttonalliance.espi.common.repositories.customer.CustomerRepository;
-import org.greenbuttonalliance.espi.common.test.BaseTestContainersTest;
+import org.greenbuttonalliance.espi.common.test.AbstractMySqlIntegrationTest;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -54,23 +50,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests full CRUD operations and relationship persistence with a real MySQL database.
  */
 @DisplayName("Customer Integration Tests - MySQL")
-@ActiveProfiles({"test", "test-mysql"})
-class CustomerMySQLIntegrationTest extends BaseTestContainersTest {
-
-    @Container
-    private static final org.testcontainers.containers.MySQLContainer<?> mysql = mysqlContainer;
-
-    static {
-        mysql.start();
-    }
-
-    @DynamicPropertySource
-    static void configureMySQLProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", mysql::getJdbcUrl);
-        registry.add("spring.datasource.username", mysql::getUsername);
-        registry.add("spring.datasource.password", mysql::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
-    }
+class CustomerMySQLIntegrationTest extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private CustomerRepository customerRepository;

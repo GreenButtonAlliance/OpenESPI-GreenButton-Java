@@ -30,17 +30,14 @@ import org.greenbuttonalliance.espi.common.repositories.usage.IntervalBlockRepos
 import org.greenbuttonalliance.espi.common.repositories.usage.MeterReadingRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
-import org.greenbuttonalliance.espi.common.test.BaseTestContainersTest;
+import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
+import org.greenbuttonalliance.espi.common.test.SharedContainers;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.junit.jupiter.Container;
 
 import java.util.List;
 import java.util.Optional;
@@ -54,28 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * available repositories and methods with a real PostgreSQL database.
  */
 @DisplayName("Complex Relationship Integration Tests - PostgreSQL")
-@ActiveProfiles({"test", "test-postgresql"})
-class ComplexRelationshipPostgreSQLIntegrationTest extends BaseTestContainersTest {
-
-    @Container
-    private static final org.testcontainers.containers.PostgreSQLContainer<?> postgres = postgresqlContainer;
-
-    static {
-        postgres.start();
-    }
-
-    @DynamicPropertySource
-    static void configurePostgreSQLProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
-        registry.add("spring.jpa.hibernate.dialect", () -> "classpath:db/migration/postgresql");
-
-        registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("spring.jpa.show-sql", () -> "true");
-    }
+class ComplexRelationshipPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTest {
 
     @Autowired
     private CustomerRepository customerRepository;
@@ -294,7 +270,7 @@ class ComplexRelationshipPostgreSQLIntegrationTest extends BaseTestContainersTes
         @DisplayName("Should create all required base migration tables")
         void shouldCreateBaseMigrationTables() throws Exception {
             // Verify base migration tables exist (from V1__Create_Base_Tables.sql)
-            try (var connection = postgres.createConnection("")) {
+            try (var connection = SharedContainers.postgres().createConnection("")) {
                 assertThat(tableExists(connection, "application_information"))
                     .as("application_information table should exist from base migration")
                     .isTrue();
@@ -317,7 +293,7 @@ class ComplexRelationshipPostgreSQLIntegrationTest extends BaseTestContainersTes
         @DisplayName("Should create PostgreSQL vendor-specific tables")
         void shouldCreatePostgreSQLSpecificTables() throws Exception {
             // Verify PostgreSQL-specific migration tables exist (from V2__PostgreSQL_Specific_Tables.sql or V3__Create_additiional_Base_Tables.sql)
-            try (var connection = postgres.createConnection("")) {
+            try (var connection = SharedContainers.postgres().createConnection("")) {
                 assertThat(tableExists(connection, "time_configurations"))
                     .as("time_configurations table should exist from vendor-specific migration")
                     .isTrue();
@@ -337,7 +313,7 @@ class ComplexRelationshipPostgreSQLIntegrationTest extends BaseTestContainersTes
         @DisplayName("Should create BYTEA columns for PostgreSQL vendor-specific types")
         void shouldCreateBYTEAColumns() throws Exception {
             // Verify that BYTEA columns exist in PostgreSQL-specific tables
-            try (var connection = postgres.createConnection("")) {
+            try (var connection = SharedContainers.postgres().createConnection("")) {
                 assertThat(columnExists(connection, "time_configurations", "dst_end_rule"))
                     .as("dst_end_rule BYTEA column should exist in time_configurations")
                     .isTrue();

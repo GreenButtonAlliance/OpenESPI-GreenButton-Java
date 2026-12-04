@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.common.migration;
 
 import org.greenbuttonalliance.espi.common.TestApplication;
+import org.greenbuttonalliance.espi.common.test.SharedContainers;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,8 +29,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.mysql.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -47,16 +46,11 @@ import static org.junit.jupiter.api.Assertions.*;
 //@Disabled //JT - temp until flyway migration is fixed
 @SpringBootTest(classes = { TestApplication.class })
 @ActiveProfiles("test-mysql")
-@Testcontainers
 @DisplayName("MySQL Test Container Integration Tests")
 class DataCustodianApplicationMysqlTest {
 
-    @Container
-    static MySQLContainer mysqlContainer = new MySQLContainer("mysql:9.5.0")
-            .withDatabaseName("openespi_test")
-            .withUsername("testuser")
-            .withPassword("testpass")
-            .withReuse(true);
+    // The run's one MySQL container, shared with the repository tests (#376)
+    private static final MySQLContainer mysqlContainer = SharedContainers.mysql();
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -89,8 +83,8 @@ class DataCustodianApplicationMysqlTest {
         
         // Verify that the container has the expected configuration
         assertEquals("openespi_test", mysqlContainer.getDatabaseName());
-        assertEquals("testuser", mysqlContainer.getUsername());
-        assertEquals("testpass", mysqlContainer.getPassword());
+        assertEquals(SharedContainers.USERNAME, mysqlContainer.getUsername());
+        assertEquals(SharedContainers.PASSWORD, mysqlContainer.getPassword());
         
         // This test passes if the application context loads without errors
         // It validates the entire Spring Boot configuration including:

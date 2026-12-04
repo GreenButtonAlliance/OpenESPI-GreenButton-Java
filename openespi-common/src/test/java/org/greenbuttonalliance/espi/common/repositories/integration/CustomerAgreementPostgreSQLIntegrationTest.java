@@ -26,16 +26,12 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddr
 import org.greenbuttonalliance.espi.common.domain.customer.entity.Status;
 import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddress;
 import org.greenbuttonalliance.espi.common.repositories.customer.CustomerAgreementRepository;
-import org.greenbuttonalliance.espi.common.test.BaseTestContainersTest;
+import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -50,23 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests full CRUD operations and relationship persistence with a real PostgreSQL database.
  */
 @DisplayName("CustomerAgreement Integration Tests - PostgreSQL")
-@ActiveProfiles({"test", "test-postgresql"})
-class CustomerAgreementPostgreSQLIntegrationTest extends BaseTestContainersTest {
-
-    @Container
-    private static final org.testcontainers.containers.PostgreSQLContainer<?> postgres = postgresqlContainer;
-
-    static {
-        postgres.start();
-    }
-
-    @DynamicPropertySource
-    static void configurePostgreSQLProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
-    }
+class CustomerAgreementPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTest {
 
     @Autowired
     private CustomerAgreementRepository customerAgreementRepository;
