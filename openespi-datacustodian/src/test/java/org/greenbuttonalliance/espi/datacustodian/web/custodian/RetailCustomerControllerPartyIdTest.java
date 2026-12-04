@@ -238,7 +238,8 @@ class RetailCustomerControllerPartyIdTest {
 		assertThat(errorsOf(result).getFieldError("username").getDefaultMessage())
 				.isEqualTo("That username is already taken");
 		// The database's constraint message names the duplicate value: it must not reach the log (round 2)
-		assertThat(output.getAll()).doesNotContain("pid-taken-b").doesNotContain("Unique index");
+		assertThat(output.getAll()).doesNotContain("4800000000333").doesNotContain("pid-taken-b")
+				.doesNotContain("Unique index");
 		assertThat(repository.findById(id))
 				.hasValueSatisfying(saved -> assertThat(saved.getUsername()).isEqualTo("pid-taken-a"));
 	}

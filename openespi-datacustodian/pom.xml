@@ -44,7 +44,10 @@
         <!-- The Spring profile `mvn spring-boot:run` uses when neither SPRING_PROFILES_ACTIVE nor
              -Dspring-boot.run.profiles=<name> chooses one. Only spring-boot:run reads it: a packaged jar has no
              default profile (#368). Active only while SPRING_PROFILES_ACTIVE is unset, because the plugin passes
-             the profile as a command-line argument, which would outrank the variable. -->
+             the profile as a command-line argument, which would outrank the variable. Only
+             -Dspring-boot.run.profiles=<name> or SPRING_PROFILES_ACTIVE choose the profile under spring-boot:run:
+             a profile passed with -Dspring-boot.run.arguments or -Dspring-boot.run.jvmArguments is overridden by,
+             or added to, this default. -->
         <profile>
             <id>spring-boot-run-default-profile</id>
             <activation>
@@ -57,12 +60,10 @@
             </properties>
         </profile>
 
-        <!-- Development MySQL Profile -->
+        <!-- Development MySQL Profile. Not active by default (#368): the Spring profile comes from the profile above,
+             and the properties here are read by nothing. -->
         <profile>
             <id>dev-mysql</id>
-            <activation>
-                <activeByDefault>true</activeByDefault>
-            </activation>
             <properties>
                 <spring.profiles.active>dev-mysql</spring.profiles.active>
                 <datacustodian.base.url>http://localhost:8080</datacustodian.base.url>

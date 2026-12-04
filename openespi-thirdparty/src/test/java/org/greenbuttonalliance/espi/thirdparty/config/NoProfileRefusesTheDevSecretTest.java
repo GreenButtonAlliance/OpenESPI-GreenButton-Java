@@ -44,12 +44,18 @@ class NoProfileRefusesTheDevSecretTest {
 	/** The check reads only the jar's own configuration, whatever the shell running the tests exports (round 2). */
 	@Test
 	void theTestShellsProfileDoesNotReachTheCheck() {
-		System.setProperty("spring.profiles.active", "local");
+		String before = System.setProperty("spring.profiles.active", "local");
 		try {
 			assertThat(ProfileConfig.loadWithoutProfile().getActiveProfiles()).isEmpty();
 		}
 		finally {
-			System.clearProperty("spring.profiles.active");
+			// Put back what the test JVM had (Surefire passes Maven -D properties in), not just clear it
+			if (before == null) {
+				System.clearProperty("spring.profiles.active");
+			}
+			else {
+				System.setProperty("spring.profiles.active", before);
+			}
 		}
 	}
 

@@ -60,7 +60,9 @@ mvn clean install -DskipTests
 ### Run Application
 
 ```bash
-# Start with MySQL (the spring-boot:run default, set by spring-boot.run.profiles in the pom)
+# Start with MySQL (the spring-boot:run default, set by spring-boot.run.profiles in the pom while
+# SPRING_PROFILES_ACTIVE is unset). Choose another profile only with -Dspring-boot.run.profiles or
+# SPRING_PROFILES_ACTIVE: one passed in -Dspring-boot.run.arguments or jvmArguments is overridden by, or added to, the default.
 mvn spring-boot:run
 
 # Start with PostgreSQL
