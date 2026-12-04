@@ -43,7 +43,7 @@ public class MeterReadingRESTRepositoryImplTests {
         repository.setUsagePointRESTRepository(usagePointRESTRepository);
 
         // Create test data with UUID
-        Long retailCustomerId = 1000002L;
+        UUID retailCustomerId = UUID.fromString("5f08c1a0-e31f-5359-8e06-559757f698ea");
         UUID meterReadingId = UUID.randomUUID();
         
         // Create MeterReadingEntity

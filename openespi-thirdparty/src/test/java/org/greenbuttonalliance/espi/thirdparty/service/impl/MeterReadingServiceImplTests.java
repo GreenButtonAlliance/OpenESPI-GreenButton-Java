@@ -47,7 +47,7 @@ public class MeterReadingServiceImplTests {
 	@Test
 	public void findByUUID_returnsMeterReading() throws JAXBException {
 		MeterReadingEntity meterReading = Factory.newMeterReading();
-		Long retailCustomerId = 1000003L;
+		UUID retailCustomerId = UUID.fromString("5f08c1a0-e31f-5359-8e06-559757f698ea");
 		UUID meterReadingId = UUID.randomUUID();
 
 		when(repository.findByUUID(eq(retailCustomerId), eq(meterReadingId))).thenReturn(

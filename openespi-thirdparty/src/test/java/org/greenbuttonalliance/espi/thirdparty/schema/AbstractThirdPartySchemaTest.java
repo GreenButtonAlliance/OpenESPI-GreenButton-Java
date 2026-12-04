@@ -24,6 +24,7 @@ import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.thirdparty.subscription.FeedValidation;
@@ -95,8 +96,7 @@ abstract class AbstractThirdPartySchemaTest {
 	void retail_customers_round_trip() {
 		// RetailCustomerEntity allows 4-30 characters.
 		String username = "schema-" + UUID.randomUUID().toString().substring(0, 8);
-		RetailCustomerEntity account = new RetailCustomerEntity(username, "Schema", "Test",
-				username + "@example.local", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity account = TestAccounts.account(username, "Schema", "Test", RetailCustomerEntity.ROLE_USER);
 		account.setPassword("$2a$10$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu");
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);
@@ -115,8 +115,7 @@ abstract class AbstractThirdPartySchemaTest {
 	@DisplayName("saved Subscription feeds (subscription_feed_fetches) round-trip a 100 000 character body, newest first, and go with their authorization")
 	void subscription_feed_fetches_round_trip() {
 		String username = "feeds-" + UUID.randomUUID().toString().substring(0, 8);
-		RetailCustomerEntity account = new RetailCustomerEntity(username, "Schema", "Test",
-				username + "@example.local", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity account = TestAccounts.account(username, "Schema", "Test", RetailCustomerEntity.ROLE_USER);
 		account.setPassword("$2a$10$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu");
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);
@@ -180,8 +179,7 @@ abstract class AbstractThirdPartySchemaTest {
 	@DisplayName("saved Subscription feeds keep any range FetchRange accepts: the 1970 default without HistoryLength, after 2038, and its earliest and latest bounds")
 	void subscription_feed_fetches_keep_every_range_fetch_range_accepts() {
 		String username = "range-" + UUID.randomUUID().toString().substring(0, 8);
-		RetailCustomerEntity account = new RetailCustomerEntity(username, "Schema", "Test",
-				username + "@example.local", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity account = TestAccounts.account(username, "Schema", "Test", RetailCustomerEntity.ROLE_USER);
 		account.setPassword("$2a$10$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu");
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);

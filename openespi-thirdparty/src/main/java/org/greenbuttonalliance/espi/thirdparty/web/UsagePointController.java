@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
 
 @Controller
 @PreAuthorize("hasRole('ROLE_USER')")
@@ -77,7 +78,7 @@ public class UsagePointController extends BaseController {
 
 	@Transactional(readOnly = true)
 	@RequestMapping(value = "/RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/show", method = RequestMethod.GET) // TODO: Use Routes.USAGE_POINT_SHOW when available
-	public String show(@PathVariable Long retailCustomerId,
+	public String show(@PathVariable UUID retailCustomerId,
 			@PathVariable Long usagePointId, ModelMap model) {
 		try {
 
@@ -147,7 +148,7 @@ public class UsagePointController extends BaseController {
 	 * } }
 	 */
 	@Transactional(readOnly = true)
-	private HashMap<String, Object> buildDisplayBag(Long retailCustomerId,
+	private HashMap<String, Object> buildDisplayBag(UUID retailCustomerId,
 			Long usagePointId) {
 
 		HashMap<String, Object> displayBag = new HashMap<String, Object>();

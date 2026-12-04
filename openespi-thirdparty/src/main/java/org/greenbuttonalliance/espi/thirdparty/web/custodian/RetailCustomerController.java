@@ -21,6 +21,7 @@ package org.greenbuttonalliance.espi.thirdparty.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.greenbuttonalliance.espi.thirdparty.web.BaseController;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,12 +37,17 @@ import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.Valid;
 
+import java.util.UUID;
+
 @Controller
 @PreAuthorize("hasRole('ROLE_CUSTODIAN')")
 public class RetailCustomerController extends BaseController {
 
 	@Autowired
 	private RetailCustomerService service;
+
+	@Autowired
+	private RetailCustomerFactory retailCustomerFactory;
 
 	public void setService(RetailCustomerService service) {
 		this.service = service;
@@ -70,24 +76,47 @@ public class RetailCustomerController extends BaseController {
 		return "retailcustomers/form";
 	}
 
+	/**
+	 * Creates a Third Party user through {@link RetailCustomerFactory} (#368): keyed by {@code "user:" + username},
+	 * its id derived from that key, so a duplicate is found before the save. Neither the key nor a database message
+	 * is put in a message or a log line.
+	 */
 	@RequestMapping(value = "/custodian/retailcustomers", method = RequestMethod.POST)
 	public String create(
-			@ModelAttribute("retailCustomer") @Valid RetailCustomerEntity retailCustomer,
+			@ModelAttribute("retailCustomer") @Valid RetailCustomerEntity form,
 			BindingResult result) {
 		if (result.hasErrors()) {
 			return "retailcustomers/form";
-		} else {
- 		try {
- 			service.save(retailCustomer);
- 			return "redirect:/custodian/retailcustomers";
- 		} catch (Exception e) {
- 			return "retailcustomers/form";
- 		}
+		}
+		RetailCustomerEntity retailCustomer;
+		try {
+			retailCustomer = retailCustomerFactory.account(form.getUsername(), form.getFirstName(),
+					form.getLastName(), form.getEmail(), form.getRole());
+		}
+		catch (IllegalArgumentException e) {
+			result.rejectValue("username", "username.invalid", "Username is not valid");
+			return "retailcustomers/form";
+		}
+		if (service.findById(retailCustomer.getId()) != null) {
+			result.rejectValue("username", "username.duplicate", "That username is already taken");
+			return "retailcustomers/form";
+		}
+		retailCustomer.setPassword(form.getPassword());
+		try {
+			service.save(retailCustomer);
+			return "redirect:/custodian/retailcustomers";
+		}
+		catch (Exception e) {
+			return "retailcustomers/form";
 		}
 	}
 
+	public void setRetailCustomerFactory(RetailCustomerFactory retailCustomerFactory) {
+		this.retailCustomerFactory = retailCustomerFactory;
+	}
+
 	@RequestMapping(value = "/custodian/retailcustomers/{retailCustomerId}", method = RequestMethod.GET)
-	public String show(@PathVariable Long retailCustomerId, ModelMap model) {
+	public String show(@PathVariable UUID retailCustomerId, ModelMap model) {
 		RetailCustomerEntity retailCustomer = service.findById(retailCustomerId);
 		model.put("retailCustomer", retailCustomer);
 		return "/custodian/retailcustomers/show";

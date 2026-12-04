@@ -52,6 +52,8 @@ class UsagePointRESTRepositoryImplTests {
 
 	private static final String RESOURCE_URI = "https://dc.example/DataCustodian/espi/1_1/resource/Batch/Subscription/1";
 	private static final UUID USAGE_POINT_ID = UUID.fromString("07171718-b165-522a-b413-11d9eeb1ca43");
+	/** A Third Party user's RetailCustomer id: a UUID v5 (#368). */
+	private static final UUID RETAIL_CUSTOMER = UUID.fromString("5f08c1a0-e31f-5359-8e06-559757f698ea");
 
 	private static final String FEED = """
 			<?xml version="1.0" encoding="UTF-8"?>
@@ -107,7 +109,7 @@ class UsagePointRESTRepositoryImplTests {
 		AuthorizationEntity authorization = new AuthorizationEntity();
 		authorization.setResourceURI(RESOURCE_URI);
 		authorization.setAccessToken("customer-token");
-		when(authorizationService.findAllByRetailCustomerId(any(Long.class))).thenReturn(List.of(authorization));
+		when(authorizationService.findAllByRetailCustomerId(any(UUID.class))).thenReturn(List.of(authorization));
 		// Like the real UsagePointMapper: only espi.xsd fields, no id (the id comes from the entry's atom:id).
 		when(usagePointMapper.toEntity(any(UsagePointDto.class))).thenAnswer(invocation -> {
 			UsagePointEntity entity = new UsagePointEntity();
@@ -134,7 +136,7 @@ class UsagePointRESTRepositoryImplTests {
 	void reads_usage_points_from_content() throws Exception {
 		dataCustodianAnswers(FEED);
 
-		List<UsagePointEntity> usagePoints = repository.findAllByRetailCustomerId(1L);
+		List<UsagePointEntity> usagePoints = repository.findAllByRetailCustomerId(RETAIL_CUSTOMER);
 
 		assertThat(requested.get()).isEqualTo(RESOURCE_URI);
 		assertThat(authorizationHeader.get()).isEqualTo("Bearer customer-token");
@@ -159,7 +161,7 @@ class UsagePointRESTRepositoryImplTests {
 	void entry_without_uuid() throws Exception {
 		dataCustodianAnswers(FEED.replace("urn:uuid:" + USAGE_POINT_ID, "tag:example,2026:1"));
 
-		assertThat(repository.findByHashedId(1L, USAGE_POINT_ID.toString())).isNull();
+		assertThat(repository.findByHashedId(RETAIL_CUSTOMER, USAGE_POINT_ID.toString())).isNull();
 	}
 
 	@Test
@@ -167,7 +169,7 @@ class UsagePointRESTRepositoryImplTests {
 	void empty_feed() throws Exception {
 		dataCustodianAnswers(EMPTY_FEED);
 
-		assertThat(repository.findAllByRetailCustomerId(1L)).isEmpty();
+		assertThat(repository.findAllByRetailCustomerId(RETAIL_CUSTOMER)).isEmpty();
 	}
 
 	@Test
@@ -175,10 +177,10 @@ class UsagePointRESTRepositoryImplTests {
 	void find_by_hashed_id() throws Exception {
 		dataCustodianAnswers(FEED);
 
-		assertThat(repository.findByHashedId(1L, USAGE_POINT_ID.toString()))
+		assertThat(repository.findByHashedId(RETAIL_CUSTOMER, USAGE_POINT_ID.toString()))
 				.isNotNull()
 				.extracting(UsagePointEntity::getId)
 				.isEqualTo(USAGE_POINT_ID);
-		assertThat(repository.findByHashedId(1L, UUID.randomUUID().toString())).isNull();
+		assertThat(repository.findByHashedId(RETAIL_CUSTOMER, UUID.randomUUID().toString())).isNull();
 	}
 }

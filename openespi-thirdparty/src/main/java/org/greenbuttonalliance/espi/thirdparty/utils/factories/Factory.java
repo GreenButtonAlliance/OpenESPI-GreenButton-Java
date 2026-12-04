@@ -20,7 +20,6 @@
 package org.greenbuttonalliance.espi.thirdparty.utils.factories;
 
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
-import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 
@@ -34,10 +33,8 @@ public class Factory {
 		usagePoint.setId(UUID.fromString("7BC41774-7190-4864-841C-861AC76D46C2"));
 		usagePoint.setDescription("Electric meter");
 		usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
-
-		RetailCustomerEntity retailCustomer = new RetailCustomerEntity();
-		retailCustomer.setId(1000000L);
-		usagePoint.setRetailCustomer(retailCustomer);
+		// No RetailCustomer (#368): a row is created only by RetailCustomerFactory, and a UsagePoint the Third
+		// Party reads from a Data Custodian feed carries none.
 
 		usagePoint.getMeterReadings().add(newMeterReading());
 

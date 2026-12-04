@@ -22,6 +22,7 @@ package org.greenbuttonalliance.espi.thirdparty.web;
 import com.sun.net.httpserver.HttpServer;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.thirdparty.oauth.DataCustodianRegistrations;
@@ -185,7 +186,7 @@ class DataCustodianAuthorizationTest {
 	}
 
 	private static RetailCustomerEntity account(String username, String role) {
-		RetailCustomerEntity entity = new RetailCustomerEntity(username, "Test", "Account", username + "@example.local", role);
+		RetailCustomerEntity entity = TestAccounts.account(username, "Test", "Account", role);
 		entity.setPassword("{noop}unused");
 		entity.setEnabled(Boolean.TRUE);
 		entity.setAccountLocked(Boolean.FALSE);

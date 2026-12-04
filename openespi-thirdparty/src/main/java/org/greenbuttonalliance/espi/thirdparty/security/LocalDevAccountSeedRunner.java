@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -50,6 +51,7 @@ public class LocalDevAccountSeedRunner implements CommandLineRunner {
 	static final String CUSTOMER_USERNAME = "customer";
 
 	private final RetailCustomerRepository repository;
+	private final RetailCustomerFactory retailCustomerFactory;
 	private final PasswordEncoder customerPasswordEncoder;
 
 	@Override
@@ -58,15 +60,19 @@ public class LocalDevAccountSeedRunner implements CommandLineRunner {
 		seed(CUSTOMER_USERNAME, "Third Party", "Customer", RetailCustomerEntity.ROLE_USER);
 	}
 
-	/** Seeds one account whose password equals its username. */
+	/**
+	 * Seeds one account whose password equals its username. A Third Party user is keyed by {@code "user:" +
+	 * username} (#368), and the seed is idempotent by that derived id: a second persist of the same key would fail,
+	 * not merge. The username check keeps a renamed account from colliding on the unique username.
+	 */
 	private void seed(String username, String firstName, String lastName, String role) {
-		if (repository.findByUsername(username).isPresent()) {
+		RetailCustomerEntity account = retailCustomerFactory.account(
+				username, firstName, lastName, username + "@example.local", role);
+		if (repository.existsById(account.getId()) || repository.findByUsername(username).isPresent()) {
 			log.debug("Third Party dev account '{}' already present; skipping seed.", username);
 			return;
 		}
 
-		RetailCustomerEntity account = new RetailCustomerEntity(
-				username, firstName, lastName, username + "@example.local", role);
 		account.setPassword(customerPasswordEncoder.encode(username));
 		account.setEnabled(Boolean.TRUE);
 		account.setAccountLocked(Boolean.FALSE);
