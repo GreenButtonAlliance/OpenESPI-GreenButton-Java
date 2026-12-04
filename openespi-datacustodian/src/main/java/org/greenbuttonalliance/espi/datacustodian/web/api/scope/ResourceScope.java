@@ -31,8 +31,8 @@ import java.util.UUID;
  *   <li><b>energy</b> resources (UsagePoint → MeterReading → IntervalBlock, EPQS, UsageSummary) are
  *       visible iff their owning UsagePoint id is in {@link #usagePointIds()};</li>
  *   <li><b>PII</b> resources (Customer, CustomerAccount, …) are visible iff their owning
- *       RetailCustomer id is in {@link #retailCustomerIds()} (RetailCustomer is a {@code Long}
- *       local correlation key, not an ESPI resource);</li>
+ *       RetailCustomer id is in {@link #retailCustomerIds()} (a UUID v5 of the customer's
+ *       immutable party id, #368);</li>
  *   <li><b>ReadingType</b> (shared metadata) is visible by reachability — i.e. referenced by a
  *       MeterReading whose UsagePoint is in {@link #usagePointIds()} — resolved by callers.</li>
  * </ul>
@@ -44,7 +44,7 @@ import java.util.UUID;
  * @param usagePointIds    the granted energy UsagePoint ids (ignored when {@code admin})
  * @param retailCustomerIds the granted PII RetailCustomer ids (ignored when {@code admin})
  */
-public record ResourceScope(boolean admin, Set<UUID> usagePointIds, Set<Long> retailCustomerIds) {
+public record ResourceScope(boolean admin, Set<UUID> usagePointIds, Set<UUID> retailCustomerIds) {
 
     public ResourceScope {
         usagePointIds = usagePointIds == null ? Set.of() : Set.copyOf(usagePointIds);
@@ -62,7 +62,7 @@ public record ResourceScope(boolean admin, Set<UUID> usagePointIds, Set<Long> re
     }
 
     /** A non-admin scope granting the given energy + PII id sets. */
-    public static ResourceScope of(Set<UUID> usagePointIds, Set<Long> retailCustomerIds) {
+    public static ResourceScope of(Set<UUID> usagePointIds, Set<UUID> retailCustomerIds) {
         return new ResourceScope(false, usagePointIds, retailCustomerIds);
     }
 
@@ -72,7 +72,7 @@ public record ResourceScope(boolean admin, Set<UUID> usagePointIds, Set<Long> re
     }
 
     /** Whether a PII resource owned by {@code retailCustomerId} is visible to this scope. */
-    public boolean permitsRetailCustomer(Long retailCustomerId) {
+    public boolean permitsRetailCustomer(UUID retailCustomerId) {
         return admin || (retailCustomerId != null && retailCustomerIds.contains(retailCustomerId));
     }
 

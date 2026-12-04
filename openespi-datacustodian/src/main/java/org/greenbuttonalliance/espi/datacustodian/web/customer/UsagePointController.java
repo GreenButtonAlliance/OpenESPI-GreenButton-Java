@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
 
 // @Controller - COMMENTED OUT: UI not needed in resource server
 // @Component
@@ -85,7 +86,7 @@ public class UsagePointController {
 
 	@Transactional(readOnly = true)
 	@GetMapping("/RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/show")
-	public String show(@PathVariable Long retailCustomerId,
+	public String show(@PathVariable UUID retailCustomerId,
 			@PathVariable Long usagePointId, ModelMap model) {
 		try {
 
@@ -107,7 +108,7 @@ public class UsagePointController {
 
 	@SuppressWarnings("rawtypes")
 	@Transactional(readOnly = true)
-	private HashMap<String, Object> buildDisplayBag(Long retailCustomerId,
+	private HashMap<String, Object> buildDisplayBag(UUID retailCustomerId,
 													Long usagePointId) {
 
 		HashMap<String, Object> displayBag = new HashMap<String, Object>();

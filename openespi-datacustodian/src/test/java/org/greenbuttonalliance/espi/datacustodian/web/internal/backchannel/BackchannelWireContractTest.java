@@ -61,6 +61,7 @@ class BackchannelWireContractTest {
 	private static final UUID AUTH_ID = UUID.fromString("11111111-1111-5111-8111-111111111111");
 	private static final UUID RES_SUB_ID = UUID.fromString("22222222-2222-5222-8222-222222222222");
 	private static final UUID CUST_SUB_ID = UUID.fromString("33333333-3333-5333-8333-333333333333");
+	private static final UUID RETAIL_CUSTOMER_ID = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
 
 	@Test
 	@DisplayName("DC consumes the request fixture into SubscriptionProvisionRequest")
@@ -71,7 +72,7 @@ class BackchannelWireContractTest {
 
 		assertThat(request.correlationId()).isEqualTo("corr-7f3a1c20");
 		assertThat(request.clientId()).isEqualTo("third_party");
-		assertThat(request.retailCustomerId()).isEqualTo(42L);
+		assertThat(request.retailCustomerId()).isEqualTo(RETAIL_CUSTOMER_ID);
 		assertThat(request.selectedUsagePointIds())
 				.containsExactly(UUID.fromString("00000000-0000-5000-8000-000000000001"));
 
@@ -95,10 +96,11 @@ class BackchannelWireContractTest {
 		assertThat(response.customerSubscriptionId()).isEqualTo(CUST_SUB_ID);
 
 		// resource_uri carries the resource_subscription_id; authorization_uri the authorization_id;
-		// customer_resource_uri the retail_customer_id (Long) — per the DC producer (#160).
+		// customer_resource_uri the retail_customer_id (a UUID v5, #368) — per the DC producer (#160).
 		assertThat(EspiBatchUri.subscriptionId(response.resourceUri())).contains(RES_SUB_ID.toString());
 		assertThat(EspiBatchUri.authorizationId(response.authorizationUri())).contains(AUTH_ID.toString());
-		assertThat(EspiBatchUri.retailCustomerId(response.customerResourceUri())).contains("42");
+		assertThat(EspiBatchUri.retailCustomerId(response.customerResourceUri()))
+				.contains(RETAIL_CUSTOMER_ID.toString());
 	}
 
 	@Test
@@ -112,7 +114,7 @@ class BackchannelWireContractTest {
 				CUST_SUB_ID,
 				EspiBatchUri.batchSubscription(RESOURCE_BASE, RES_SUB_ID),
 				EspiBatchUri.authorization(RESOURCE_BASE, AUTH_ID),
-				EspiBatchUri.batchRetailCustomer(RESOURCE_BASE, "42"));
+				EspiBatchUri.batchRetailCustomer(RESOURCE_BASE, RETAIL_CUSTOMER_ID));
 
 		JsonNode producedTree = MAPPER.valueToTree(produced);
 		JsonNode fixtureTree = MAPPER.readTree(readFixture("backchannel-subscription-response.json"));

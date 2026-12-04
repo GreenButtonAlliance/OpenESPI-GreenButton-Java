@@ -234,7 +234,7 @@ public class SubscriptionAccess {
 		 * own customer, whoever reads it, so its hrefs are the same for every reader (REQ.21.6.1.1.6); null if it
 		 * has none.
 		 */
-		public Long retailCustomerIdOf(UsagePointEntity usagePoint) {
+		public UUID retailCustomerIdOf(UsagePointEntity usagePoint) {
 			return usagePoint.getRetailCustomer() == null ? null : usagePoint.getRetailCustomer().getId();
 		}
 
@@ -325,7 +325,7 @@ public class SubscriptionAccess {
 		 * token's own retail customer (the admin: any), 404 unless the UsagePoint is that customer's own
 		 * ({@link #retailCustomerIdOf}) and readable ({@code forSummaries}: its summaries readable).
 		 */
-		public UsagePointEntity usagePoint(Long retailCustomerId, UUID usagePointId, boolean forSummaries) {
+		public UsagePointEntity usagePoint(UUID retailCustomerId, UUID usagePointId, boolean forSummaries) {
 			if (!admin() && (subscription.getRetailCustomer() == null
 					|| !subscription.getRetailCustomer().getId().equals(retailCustomerId))) {
 				throw new AccessDeniedException("Not this token's retail customer");
@@ -337,7 +337,7 @@ public class SubscriptionAccess {
 		}
 
 		/** The MeterReading of {@code RetailCustomer/{retailCustomerId}/UsagePoint/{usagePointId}/MeterReading/{id}/...}. */
-		public MeterReadingEntity meterReading(Long retailCustomerId, UUID usagePointId, UUID meterReadingId) {
+		public MeterReadingEntity meterReading(UUID retailCustomerId, UUID usagePointId, UUID meterReadingId) {
 			return meterReadingsOf(usagePoint(retailCustomerId, usagePointId, false)).stream()
 					.filter(meterReading -> meterReading.getId().equals(meterReadingId))
 					.findFirst()

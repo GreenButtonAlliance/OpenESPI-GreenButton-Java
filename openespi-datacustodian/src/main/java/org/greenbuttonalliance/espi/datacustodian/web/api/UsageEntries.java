@@ -41,6 +41,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * The Atom entries of the usage resources (#286, #290), the same in {@code Batch/Subscription}, in the root and
@@ -162,7 +163,7 @@ public class UsageEntries {
 
 	/** The UsagePoint's RetailCustomer XPath base, {@code RetailCustomer/{id}/UsagePoint/{id}}; null without one. */
 	private static String xpath(Reader reader, String base, UsagePointEntity usagePoint) {
-		Long retailCustomerId = reader.retailCustomerIdOf(usagePoint);
+		UUID retailCustomerId = reader.retailCustomerIdOf(usagePoint);
 		return retailCustomerId == null ? null
 				: base + "/RetailCustomer/" + retailCustomerId + "/UsagePoint/" + usagePoint.getId();
 	}

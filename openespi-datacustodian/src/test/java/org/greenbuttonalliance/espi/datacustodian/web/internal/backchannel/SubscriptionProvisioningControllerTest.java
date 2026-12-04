@@ -20,6 +20,7 @@ import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningServi
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -55,6 +56,8 @@ class SubscriptionProvisioningControllerTest {
 
 	private static final String CLIENT_ID = "as-backchannel";
 	private static final String CLIENT_SECRET = "change-me-in-production";
+	/** The DC dev id of billing party id 4800000000001 (#368). */
+	private static final UUID RETAIL_CUSTOMER_ID = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
 
 	@Autowired private MockMvc mockMvc;
 	@Autowired private ObjectMapper objectMapper;
@@ -78,7 +81,7 @@ class SubscriptionProvisioningControllerTest {
 				  "correlation_id": "corr-1",
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
-				  "retail_customer_id": 42,
+				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
 				  "selected_usage_point_ids": ["%s"]
 				}
 				""".formatted(upId);
@@ -124,7 +127,7 @@ class SubscriptionProvisioningControllerTest {
 				  "correlation_id": "",
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
-				  "retail_customer_id": 42,
+				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
 				  "selected_usage_point_ids": []
 				}
 				""";
@@ -166,7 +169,7 @@ class SubscriptionProvisioningControllerTest {
 				  "correlation_id": "corr-1",
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
-				  "retail_customer_id": 42,
+				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
 				  "selected_usage_point_ids": []
 				}
 				""";
@@ -188,7 +191,7 @@ class SubscriptionProvisioningControllerTest {
 				  "correlation_id": "corr-1",
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4",
-				  "retail_customer_id": 42,
+				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
 				  "selected_usage_point_ids": []
 				}
 				""";
@@ -197,7 +200,46 @@ class SubscriptionProvisioningControllerTest {
 		assertThat(parsed.correlationId()).isEqualTo("corr-1");
 		assertThat(parsed.clientId()).isEqualTo("test-tp");
 		assertThat(parsed.grantedScope()).isEqualTo("FB=4");
-		assertThat(parsed.retailCustomerId()).isEqualTo(42L);
+		assertThat(parsed.retailCustomerId()).isEqualTo(RETAIL_CUSTOMER_ID);
 		assertThat(parsed.selectedUsagePointIds()).isEqualTo(List.of());
+	}
+
+	@Test
+	void aUuidRetailCustomerIdProvisions() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWithRetailCustomerId("\"" + RETAIL_CUSTOMER_ID + "\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue().retailCustomerId()).isEqualTo(RETAIL_CUSTOMER_ID);
+	}
+
+	@Test
+	void aNumericRetailCustomerIdIs400() throws Exception {
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWithRetailCustomerId("42")))
+				.andExpect(status().isBadRequest());
+		verifyNoInteractions(provisioningService);
+	}
+
+	private static String requestWithRetailCustomerId(String jsonValue) {
+		return """
+				{
+				  "correlation_id": "corr-1",
+				  "client_id": "test-tp",
+				  "granted_scope": "FB=4_5_15",
+				  "retail_customer_id": %s,
+				  "selected_usage_point_ids": []
+				}
+				""".formatted(jsonValue);
 	}
 }

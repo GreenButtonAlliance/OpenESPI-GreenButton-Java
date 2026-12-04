@@ -37,6 +37,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
@@ -124,6 +125,9 @@ class BatchSubscriptionIntegrationTest {
 
 	@Autowired
 	private RetailCustomerRepository retailCustomerRepository;
+
+	@Autowired
+	private RetailCustomerFactory retailCustomerFactory;
 
 	@Autowired
 	private ApplicationInformationRepository applicationInformationRepository;
@@ -511,8 +515,8 @@ class BatchSubscriptionIntegrationTest {
 
 	private SubscriptionEntity subscription(UUID id, List<UsagePointEntity> usagePoints) {
 		String key = id.toString().substring(id.toString().length() - 4);
-		RetailCustomerEntity customer = new RetailCustomerEntity("batch" + key, "Sample", "Customer",
-				"batch" + key + "@example.com", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity customer = retailCustomerFactory.customer("batch-party-" + key, "batch" + key,
+				"Sample", "Customer", "batch" + key + "@example.com");
 		customer.setPassword("not-used");
 		customer.setEnabled(Boolean.TRUE);
 

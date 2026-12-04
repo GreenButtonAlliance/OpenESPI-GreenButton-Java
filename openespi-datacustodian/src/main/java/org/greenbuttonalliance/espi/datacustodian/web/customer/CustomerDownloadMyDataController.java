@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
+import java.util.UUID;
 
 // @Controller - COMMENTED OUT: UI not needed in resource server
 // @Component
@@ -43,7 +44,7 @@ public class CustomerDownloadMyDataController {
 
 	@GetMapping("/RetailCustomer/{retailCustomerId}/DownloadMyData/UsagePoint/{usagePointId}")
 	public void downloadMyData(HttpServletResponse response,
-			@PathVariable Long retailCustomerId,
+			@PathVariable UUID retailCustomerId,
 			@PathVariable Long usagePointId,
 			@RequestParam Map<String, String> params) throws IOException {
 		response.setContentType(MediaType.APPLICATION_XML_VALUE);
@@ -61,7 +62,7 @@ public class CustomerDownloadMyDataController {
 
 	@GetMapping("/RetailCustomer/{retailCustomerId}/DownloadMyData/UsagePoint")
 	public void downloadMyDataCollection(HttpServletResponse response,
-			@PathVariable Long retailCustomerId,
+			@PathVariable UUID retailCustomerId,
 			@RequestParam Map<String, String> params) throws IOException {
 
 		response.setContentType(MediaType.APPLICATION_XML_VALUE);

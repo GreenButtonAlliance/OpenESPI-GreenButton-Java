@@ -118,7 +118,7 @@ public class IntervalBlockRESTController {
     )
     public ResponseEntity<byte[]> getMeterReadingIntervalBlocks(
             @Parameter(description = "Identifier of the Retail Customer", required = true)
-            @PathVariable Long retailCustomerId,
+            @PathVariable UUID retailCustomerId,
             @Parameter(description = "Unique identifier of the Usage Point", required = true)
             @PathVariable UUID usagePointId,
             @Parameter(description = "Unique identifier of the Meter Reading", required = true)

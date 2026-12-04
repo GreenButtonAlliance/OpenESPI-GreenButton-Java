@@ -58,6 +58,7 @@ import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInforma
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
@@ -98,6 +99,9 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     public static final String CUSTOMER_USERNAME = "customer";
     private static final String CUSTOMER_PASSWORD = "customer";
 
+    /** The sample customer's billing party id (#368): synthetic, one per sample customer from 4800000000001. */
+    public static final String CUSTOMER_PARTY_ID = "4800000000001";
+
     /** The AS-seeded local Third Party client (openespi-authserver, local profile). */
     public static final String THIRD_PARTY_CLIENT_ID = "third_party";
 
@@ -113,6 +117,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
             560, 580, 600, 690, 880, 1150, 1320, 1240, 1050, 860, 650, 500};
 
     private final RetailCustomerRepository retailCustomerRepository;
+    private final RetailCustomerFactory retailCustomerFactory;
     private final UsagePointRepository usagePointRepository;
     private final ApplicationInformationRepository applicationInformationRepository;
     private final CustomerRepository customerRepository;
@@ -141,8 +146,10 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
             return;
         }
 
-        RetailCustomerEntity customer = retailCustomerRepository.findByUsername(CUSTOMER_USERNAME)
-                .orElseGet(() -> retailCustomerRepository.save(sampleRetailCustomer()));
+        // Idempotent by the derived id (#368): a second persist of the same partyId would fail, not merge.
+        RetailCustomerEntity sample = sampleRetailCustomer();
+        RetailCustomerEntity customer = retailCustomerRepository.findById(sample.getId())
+                .orElseGet(() -> retailCustomerRepository.save(sample));
 
         usagePointRepository.save(sampleUsagePoint(usagePointId, customer));
         applicationInformationRepository.save(sampleThirdPartyApplication());
@@ -161,8 +168,8 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     // --- usage domain -------------------------------------------------------------------------------------
 
     private RetailCustomerEntity sampleRetailCustomer() {
-        RetailCustomerEntity customer = new RetailCustomerEntity(CUSTOMER_USERNAME, "Sample", "Customer",
-                "customer@example.com", RetailCustomerEntity.ROLE_USER);
+        RetailCustomerEntity customer = retailCustomerFactory.customer(CUSTOMER_PARTY_ID, CUSTOMER_USERNAME,
+                "Sample", "Customer", "customer@example.com");
         customer.setPassword(customerPasswordEncoder.encode(CUSTOMER_PASSWORD));
         customer.setEnabled(Boolean.TRUE);
         customer.setAccountLocked(Boolean.FALSE);

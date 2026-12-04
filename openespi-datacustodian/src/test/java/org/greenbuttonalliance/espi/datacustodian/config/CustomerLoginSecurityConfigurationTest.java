@@ -18,6 +18,7 @@ package org.greenbuttonalliance.espi.datacustodian.config;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -63,6 +64,7 @@ class CustomerLoginSecurityConfigurationTest {
 	@Autowired private MockMvc mockMvc;
 	@Autowired private RetailCustomerRepository repository;
 	@Autowired private PasswordEncoder customerPasswordEncoder;
+	@Autowired private RetailCustomerFactory retailCustomerFactory;
 
 	@BeforeEach
 	void seedTestUsers() {
@@ -177,9 +179,8 @@ class CustomerLoginSecurityConfigurationTest {
 	}
 
 	private RetailCustomerEntity buildUser(String username, String role) {
-		RetailCustomerEntity u = new RetailCustomerEntity(username, "First", "Last");
+		RetailCustomerEntity u = retailCustomerFactory.account(username, "First", "Last", null, role);
 		u.setPassword(customerPasswordEncoder.encode(PASSWORD));
-		u.setRole(role);
 		u.setEnabled(Boolean.TRUE);
 		u.setAccountLocked(Boolean.FALSE);
 		return u;

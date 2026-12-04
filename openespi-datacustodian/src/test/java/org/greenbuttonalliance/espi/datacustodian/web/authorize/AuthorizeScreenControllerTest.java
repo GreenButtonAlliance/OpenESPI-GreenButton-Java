@@ -24,6 +24,7 @@ import org.greenbuttonalliance.espi.handoff.SignedHandoff;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,7 @@ class AuthorizeScreenControllerTest {
 	@Autowired private SignedHandoffCodec codec;
 	@Autowired private ApplicationInformationRepository applicationInformationRepository;
 	@Autowired private RetailCustomerRepository retailCustomerRepository;
+	@Autowired private RetailCustomerFactory retailCustomerFactory;
 	@Autowired private UsagePointRepository usagePointRepository;
 	@Autowired private PasswordEncoder customerPasswordEncoder;
 
@@ -95,9 +97,9 @@ class AuthorizeScreenControllerTest {
 
 		customer = retailCustomerRepository.findByUsername(CUSTOMER_USERNAME)
 				.orElseGet(() -> {
-					RetailCustomerEntity c = new RetailCustomerEntity(CUSTOMER_USERNAME, "Screen", "Tester");
+					RetailCustomerEntity c = retailCustomerFactory.customer("screen-party-" + CUSTOMER_USERNAME,
+							CUSTOMER_USERNAME, "Screen", "Tester", null);
 					c.setPassword(customerPasswordEncoder.encode(CUSTOMER_PASSWORD));
-					c.setRole(RetailCustomerEntity.ROLE_USER);
 					c.setEnabled(Boolean.TRUE);
 					c.setAccountLocked(Boolean.FALSE);
 					return retailCustomerRepository.save(c);

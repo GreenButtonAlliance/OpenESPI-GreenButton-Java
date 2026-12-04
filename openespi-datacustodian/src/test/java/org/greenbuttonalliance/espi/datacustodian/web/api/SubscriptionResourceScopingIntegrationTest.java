@@ -37,6 +37,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
@@ -122,6 +123,9 @@ class SubscriptionResourceScopingIntegrationTest {
 	private RetailCustomerRepository retailCustomerRepository;
 
 	@Autowired
+	private RetailCustomerFactory retailCustomerFactory;
+
+	@Autowired
 	private ApplicationInformationRepository applicationInformationRepository;
 
 	@Autowired
@@ -131,8 +135,8 @@ class SubscriptionResourceScopingIntegrationTest {
 	private UsagePointRepository usagePointRepository;
 
 	/** Subscription A's and B's RetailCustomer ids, for the RetailCustomer XPath paths. */
-	private Long retailCustomerA;
-	private Long retailCustomerB;
+	private UUID retailCustomerA;
+	private UUID retailCustomerB;
 
 	@BeforeEach
 	void setUp() {
@@ -469,8 +473,8 @@ class SubscriptionResourceScopingIntegrationTest {
 	/** A subscription of a new RetailCustomer, who also becomes its UsagePoints' customer. */
 	private SubscriptionEntity subscription(UUID id, List<UsagePointEntity> usagePoints) {
 		String key = id.toString().substring(id.toString().length() - 4);
-		RetailCustomerEntity customer = new RetailCustomerEntity("scope" + key, "Sample", "Customer",
-				"scope" + key + "@example.com", RetailCustomerEntity.ROLE_USER);
+		RetailCustomerEntity customer = retailCustomerFactory.customer("scope-party-" + key, "scope" + key,
+				"Sample", "Customer", "scope" + key + "@example.com");
 		customer.setPassword("not-used");
 		customer.setEnabled(Boolean.TRUE);
 		customer = retailCustomerRepository.save(customer);

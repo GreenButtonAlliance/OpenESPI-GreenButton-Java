@@ -19,7 +19,12 @@
 package org.greenbuttonalliance.espi.datacustodian.sample;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.repositories.usage.IntervalBlockRepository;
+import org.greenbuttonalliance.espi.datacustodian.security.DevSandboxAdminSeedRunner;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -51,6 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"local", "test"})
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("Local sample data seed (#253)")
 class LocalSampleDataSeedRunnerTest {
 
@@ -71,6 +77,12 @@ class LocalSampleDataSeedRunnerTest {
 
     @Autowired
     private PasswordEncoder customerPasswordEncoder;
+
+    @Autowired
+    private CustodianIdGenerator ids;
+
+    @Autowired
+    private DevSandboxAdminSeedRunner adminSeedRunner;
 
     /**
      * Asserts on the seeded entries' ids, not on entry counts: every Spring test context in the module shares
@@ -108,6 +120,30 @@ class LocalSampleDataSeedRunnerTest {
                         .mapToObj(n -> runner.id("IntervalBlock/" + n)).toList()))
                 .hasSize(LocalSampleDataSeedRunner.DAYS)
                 .allSatisfy(block -> assertThat(block.getIntervalReadings()).hasSize(24));
+    }
+
+    @Test
+    @DisplayName("the seeded customer and admin are keyed by their party ids (#368)")
+    void seededRowsAreKeyedByTheirPartyIds() {
+        assertThat(retailCustomerRepository.findById(ids.retailCustomerId(LocalSampleDataSeedRunner.CUSTOMER_PARTY_ID)))
+                .hasValueSatisfying(customer -> assertThat(customer)
+                        .extracting(RetailCustomerEntity::getUsername, RetailCustomerEntity::getPartyId)
+                        .containsExactly(LocalSampleDataSeedRunner.CUSTOMER_USERNAME, "4800000000001"));
+        assertThat(retailCustomerRepository.findById(ids.retailCustomerId("user:admin")))
+                .hasValueSatisfying(admin -> assertThat(admin)
+                        .extracting(RetailCustomerEntity::getUsername, RetailCustomerEntity::getRole)
+                        .containsExactly("admin", RetailCustomerEntity.ROLE_CUSTODIAN));
+    }
+
+    @Test
+    @DisplayName("a second run of the admin seed is a no-op that names no party id (#368)")
+    void adminSeedReRunIsANoOp(CapturedOutput output) {
+        long before = retailCustomerRepository.count();
+
+        adminSeedRunner.run();
+
+        assertThat(retailCustomerRepository.count()).isEqualTo(before);
+        assertThat(output.getAll()).doesNotContain("user:admin");
     }
 
     @Test

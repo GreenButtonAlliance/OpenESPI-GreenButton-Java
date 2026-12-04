@@ -72,7 +72,7 @@ class ScopeResolverTest {
 
         assertThat(scope.admin()).isTrue();
         assertThat(scope.permitsUsagePoint(UUID.randomUUID())).isTrue();
-        assertThat(scope.permitsRetailCustomer(999L)).isTrue();
+        assertThat(scope.permitsRetailCustomer(UUID.randomUUID())).isTrue();
         verifyNoInteractions(subscriptionRepository);
     }
 
@@ -118,15 +118,25 @@ class ScopeResolverTest {
     }
 
     @Test
-    @DisplayName("customerResourceURI → that RetailCustomer id (PII, Long key)")
+    @DisplayName("customerResourceURI → that RetailCustomer id (PII, UUID v5 key, #368)")
     void customerResourceUriResolvesRetailCustomer() {
+        UUID retailCustomerId = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
         ResourceScope scope = resolver.resolve(auth(
-                Map.of("customerResourceURI", EspiBatchUri.batchRetailCustomer(BASE, "42")), "FB_53"));
+                Map.of("customerResourceURI", EspiBatchUri.batchRetailCustomer(BASE, retailCustomerId)), "FB_53"));
 
         assertThat(scope.admin()).isFalse();
-        assertThat(scope.retailCustomerIds()).containsExactly(42L);
-        assertThat(scope.permitsRetailCustomer(42L)).isTrue();
-        assertThat(scope.permitsRetailCustomer(7L)).isFalse();
+        assertThat(scope.retailCustomerIds()).containsExactly(retailCustomerId);
+        assertThat(scope.permitsRetailCustomer(retailCustomerId)).isTrue();
+        assertThat(scope.permitsRetailCustomer(UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    @DisplayName("a numeric customerResourceURI id (the pre-#368 form) grants no RetailCustomer")
+    void aNumericCustomerResourceUriGrantsNothing() {
+        ResourceScope scope = resolver.resolve(auth(
+                Map.of("customerResourceURI", EspiBatchUri.batchRetailCustomer(BASE, "169482659385044")), "FB_53"));
+
+        assertThat(scope.isDenied()).isTrue();
     }
 
     @Test

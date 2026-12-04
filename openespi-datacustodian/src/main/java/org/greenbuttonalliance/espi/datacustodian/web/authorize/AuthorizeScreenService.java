@@ -88,7 +88,7 @@ public class AuthorizeScreenService {
 	/** Build the view model for the GET render. Customer authentication is assumed already done. */
 	public AuthorizeScreenViewModel buildViewModel(ApplicationInformationEntity application,
 												   String grantedScope,
-												   Long retailCustomerId,
+												   UUID retailCustomerId,
 												   String handoffToken,
 												   Locale locale) {
 		EspiScope scope = parseScope(grantedScope);

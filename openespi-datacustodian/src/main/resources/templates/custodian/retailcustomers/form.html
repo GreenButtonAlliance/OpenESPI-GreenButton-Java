@@ -13,6 +13,20 @@
         <div class="card mt-4">
             <div class="card-body">
                 <form th:action="@{${formAction}}" th:object="${retailCustomer}" method="post">
+                    <div class="mb-3" th:unless="${editMode}">
+                        <label for="partyId" class="form-label">Billing party id</label>
+                        <input type="text" id="partyId" name="partyId" class="form-control" maxlength="64"
+                               th:value="${partyId}"
+                               th:classappend="${#fields.hasErrors('partyId')} ? 'is-invalid'"/>
+                        <div class="form-text">The customer's party id in the billing system (customers only;
+                            never changes once created).</div>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('partyId')}"
+                             th:errors="*{partyId}">Billing party id error</div>
+                    </div>
+                    <div class="mb-3" th:if="${editMode}">
+                        <span class="form-label d-block">Billing party id</span>
+                        <span class="form-control-plaintext" th:text="${partyId}">4800000000001</span>
+                    </div>
                     <div class="mb-3">
                         <label for="username" class="form-label">Username</label>
                         <input type="text" id="username" class="form-control"

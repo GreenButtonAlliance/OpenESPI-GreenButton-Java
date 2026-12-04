@@ -21,6 +21,7 @@
 package org.greenbuttonalliance.espi.datacustodian.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
@@ -38,12 +39,21 @@ import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.Valid;
 
+import java.util.UUID;
+
 @Controller
 @PreAuthorize("hasRole('ROLE_CUSTODIAN')")
 public class RetailCustomerController {
 
+	/** The bounds of {@code RetailCustomerEntity.username}'s {@code @Size}. */
+	private static final int USERNAME_MIN = 4;
+	private static final int USERNAME_MAX = 30;
+
 	@Autowired
 	private RetailCustomerService service;
+
+	@Autowired
+	private RetailCustomerFactory retailCustomerFactory;
 
 	@Autowired
 	private PasswordEncoder customerPasswordEncoder;
@@ -77,34 +87,79 @@ public class RetailCustomerController {
 		return "custodian/retailcustomers/form";
 	}
 
+	/**
+	 * Creates a RetailCustomer through {@link RetailCustomerFactory} (#368): a customer ({@code ROLE_USER}) is keyed
+	 * by the billing party id the admin enters, any other account by {@code "user:" + username}. The id is derived
+	 * from that key, so a duplicate is found before the save. Neither the party id nor a database message is ever
+	 * put in a message or a log line.
+	 */
 	@PostMapping("/custodian/retailcustomers/create")
 	public String create(
-			@ModelAttribute("retailCustomer") @Valid RetailCustomerEntity retailCustomer,
-			BindingResult result, ModelMap model) {
-		if (result.hasErrors()) {
-			model.put("formAction", "/custodian/retailcustomers/create");
-			model.put("editMode", false);
-			return "custodian/retailcustomers/form";
+			@ModelAttribute("retailCustomer") @Valid RetailCustomerEntity form,
+			BindingResult result,
+			@RequestParam(name = "partyId", required = false) String partyId,
+			ModelMap model) {
+		boolean customer = isCustomer(form.getRole());
+		if (customer && (partyId == null || partyId.isBlank())) {
+			result.rejectValue("partyId", "field.required", "Billing party id is required for a customer");
 		}
+		if (result.hasErrors()) {
+			return createForm(model, partyId);
+		}
+
+		RetailCustomerEntity retailCustomer;
+		try {
+			retailCustomer = customer
+					? retailCustomerFactory.customer(partyId, form.getUsername(), form.getFirstName(),
+							form.getLastName(), form.getEmail())
+					: retailCustomerFactory.account(form.getUsername(), form.getFirstName(), form.getLastName(),
+							form.getEmail(), form.getRole());
+		}
+		catch (IllegalArgumentException e) {
+			result.rejectValue(customer ? "partyId" : "username", "partyId.invalid", customer
+					? "Billing party id must be at most 64 characters and must not start with \"user:\""
+					: "Username is not valid");
+			return createForm(model, partyId);
+		}
+		if (service.findById(retailCustomer.getId()) != null) {
+			if (customer) {
+				result.rejectValue("partyId", "partyId.duplicate", "A customer with that billing party id already exists");
+			}
+			else {
+				result.rejectValue("username", "username.duplicate", "That username is already taken");
+			}
+			return createForm(model, partyId);
+		}
+
 		// BCrypt-hash the raw password before persistence; the form submits cleartext
 		// over the (presumed-TLS) admin chain, the DB stores the bcrypt hash.
-		retailCustomer.setPassword(customerPasswordEncoder.encode(retailCustomer.getPassword()));
+		retailCustomer.setPassword(customerPasswordEncoder.encode(form.getPassword()));
+		retailCustomer.setEnabled(form.getEnabled() != null ? form.getEnabled() : Boolean.TRUE);
 		try {
 			service.save(retailCustomer);
 		}
 		catch (DataIntegrityViolationException e) {
-			// Most commonly a duplicate username (unique constraint). Surface it on the form
-			// instead of bubbling a 500.
+			// The party id was checked above, so this is the unique username. The exception's message names the
+			// constraint's values: never log or show it.
 			result.rejectValue("username", "username.duplicate", "That username is already taken");
-			model.put("formAction", "/custodian/retailcustomers/create");
-			model.put("editMode", false);
-			return "custodian/retailcustomers/form";
+			return createForm(model, partyId);
 		}
 		return "redirect:/custodian/retailcustomers";
 	}
 
+	private static boolean isCustomer(String role) {
+		return role == null || role.isBlank() || RetailCustomerEntity.ROLE_USER.equals(role);
+	}
+
+	private static String createForm(ModelMap model, String partyId) {
+		model.put("formAction", "/custodian/retailcustomers/create");
+		model.put("editMode", false);
+		model.put("partyId", partyId);
+		return "custodian/retailcustomers/form";
+	}
+
 	@GetMapping("/custodian/retailcustomers/{retailCustomerId}/edit")
-	public String edit(@PathVariable Long retailCustomerId, ModelMap model) {
+	public String edit(@PathVariable UUID retailCustomerId, ModelMap model) {
 		RetailCustomerEntity retailCustomer = service.findById(retailCustomerId);
 		if (retailCustomer == null) {
 			return "redirect:/custodian/retailcustomers";
@@ -114,11 +169,13 @@ public class RetailCustomerController {
 		model.put("retailCustomer", retailCustomer);
 		model.put("formAction", "/custodian/retailcustomers/" + retailCustomerId + "/update");
 		model.put("editMode", true);
+		model.put("partyId", retailCustomer.getPartyId());
 		return "custodian/retailcustomers/form";
 	}
 
+	/** Updates the editable fields only: the party id and the id never change (#368), whatever the request carries. */
 	@PostMapping("/custodian/retailcustomers/{retailCustomerId}/update")
-	public String update(@PathVariable Long retailCustomerId,
+	public String update(@PathVariable UUID retailCustomerId,
 			@ModelAttribute("retailCustomer") RetailCustomerEntity form,
 			BindingResult result, ModelMap model) {
 		RetailCustomerEntity existing = service.findById(retailCustomerId);
@@ -128,11 +185,13 @@ public class RetailCustomerController {
 		// On edit, password is optional (blank = keep current); the other fields stay required.
 		// We validate manually rather than via the create-time @Valid validator.
 		rejectIfBlank(result, "username", form.getUsername(), "Username is required");
+		rejectIfUsernameLength(result, form.getUsername());
 		rejectIfBlank(result, "firstName", form.getFirstName(), "First name is required");
 		rejectIfBlank(result, "lastName", form.getLastName(), "Last name is required");
 		if (result.hasErrors()) {
 			model.put("formAction", "/custodian/retailcustomers/" + retailCustomerId + "/update");
 			model.put("editMode", true);
+			model.put("partyId", existing.getPartyId());
 			return "custodian/retailcustomers/form";
 		}
 		existing.setUsername(form.getUsername());
@@ -152,7 +211,7 @@ public class RetailCustomerController {
 	}
 
 	@PostMapping("/custodian/retailcustomers/{retailCustomerId}/delete")
-	public String delete(@PathVariable Long retailCustomerId, RedirectAttributes redirectAttributes) {
+	public String delete(@PathVariable UUID retailCustomerId, RedirectAttributes redirectAttributes) {
 		try {
 			service.deleteById(retailCustomerId);
 		}
@@ -170,8 +229,20 @@ public class RetailCustomerController {
 		}
 	}
 
+	/**
+	 * The entity's username bounds, checked on the form so that a long username is a username error: an account's
+	 * party id is {@code "user:" + username}, and its 64-character limit would otherwise report it (#368).
+	 */
+	private static void rejectIfUsernameLength(Errors errors, String username) {
+		if (username != null && !username.isBlank()
+				&& (username.trim().length() < USERNAME_MIN || username.trim().length() > USERNAME_MAX)) {
+			errors.rejectValue("username", "field.size",
+					"Username must be between " + USERNAME_MIN + " and " + USERNAME_MAX + " characters");
+		}
+	}
+
 	@GetMapping("/custodian/retailcustomers/{retailCustomerId}/show")
-	public String show(@PathVariable Long retailCustomerId, ModelMap model) {
+	public String show(@PathVariable UUID retailCustomerId, ModelMap model) {
 		RetailCustomerEntity retailCustomer = service.findById(retailCustomerId);
 		model.put("retailCustomer", retailCustomer);
 		return "custodian/retailcustomers/show";
@@ -186,6 +257,7 @@ public class RetailCustomerController {
 		public void validate(Object target, Errors errors) {
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "username",
 					"field.required", "Username is required");
+			rejectIfUsernameLength(errors, ((RetailCustomerEntity) target).getUsername());
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "password",
 					"field.required", "Password is required");
 			ValidationUtils.rejectIfEmptyOrWhitespace(errors, "firstName",

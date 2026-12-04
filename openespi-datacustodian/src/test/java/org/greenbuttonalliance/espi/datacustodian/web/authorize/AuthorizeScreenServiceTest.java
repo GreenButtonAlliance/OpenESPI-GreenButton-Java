@@ -60,6 +60,7 @@ import static org.mockito.Mockito.when;
 class AuthorizeScreenServiceTest {
 
 	private static final Locale LOCALE = Locale.ENGLISH;
+	private static final UUID CUSTOMER_ID = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
 	private static final String CLIENT_ID = "test-tp";
 
 	@Mock private ApplicationInformationRepository applicationInformationRepository;
@@ -111,12 +112,12 @@ class AuthorizeScreenServiceTest {
 		UUID elec1 = UUID.randomUUID();
 		UUID elec2 = UUID.randomUUID();
 		UUID gas1 = UUID.randomUUID();
-		when(usagePointRepository.findAllByRetailCustomerId(42L)).thenReturn(List.of(
+		when(usagePointRepository.findAllByRetailCustomerId(CUSTOMER_ID)).thenReturn(List.of(
 				usagePoint(elec1, ServiceCategory.ELECTRICITY),
 				usagePoint(elec2, ServiceCategory.ELECTRICITY),
 				usagePoint(gas1, ServiceCategory.GAS)));
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE);
 
 		// TP only requested electricity → only one commodity section
 		assertThat(vm.commoditySections()).hasSize(1);
@@ -129,11 +130,11 @@ class AuthorizeScreenServiceTest {
 	@Test
 	void buildViewModel_emits_section_per_requested_commodity() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_5_10_15");
-		when(usagePointRepository.findAllByRetailCustomerId(42L)).thenReturn(List.of(
+		when(usagePointRepository.findAllByRetailCustomerId(CUSTOMER_ID)).thenReturn(List.of(
 				usagePoint(UUID.randomUUID(), ServiceCategory.ELECTRICITY),
 				usagePoint(UUID.randomUUID(), ServiceCategory.GAS)));
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_10_15", 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_10_15", CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.commoditySections())
 				.extracting(AuthorizeScreenViewModel.CommoditySection::kind)
@@ -146,7 +147,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_emits_pii_option_per_requested_pii_fb() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_5_54_55_58");
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_54_55_58", 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_54_55_58", CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.piiOptions())
 				.extracting(AuthorizeScreenViewModel.PiiOption::fbId)
@@ -157,7 +158,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_omits_pii_section_when_no_pii_scope() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_5_15");
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.piiOptions()).isEmpty();
 	}
@@ -166,7 +167,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_PII_only_grant_emits_no_commodity_sections() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_54");
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_54", 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_54", CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.commoditySections()).isEmpty();
 		assertThat(vm.piiOptions()).extracting(AuthorizeScreenViewModel.PiiOption::fbId).containsExactly(54);
@@ -187,7 +188,7 @@ class AuthorizeScreenServiceTest {
 				applicationInformationRepository, usagePointRepository, projectMessages());
 		String scope = "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=" + historyLength;
 
-		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes(scope), scope, 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes(scope), scope, CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.historyNote()).isEqualTo(expected);
 	}
@@ -197,7 +198,7 @@ class AuthorizeScreenServiceTest {
 		AuthorizeScreenService realMessages = new AuthorizeScreenService(
 				applicationInformationRepository, usagePointRepository, projectMessages());
 
-		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes("FB=4_5_15"), "FB=4_5_15", 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes("FB=4_5_15"), "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.historyNote()).isEqualTo("This application may receive all of your available energy data history.");
 	}
@@ -206,7 +207,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_PII_only_grant_has_no_history_note() {
 		String scope = "FB=4_51_54;HistoryLength=34128000";
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(appWithRegisteredScopes(scope), scope, 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(appWithRegisteredScopes(scope), scope, CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.historyNote()).isNull();
 	}
@@ -248,9 +249,9 @@ class AuthorizeScreenServiceTest {
 		String requested = "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
 		ApplicationInformationEntity app = appWithRegisteredScopes(requested);
 		List<UsagePointEntity> ups = List.of(usagePoint(elec, ServiceCategory.ELECTRICITY));
-		when(usagePointRepository.findAllByRetailCustomerId(42L)).thenReturn(ups);
+		when(usagePointRepository.findAllByRetailCustomerId(CUSTOMER_ID)).thenReturn(ups);
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, requested, 42L, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, requested, CUSTOMER_ID, "tok", LOCALE);
 
 		assertThat(vm.commoditySections()).singleElement()
 				.satisfies(sec -> assertThat(sec.usagePoints())

@@ -101,11 +101,11 @@ public class ScopeResolver {
         subscriptionId(authentication).ifPresent(subscriptionId ->
                 usagePointIds.addAll(subscriptionRepository.findUsagePointIdsBySubscriptionId(subscriptionId)));
 
-        Set<Long> retailCustomerIds = new LinkedHashSet<>();
+        Set<UUID> retailCustomerIds = new LinkedHashSet<>();
         String customerResourceUri = stringAttribute(principal, "customerResourceURI");
         if (customerResourceUri != null) {
             EspiBatchUri.retailCustomerId(customerResourceUri)
-                    .flatMap(ScopeResolver::parseLong)
+                    .flatMap(ScopeResolver::parseUuid)
                     .ifPresent(retailCustomerIds::add);
         }
 
@@ -223,14 +223,6 @@ public class ScopeResolver {
         try {
             return java.util.Optional.of(UUID.fromString(s));
         } catch (IllegalArgumentException e) {
-            return java.util.Optional.empty();
-        }
-    }
-
-    private static java.util.Optional<Long> parseLong(String s) {
-        try {
-            return java.util.Optional.of(Long.valueOf(s));
-        } catch (NumberFormatException e) {
             return java.util.Optional.empty();
         }
     }
