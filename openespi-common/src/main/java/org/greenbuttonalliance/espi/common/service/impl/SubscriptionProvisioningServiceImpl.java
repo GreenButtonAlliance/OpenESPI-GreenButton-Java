@@ -29,7 +29,8 @@ import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepo
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
+import org.greenbuttonalliance.espi.common.ids.SubscriptionKind;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -59,7 +60,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 	private final ApplicationInformationRepository applicationInformationRepository;
 	private final RetailCustomerRepository retailCustomerRepository;
 	private final UsagePointRepository usagePointRepository;
-	private final EspiIdGeneratorService idGeneratorService;
+	private final CustodianIdGenerator ids;
 
 	/**
 	 * Canonical absolute base URI for ESPI resources, used to build {@code resource_uri} and
@@ -76,13 +77,11 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		EspiScope scope = EspiScope.parse(command.grantedScope());
 
 		// #202 idempotency (defense in depth): one AS grant (correlation id) provisions exactly one
-		// Authorization aggregate. A retried/repeated call returns what was already created.
-		if (hasCorrelationId(command)) {
-			Optional<AuthorizationEntity> existing =
-					authorizationRepository.findByCorrelationId(command.correlationId());
-			if (existing.isPresent()) {
-				return existingResult(existing.get(), command);
-			}
+		// Authorization aggregate. A retried/repeated call returns what was already created. This lookup is also
+		// the existence check for the derived ids (#372): a save of an assigned id would merge, not insert.
+		Optional<AuthorizationEntity> existing = authorizationRepository.findByCorrelationId(command.correlationId());
+		if (existing.isPresent()) {
+			return existingResult(existing.get(), command);
 		}
 
 		ApplicationInformationEntity application = applicationInformationRepository
@@ -110,10 +109,10 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		AuthorizationEntity authorization = newAuthorization(command, application, customer, includesPii);
 
 		SubscriptionEntity resourceSubscription = includesEnergy
-				? newSubscription(command, application, customer, usagePoints, authorization)
+				? newSubscription(SubscriptionKind.ENERGY, application, customer, usagePoints, authorization)
 				: null;
 		SubscriptionEntity customerSubscription = includesPii
-				? newSubscription(command, application, customer, List.of(), authorization)
+				? newSubscription(SubscriptionKind.CUSTOMER, application, customer, List.of(), authorization)
 				: null;
 
 		String resourceUri = resourceSubscription != null ? subscriptionUri(resourceSubscription.getId()) : null;
@@ -137,10 +136,6 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 				authorizationUri,
 				persisted.getCustomerResourceURI()
 		);
-	}
-
-	private static boolean hasCorrelationId(SubscriptionProvisionCommand command) {
-		return command.correlationId() != null && !command.correlationId().isBlank();
 	}
 
 	/**
@@ -177,6 +172,10 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 
 	private void validate(SubscriptionProvisionCommand command) {
 		Objects.requireNonNull(command, "command");
+		// #372: the Authorization id is derived from the grant's correlation id; there is no fallback
+		if (command.correlationId() == null || command.correlationId().isBlank()) {
+			throw new IllegalArgumentException("correlation_id is required");
+		}
 		if (command.clientId() == null || command.clientId().isBlank()) {
 			throw new IllegalArgumentException("client_id is required");
 		}
@@ -188,12 +187,12 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		}
 	}
 
-	private List<UsagePointEntity> resolveUsagePoints(List<UUID> ids, RetailCustomerEntity customer) {
-		if (ids == null || ids.isEmpty()) {
+	private List<UsagePointEntity> resolveUsagePoints(List<UUID> usagePointIds, RetailCustomerEntity customer) {
+		if (usagePointIds == null || usagePointIds.isEmpty()) {
 			return List.of();
 		}
-		List<UsagePointEntity> resolved = new ArrayList<>(ids.size());
-		for (UUID id : ids) {
+		List<UsagePointEntity> resolved = new ArrayList<>(usagePointIds.size());
+		for (UUID id : usagePointIds) {
 			UsagePointEntity up = usagePointRepository.findById(id)
 					.orElseThrow(() -> new IllegalArgumentException("Unknown usage_point_id: " + id));
 			if (up.getRetailCustomer() == null || !customer.getId().equals(up.getRetailCustomer().getId())) {
@@ -210,12 +209,10 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 												 RetailCustomerEntity customer,
 												 boolean includesPii) {
 		AuthorizationEntity authorization = new AuthorizationEntity(customer, application, command.grantedScope());
-		authorization.setId(UUID.randomUUID());
+		authorization.setId(ids.authorizationId(command.correlationId()));
 		authorization.setThirdParty(command.clientId());
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
-		if (hasCorrelationId(command)) {
-			authorization.setCorrelationId(command.correlationId());
-		}
+		authorization.setCorrelationId(command.correlationId());
 		if (includesPii) {
 			// Build the canonical ESPI Batch/RetailCustomer URI from the retail-customer id DC already
 			// holds (#160). DC owns this value end-to-end; it is never round-tripped through the AS.
@@ -225,13 +222,12 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		return authorization;
 	}
 
-	private SubscriptionEntity newSubscription(SubscriptionProvisionCommand command,
+	private SubscriptionEntity newSubscription(SubscriptionKind kind,
 											   ApplicationInformationEntity application,
 											   RetailCustomerEntity customer,
 											   List<UsagePointEntity> usagePoints,
 											   AuthorizationEntity authorization) {
-		UUID id = idGeneratorService.generateSubscriptionId(command.clientId(), String.valueOf(customer.getId()));
-		SubscriptionEntity subscription = new SubscriptionEntity(id);
+		SubscriptionEntity subscription = new SubscriptionEntity(ids.subscriptionId(authorization.getId(), kind));
 		subscription.setRetailCustomer(customer);
 		subscription.setApplicationInformation(application);
 		subscription.setAuthorization(authorization);

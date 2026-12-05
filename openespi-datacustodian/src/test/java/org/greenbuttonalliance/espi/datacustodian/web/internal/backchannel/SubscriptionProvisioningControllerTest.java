@@ -159,6 +159,26 @@ class SubscriptionProvisioningControllerTest {
 		verifyNoInteractions(provisioningService);
 	}
 
+	/** #372: the Authorization id is derived from the correlation id, so a request without one is refused. */
+	@Test
+	void aMissingCorrelationIdIs400() throws Exception {
+		String body = """
+				{
+				  "client_id": "test-tp",
+				  "granted_scope": "FB=4_5_15",
+				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
+				  "selected_usage_point_ids": []
+				}
+				""";
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest());
+		verifyNoInteractions(provisioningService);
+	}
+
 	@Test
 	void provision_whenServiceRejects_returns400WithErrorBody() throws Exception {
 		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
