@@ -22,15 +22,11 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ProgramDateIdM
 import org.greenbuttonalliance.espi.common.domain.customer.entity.ProgramDateIdMappingsEntity;
 import org.greenbuttonalliance.espi.common.domain.customer.enums.ProgramDateKind;
 import org.greenbuttonalliance.espi.common.repositories.customer.ProgramDateIdMappingsRepository;
-import org.greenbuttonalliance.espi.common.test.BaseTestContainersTest;
+import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,23 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests full CRUD operations and embedded object persistence with a real PostgreSQL database.
  */
 @DisplayName("ProgramDateIdMappings Integration Tests - PostgreSQL")
-@ActiveProfiles({"test", "test-postgresql"})
-class ProgramDateIdMappingsPostgreSQLIntegrationTest extends BaseTestContainersTest {
-
-    @Container
-    private static final org.testcontainers.containers.PostgreSQLContainer<?> postgres = postgresqlContainer;
-
-    static {
-        postgres.start();
-    }
-
-    @DynamicPropertySource
-    static void configurePostgreSQLProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
-    }
+class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTest {
 
     @Autowired
     private ProgramDateIdMappingsRepository repository;

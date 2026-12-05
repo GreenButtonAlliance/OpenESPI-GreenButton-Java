@@ -42,11 +42,27 @@
     </description>
 
     <properties>
-
+        <!-- #376: Surefire reads its excludedGroups parameter from this property. The load test with timing
+             assertions (@Tag("performance"), PerformanceConstraintTest) is out of the default run; its own CI job
+             runs it with -Dgroups=performance (see the performance-tests profile). -->
+        <excludedGroups>performance</excludedGroups>
     </properties>
 
     <profiles>
-        
+
+        <!-- #376: -Dgroups=... (e.g. -Dgroups=performance) must not also be excluded by the default above -->
+        <profile>
+            <id>performance-tests</id>
+            <activation>
+                <property>
+                    <name>groups</name>
+                </property>
+            </activation>
+            <properties>
+                <excludedGroups></excludedGroups>
+            </properties>
+        </profile>
+
         <!-- Modern Spring Boot 4.0 profiles -->
         <profile>
             <id>dev-mysql</id>

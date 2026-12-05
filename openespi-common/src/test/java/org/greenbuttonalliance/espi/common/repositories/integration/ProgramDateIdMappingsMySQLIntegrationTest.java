@@ -22,15 +22,11 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ProgramDateIdM
 import org.greenbuttonalliance.espi.common.domain.customer.entity.ProgramDateIdMappingsEntity;
 import org.greenbuttonalliance.espi.common.domain.customer.enums.ProgramDateKind;
 import org.greenbuttonalliance.espi.common.repositories.customer.ProgramDateIdMappingsRepository;
-import org.greenbuttonalliance.espi.common.test.BaseTestContainersTest;
+import org.greenbuttonalliance.espi.common.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,23 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests full CRUD operations and embedded object persistence with a real MySQL database.
  */
 @DisplayName("ProgramDateIdMappings Integration Tests - MySQL")
-@ActiveProfiles({"test", "test-mysql"})
-class ProgramDateIdMappingsMySQLIntegrationTest extends BaseTestContainersTest {
-
-    @Container
-    private static final org.testcontainers.containers.MySQLContainer<?> mysql = mysqlContainer;
-
-    static {
-        mysql.start();
-    }
-
-    @DynamicPropertySource
-    static void configureMySQLProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", mysql::getJdbcUrl);
-        registry.add("spring.datasource.username", mysql::getUsername);
-        registry.add("spring.datasource.password", mysql::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
-    }
+class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ProgramDateIdMappingsRepository repository;

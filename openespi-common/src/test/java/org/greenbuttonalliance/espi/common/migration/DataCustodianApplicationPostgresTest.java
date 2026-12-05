@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.common.migration;
 
 import org.greenbuttonalliance.espi.common.TestApplication;
+import org.greenbuttonalliance.espi.common.test.SharedContainers;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,15 +28,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -50,22 +49,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 		"espi.ids.custodian-domain=datacustodian.dev.invalid",
 		"espi.ids.name-secret=dev-only-espi-ids-name-secret-not-for-deployment" })
 @ActiveProfiles("test-postgres")
-@Testcontainers
 @DisplayName("PostgreSQL Test Container Integration Tests")
 class DataCustodianApplicationPostgresTest {
 
-    @Container
-    static PostgreSQLContainer postgresContainer = new PostgreSQLContainer("postgres:18")
-            .withDatabaseName("openespi_test")
-            .withUsername("testuser")
-            .withPassword("testpass")
-            .withReuse(true);
+    // The run's one PostgreSQL container, shared with the repository tests (#376). A method, not a field: no test
+    // class holds a container field of its own (ContainerLifecycleGuardTest)
+    private static PostgreSQLContainer postgresContainer() {
+        return SharedContainers.postgres();
+    }
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgresContainer::getJdbcUrl);
-        registry.add("spring.datasource.username", postgresContainer::getUsername);
-        registry.add("spring.datasource.password", postgresContainer::getPassword);
+        registry.add("spring.datasource.url", postgresContainer()::getJdbcUrl);
+        registry.add("spring.datasource.username", postgresContainer()::getUsername);
+        registry.add("spring.datasource.password", postgresContainer()::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         
         // Configure Flyway locations for PostgreSQL vendor-specific migrations
@@ -87,13 +84,12 @@ class DataCustodianApplicationPostgresTest {
     @Test
     @DisplayName("Application context loads with PostgreSQL container")
     void contextLoads() {
-        // Verify that the PostgreSQL container is running
-        assertTrue(postgresContainer.isRunning(), "PostgreSQL container should be running");
-        
-        // Verify that the container has the expected configuration
-        assertEquals("openespi_test", postgresContainer.getDatabaseName());
-        assertEquals("testuser", postgresContainer.getUsername());
-        assertEquals("testpass", postgresContainer.getPassword());
+        // The shared PostgreSQL container is running, with the expected configuration
+        assertThat(postgresContainer())
+                .returns(true, PostgreSQLContainer::isRunning)
+                .returns(SharedContainers.DATABASE, PostgreSQLContainer::getDatabaseName)
+                .returns(SharedContainers.USERNAME, PostgreSQLContainer::getUsername)
+                .returns(SharedContainers.PASSWORD, PostgreSQLContainer::getPassword);
         
         // This test passes if the application context loads without errors
         // It validates the entire Spring Boot configuration including:
@@ -112,10 +108,10 @@ class DataCustodianApplicationPostgresTest {
     @DisplayName("Database migrations execute successfully")
     void databaseMigrationsExecute() throws SQLException {
         // Verify that the PostgreSQL container is running
-        assertTrue(postgresContainer.isRunning(), "PostgreSQL container should be running");
+        assertTrue(postgresContainer().isRunning(), "PostgreSQL container should be running");
         
         // Connect to the database and verify that expected tables exist
-        try (Connection connection = postgresContainer.createConnection("")) {
+        try (Connection connection = postgresContainer().createConnection("")) {
             
             // Verify base migration tables exist (from V1__Create_Base_Tables.sql)
             assertTrue(tableExists(connection, "application_information"), 

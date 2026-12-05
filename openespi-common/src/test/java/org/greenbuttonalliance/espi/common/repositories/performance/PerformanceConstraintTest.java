@@ -30,10 +30,10 @@ import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.annotation.DirtiesContext;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -48,9 +48,13 @@ import static org.assertj.core.api.Assertions.*;
  * 
  * Tests large dataset handling, query performance, memory usage,
  * batch operations, and constraint validation.
+ *
+ * <p>Tagged {@code performance} (#376): a load test with timing assertions, out of the default run. Its own CI job runs
+ * it, or {@code mvn test -pl openespi-common -Dgroups=performance}. Each method rolls back ({@code @DataJpaTest}), so
+ * all of them share one Spring context.
  */
 @DisplayName("Performance & Constraint Tests")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+@Tag("performance")
 class PerformanceConstraintTest extends BaseRepositoryTest {
 
     @Autowired

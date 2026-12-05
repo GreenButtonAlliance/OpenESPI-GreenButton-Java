@@ -26,16 +26,12 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddr
 import org.greenbuttonalliance.espi.common.domain.customer.entity.Status;
 import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddress;
 import org.greenbuttonalliance.espi.common.repositories.customer.CustomerAgreementRepository;
-import org.greenbuttonalliance.espi.common.test.BaseTestContainersTest;
+import org.greenbuttonalliance.espi.common.test.AbstractMySqlIntegrationTest;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -50,23 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests full CRUD operations and relationship persistence with a real MySQL database.
  */
 @DisplayName("CustomerAgreement Integration Tests - MySQL")
-@ActiveProfiles({"test", "test-mysql"})
-class CustomerAgreementMySQLIntegrationTest extends BaseTestContainersTest {
-
-    @Container
-    private static final org.testcontainers.containers.MySQLContainer<?> mysql = mysqlContainer;
-
-    static {
-        mysql.start();
-    }
-
-    @DynamicPropertySource
-    static void configureMySQLProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", mysql::getJdbcUrl);
-        registry.add("spring.datasource.username", mysql::getUsername);
-        registry.add("spring.datasource.password", mysql::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
-    }
+class CustomerAgreementMySQLIntegrationTest extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private CustomerAgreementRepository customerAgreementRepository;
