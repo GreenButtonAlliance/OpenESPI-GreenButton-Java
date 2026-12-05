@@ -43,6 +43,15 @@ public class CustodianIdGenerator {
 	/** Longest party id accepted, the {@code retail_customers.party_id} column length. */
 	public static final int MAX_PARTY_ID_LENGTH = 64;
 
+	/** Longest supplied key accepted, where no stored column needs longer (the spec's 64-character rule). */
+	static final int MAX_KEY_LENGTH = 64;
+
+	/** Longest account or agreement number: the {@code account_id} / {@code agreement_id} column length. */
+	static final int MAX_ACCOUNT_NUMBER_LENGTH = 256;
+
+	/** Longest Third Party client id: the {@code application_information.client_id} column length. */
+	static final int MAX_CLIENT_ID_LENGTH = 255;
+
 	private final UUID custodianNamespace;
 	private final String nameSecret;
 
@@ -66,20 +75,21 @@ public class CustodianIdGenerator {
 		if (partyId == null) {
 			return "";
 		}
+		// By code point, not char: a format character above U+FFFF (e.g. U+E0001) is two UTF-16 units
 		int start = 0;
 		int end = partyId.length();
-		while (start < end && isInvisible(partyId.charAt(start))) {
-			start++;
+		while (start < end && isInvisible(partyId.codePointAt(start))) {
+			start += Character.charCount(partyId.codePointAt(start));
 		}
-		while (end > start && isInvisible(partyId.charAt(end - 1))) {
-			end--;
+		while (end > start && isInvisible(partyId.codePointBefore(end))) {
+			end -= Character.charCount(partyId.codePointBefore(end));
 		}
 		return partyId.substring(start, end);
 	}
 
-	private static boolean isInvisible(char c) {
-		return Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)
-				|| Character.getType(c) == Character.FORMAT;
+	private static boolean isInvisible(int codePoint) {
+		return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)
+				|| Character.isISOControl(codePoint) || Character.getType(codePoint) == Character.FORMAT;
 	}
 
 	/**
@@ -112,7 +122,7 @@ public class CustodianIdGenerator {
 
 	/** A Third Party's registration, by its OAuth {@code client_id}. */
 	public UUID applicationInformationId(String clientId) {
-		return id("ApplicationInformation", requireKey("clientId", clientId));
+		return id("ApplicationInformation", requireKey("clientId", clientId, MAX_CLIENT_ID_LENGTH));
 	}
 
 	/** A UsagePoint, by the utility's service point key. */
@@ -178,13 +188,15 @@ public class CustodianIdGenerator {
 	/** A CustomerAccount, qualified by its supplier: {@code {ServiceSupplier id}:{accountId}}. */
 	public UUID customerAccountId(UUID serviceSupplierId, String accountId) {
 		requireParent("serviceSupplierId", serviceSupplierId);
-		return id("CustomerAccount", serviceSupplierId + ":" + requireKey("accountId", accountId));
+		return id("CustomerAccount", serviceSupplierId + ":"
+				+ requireKey("accountId", accountId, MAX_ACCOUNT_NUMBER_LENGTH));
 	}
 
 	/** A CustomerAgreement, qualified by its supplier: {@code {ServiceSupplier id}:{agreementId}}. */
 	public UUID customerAgreementId(UUID serviceSupplierId, String agreementId) {
 		requireParent("serviceSupplierId", serviceSupplierId);
-		return id("CustomerAgreement", serviceSupplierId + ":" + requireKey("agreementId", agreementId));
+		return id("CustomerAgreement", serviceSupplierId + ":"
+				+ requireKey("agreementId", agreementId, MAX_ACCOUNT_NUMBER_LENGTH));
 	}
 
 	/** A ServiceLocation, by the utility's premise or location key. */
@@ -231,10 +243,15 @@ public class CustodianIdGenerator {
 	 */
 	public UUID clientAuthorizationId(String registrationId, String principalName) {
 		String key = requireKey("registrationId", registrationId);
+		if (key.indexOf(':') >= 0) {
+			// The separator below: ("reg:alice", null) and ("reg", "alice") must not give one name
+			throw new IllegalArgumentException("registrationId must not contain ':'");
+		}
 		if (principalName != null) {
 			key = key + ":" + requireKey("principalName", principalName);
 		}
-		return id("Authorization", key);
+		// Its own <Type>: a Third Party row never shares a name with a DC grant's Authorization
+		return id("ClientAuthorization", key);
 	}
 
 	private static final Pattern SUPPLIER_KEY = Pattern.compile("[a-z][a-z0-9-]*:\\S+");
@@ -247,18 +264,23 @@ public class CustodianIdGenerator {
 	/**
 	 * A key the utility supplies, normalized with {@link #normalizePartyId}. Messages name the field, never the value.
 	 *
-	 * @throws IllegalArgumentException if blank, longer than {@value #MAX_PARTY_ID_LENGTH} characters, or with a
+	 * @throws IllegalArgumentException if blank, longer than {@value #MAX_KEY_LENGTH} characters, or with a
 	 *                                  space, control or format character inside
 	 */
 	private static String requireKey(String field, String value) {
+		return requireKey(field, value, MAX_KEY_LENGTH);
+	}
+
+	/** As {@link #requireKey(String, String)}, for a key stored in a longer column (at most {@code maxLength}). */
+	private static String requireKey(String field, String value, int maxLength) {
 		String key = normalizePartyId(value);
 		if (key.isEmpty()) {
 			throw new IllegalArgumentException(field + " is required");
 		}
-		if (key.length() > MAX_PARTY_ID_LENGTH) {
-			throw new IllegalArgumentException(field + " is longer than " + MAX_PARTY_ID_LENGTH + " characters");
+		if (key.codePointCount(0, key.length()) > maxLength) {
+			throw new IllegalArgumentException(field + " is longer than " + maxLength + " characters");
 		}
-		if (key.chars().anyMatch(c -> isInvisible((char) c))) {
+		if (key.codePoints().anyMatch(CustodianIdGenerator::isInvisible)) {
 			throw new IllegalArgumentException(field + " must not contain a space or a control character");
 		}
 		return key;

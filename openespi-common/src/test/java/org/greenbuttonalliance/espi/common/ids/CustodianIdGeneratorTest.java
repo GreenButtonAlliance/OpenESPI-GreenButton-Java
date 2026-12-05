@@ -155,6 +155,15 @@ class CustodianIdGeneratorTest {
 	/** A method whose key the utility supplies: its field name, the call, and a valid key. */
 	private record SuppliedKey(String field, BiFunction<CustodianIdGenerator, String, UUID> id, String validKey,
 							   boolean nullAllowed) {
+		/** The longest key accepted: the column length where the key is stored in a longer column. */
+		int maxLength() {
+			return switch (field) {
+				case "accountId", "agreementId" -> 256;
+				case "clientId" -> 255;
+				default -> 64;
+			};
+		}
+
 		@Override
 		public String toString() {
 			return field;
@@ -262,7 +271,47 @@ class CustodianIdGeneratorTest {
 						"03aa0f30-3d83-58e7-bf2e-3ddc67030110", "2d99aa06-4550-548f-b318-905cf87e1178",
 						"aaccfb70-c534-500b-9dc6-01ea434c1376", "a8e3e956-0c14-5cd9-ba64-11273fc3d22c",
 						"23030f22-e733-5a94-aa2b-022387a253dd", "27216d68-217e-509a-ad95-8ca4c05d8907",
-						"74c7d904-dc46-5532-95c7-8fde59c38fc6", "55f671c6-4a59-5db3-aa24-bd43c12666b5");
+						"91ad7517-77f7-5fd6-9cad-61722e9d8287", "90f5a3f3-c2aa-5de6-842b-ad11d9f6ec40");
+	}
+
+	/** Account and agreement numbers and client ids may be as long as their columns (checkpoint 1). */
+	@Test
+	void keysStoredInLongerColumnsMayBeAsLongAsTheColumn() {
+		assertThat(List.of(generator.customerAccountId(PARENT_B, "a".repeat(256)),
+				generator.customerAgreementId(PARENT_B, "a".repeat(256)),
+				generator.applicationInformationId("c".repeat(255))))
+				.doesNotContainNull();
+		assertThat(Map.<String, ThrowingCallable>of(
+				"accountId", () -> generator.customerAccountId(PARENT_B, "a".repeat(257)),
+				"agreementId", () -> generator.customerAgreementId(PARENT_B, "a".repeat(257)),
+				"clientId", () -> generator.applicationInformationId("c".repeat(256)),
+				"servicePointKey", () -> generator.usagePointId("s".repeat(65))))
+				.allSatisfy((field, call) -> assertThatIllegalArgumentException()
+						.isThrownBy(call)
+						.withMessageContaining(field + " is longer than"));
+	}
+
+	/** The Third Party's rows cannot collide with each other or with a DC grant's id (checkpoint 1). */
+	@Test
+	void clientAuthorizationIdsAreUnambiguous() {
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> generator.clientAuthorizationId("reg:alice", null))
+				.withMessageContaining("registrationId must not contain ':'");
+		assertThat(generator.clientAuthorizationId("reg-1", "alice"))
+				.isNotEqualTo(generator.authorizationId("reg-1:alice"));
+	}
+
+	/** A format character outside the Basic Multilingual Plane is two UTF-16 units (checkpoint 1). */
+	@Test
+	void supplementaryInvisibleCharactersAreStrippedAndRejected() {
+		String languageTag = "󠀁";
+
+		assertThat(generator.usagePointId(languageTag + "sp-1" + languageTag)).isEqualTo(generator.usagePointId("sp-1"));
+		assertThat(generator.retailCustomerId("1000123" + languageTag))
+				.isEqualTo(UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96"));
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> generator.usagePointId("sp" + languageTag + "1"))
+				.withMessageContaining("servicePointKey must not contain");
 	}
 
 	@ParameterizedTest
@@ -316,7 +365,7 @@ class CustodianIdGeneratorTest {
 	@ParameterizedTest
 	@MethodSource("suppliedKeys")
 	void aBlankOverlongOrInnerSpaceKeyIsRejected(SuppliedKey key) {
-		List<String> bad = new java.util.ArrayList<>(List.of(" ", "x".repeat(65), "a b"));
+		List<String> bad = new java.util.ArrayList<>(List.of(" ", "x".repeat(key.maxLength() + 1), "a b"));
 		if (!key.nullAllowed()) {
 			bad.add(null);
 		}
@@ -365,7 +414,7 @@ class CustodianIdGeneratorTest {
 	@ParameterizedTest
 	@MethodSource("suppliedKeys")
 	void messagesNeverContainTheKeyOrTheSecret(SuppliedKey key) {
-		assertThat(List.of("zz9 secret-key", "zz9".repeat(22))).allSatisfy(value -> assertThatIllegalArgumentException()
+		assertThat(List.of("zz9 secret-key", "zz9".repeat(key.maxLength() / 3 + 1))).allSatisfy(value -> assertThatIllegalArgumentException()
 				.isThrownBy(() -> key.id().apply(generator, value))
 				.withMessageNotContaining("zz9")
 				.withMessageNotContaining(SECRET));
