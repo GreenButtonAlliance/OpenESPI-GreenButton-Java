@@ -33,34 +33,52 @@ class StartOnceTest {
     @Test
     void startsOnTheFirstCallOnly() {
         AtomicInteger starts = new AtomicInteger();
-        StartOnce<Startable> once = new StartOnce<>(() -> new FakeContainer(starts, null));
+        StartOnce<Startable> once = new StartOnce<>("MySQL", () -> new FakeContainer(starts, null));
 
         assertThat(once.get()).isSameAs(once.get());
         assertThat(starts).hasValue(1);
     }
 
-    /** Every later test class sees why the container is missing, not a bare NoClassDefFoundError. */
+    /** Every later caller sees which container is missing and why, not a bare NoClassDefFoundError. */
     @Test
     void aFailedStartIsReportedToEveryCaller() {
         AtomicInteger starts = new AtomicInteger();
         RuntimeException dockerDown = new RuntimeException("Could not find a valid Docker environment");
-        StartOnce<Startable> once = new StartOnce<>(() -> new FakeContainer(starts, dockerDown));
+        StartOnce<Startable> once = new StartOnce<>("PostgreSQL", () -> new FakeContainer(starts, dockerDown));
 
         assertThatThrownBy(once::get).isSameAs(dockerDown);
         assertThatIllegalStateException()
                 .isThrownBy(once::get)
-                .withMessageContaining("failed to start earlier in this run")
+                .withMessageContaining("PostgreSQL container failed to start earlier in this run")
                 .withCause(dockerDown);
         assertThat(starts).hasValue(1);
     }
 
-    private record FakeContainer(AtomicInteger starts, RuntimeException failure) implements Startable {
+    /** An Error (e.g. ExceptionInInitializerError from Docker client setup) is remembered too, not retried (round 2). */
+    @Test
+    void aStartThatFailsWithAnErrorIsNotRetried() {
+        AtomicInteger starts = new AtomicInteger();
+        ExceptionInInitializerError setupFailed = new ExceptionInInitializerError("Docker client setup failed");
+        StartOnce<Startable> once = new StartOnce<>("MySQL", () -> new FakeContainer(starts, setupFailed));
+
+        assertThatThrownBy(once::get).isSameAs(setupFailed);
+        assertThatIllegalStateException()
+                .isThrownBy(once::get)
+                .withMessageContaining("MySQL container failed to start earlier in this run")
+                .withCause(setupFailed);
+        assertThat(starts).hasValue(1);
+    }
+
+    private record FakeContainer(AtomicInteger starts, Throwable failure) implements Startable {
 
         @Override
         public void start() {
             starts.incrementAndGet();
-            if (failure != null) {
-                throw failure;
+            if (failure instanceof RuntimeException e) {
+                throw e;
+            }
+            if (failure instanceof Error e) {
+                throw e;
             }
         }
 

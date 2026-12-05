@@ -34,7 +34,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -84,13 +84,12 @@ class DataCustodianApplicationPostgresTest {
     @Test
     @DisplayName("Application context loads with PostgreSQL container")
     void contextLoads() {
-        // Verify that the PostgreSQL container is running
-        assertTrue(postgresContainer().isRunning(), "PostgreSQL container should be running");
-        
-        // Verify that the container has the expected configuration
-        assertEquals("openespi_test", postgresContainer().getDatabaseName());
-        assertEquals(SharedContainers.USERNAME, postgresContainer().getUsername());
-        assertEquals(SharedContainers.PASSWORD, postgresContainer().getPassword());
+        // The shared PostgreSQL container is running, with the expected configuration
+        assertThat(postgresContainer())
+                .returns(true, PostgreSQLContainer::isRunning)
+                .returns(SharedContainers.DATABASE, PostgreSQLContainer::getDatabaseName)
+                .returns(SharedContainers.USERNAME, PostgreSQLContainer::getUsername)
+                .returns(SharedContainers.PASSWORD, PostgreSQLContainer::getPassword);
         
         // This test passes if the application context loads without errors
         // It validates the entire Spring Boot configuration including:

@@ -25,23 +25,27 @@ import java.util.function.Supplier;
 /**
  * A container started on the first {@link #get()} and returned to every later caller (#376).
  *
- * <p>If the start fails, the first caller gets the original exception and every later caller an
- * {@link IllegalStateException} with it as the cause, so each test class in the run reports why the database is
- * missing. A static-initializer holder would give the later classes a bare {@code NoClassDefFoundError}.
+ * <p>If the start fails (an exception or an {@link Error}), it is not retried: the first caller gets the original and
+ * every later caller an {@link IllegalStateException} naming the container, with the original as the cause. So each
+ * Spring context that needs the database, and each application test, reports why it is missing; a static-initializer
+ * holder gave them a bare {@code NoClassDefFoundError}. Classes that share one failed context get Spring's
+ * "ApplicationContext failure threshold exceeded" instead: the cause is in the first class's report.
  */
 final class StartOnce<T extends Startable> {
 
+    private final String name;
     private final Supplier<T> factory;
     private T container;
-    private RuntimeException failure;
+    private Throwable failure;
 
-    StartOnce(Supplier<T> factory) {
+    StartOnce(String name, Supplier<T> factory) {
+        this.name = name;
         this.factory = factory;
     }
 
     synchronized T get() {
         if (failure != null) {
-            throw new IllegalStateException("The container failed to start earlier in this run", failure);
+            throw new IllegalStateException("The " + name + " container failed to start earlier in this run", failure);
         }
         if (container == null) {
             try {
@@ -49,7 +53,8 @@ final class StartOnce<T extends Startable> {
                 started.start();
                 container = started;
             }
-            catch (RuntimeException e) {
+            catch (RuntimeException | Error e) {
+                // An Error too (e.g. ExceptionInInitializerError from the Docker client setup): never retried
                 failure = e;
                 throw e;
             }

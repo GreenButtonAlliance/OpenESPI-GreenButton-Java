@@ -35,12 +35,12 @@ public final class SharedContainers {
     public static final String PASSWORD = "test";
 
     // Started on first use: a run with only PostgreSQL tests never starts MySQL, and the reverse
-    private static final StartOnce<MySQLContainer> MYSQL = new StartOnce<>(() -> new MySQLContainer("mysql:9.5.0")
+    private static final StartOnce<MySQLContainer> MYSQL = new StartOnce<>("MySQL", () -> new MySQLContainer("mysql:9.5.0")
             .withDatabaseName(DATABASE)
             .withUsername(USERNAME)
             .withPassword(PASSWORD));
 
-    private static final StartOnce<PostgreSQLContainer> POSTGRES = new StartOnce<>(
+    private static final StartOnce<PostgreSQLContainer> POSTGRES = new StartOnce<>("PostgreSQL",
             () -> new PostgreSQLContainer("postgres:18")
                     .withDatabaseName(DATABASE)
                     .withUsername(USERNAME)

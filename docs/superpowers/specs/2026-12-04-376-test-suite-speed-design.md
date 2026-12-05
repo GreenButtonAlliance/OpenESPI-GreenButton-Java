@@ -25,7 +25,7 @@ A full `openespi-common` run takes ~48 minutes (994 tests, WSL, 2026-12-03), and
 ## Approaches
 
 - **A. One container per database for the run, two abstract parents for the Spring context (chosen).** As built:
-  - **Containers:** `SharedContainers.mysql()` / `postgres()` hold one container each through `StartOnce`, which starts it on the first call. A run with only PostgreSQL tests never starts MySQL. If the start fails, every later caller gets the cause, not a bare `NoClassDefFoundError`.
+  - **Containers:** `SharedContainers.mysql()` / `postgres()` hold one container each through `StartOnce`, which starts it on the first call. A run with only PostgreSQL tests never starts MySQL. If the start fails, it is not retried. Every later caller, that is each Spring context and each application test, gets the cause instead of a bare `NoClassDefFoundError`. Classes sharing one failed context get Spring's "failure threshold exceeded", with the cause in the first class's report.
   - **No JUnit lifecycle:** there is no `@Container`/`@Testcontainers`, so JUnit never stops a container; Ryuk removes them at JVM exit.
   - **Spring context:** `AbstractMySqlIntegrationTest` and `AbstractPostgreSqlIntegrationTest` start nothing themselves. They hold the only `@ActiveProfiles` and `@DynamicPropertySource` (lazy suppliers reading `SharedContainers`), so Spring's context cache serves every class of one database.
   - **Application tests:** the two `@SpringBootTest` application tests take their containers from `SharedContainers` too.

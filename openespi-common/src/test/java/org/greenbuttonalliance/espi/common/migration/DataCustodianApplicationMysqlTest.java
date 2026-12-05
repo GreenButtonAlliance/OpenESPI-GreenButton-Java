@@ -34,6 +34,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -81,13 +82,12 @@ class DataCustodianApplicationMysqlTest {
     @Test
     @DisplayName("Application context loads with MySQL container")
     void contextLoads() {
-        // Verify that the MySQL container is running
-        assertTrue(mysqlContainer().isRunning(), "MySQL container should be running");
-        
-        // Verify that the container has the expected configuration
-        assertEquals("openespi_test", mysqlContainer().getDatabaseName());
-        assertEquals(SharedContainers.USERNAME, mysqlContainer().getUsername());
-        assertEquals(SharedContainers.PASSWORD, mysqlContainer().getPassword());
+        // The shared MySQL container is running, with the expected configuration
+        assertThat(mysqlContainer())
+                .returns(true, MySQLContainer::isRunning)
+                .returns(SharedContainers.DATABASE, MySQLContainer::getDatabaseName)
+                .returns(SharedContainers.USERNAME, MySQLContainer::getUsername)
+                .returns(SharedContainers.PASSWORD, MySQLContainer::getPassword);
         
         // This test passes if the application context loads without errors
         // It validates the entire Spring Boot configuration including:
