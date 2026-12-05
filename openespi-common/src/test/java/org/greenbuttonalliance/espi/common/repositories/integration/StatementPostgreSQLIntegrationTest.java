@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.repositories.customer.*;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsageSummaryRepository;
 import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,7 +65,7 @@ class StatementPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTe
     @DisplayName("Should persist statement with StatementRef @ElementCollection")
     void shouldPersistStatementWithElementCollection() {
         // Arrange
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("PostgreSQL Statement Test");
         statement.setIssueDateTime(OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
 
@@ -98,11 +99,11 @@ class StatementPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTe
     @DisplayName("Should support relationship queries with Customer")
     void shouldSupportCustomerRelationship() {
         // Arrange
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         customer.setCustomerName("Test Customer");
         CustomerEntity savedCustomer = customerRepository.save(customer);
 
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement for Customer");
         statement.setIssueDateTime(OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         statement.setCustomer(savedCustomer);
@@ -125,19 +126,19 @@ class StatementPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTe
     @DisplayName("Should support all relationship queries")
     void shouldSupportAllRelationshipQueries() {
         // Arrange
-        CustomerAccountEntity account = new CustomerAccountEntity();
+        CustomerAccountEntity account = TestIds.withUniqueId(new CustomerAccountEntity());
         account.setDescription("Test Account");
         CustomerAccountEntity savedAccount = customerAccountRepository.save(account);
 
-        CustomerAgreementEntity agreement = new CustomerAgreementEntity();
+        CustomerAgreementEntity agreement = TestIds.withUniqueId(new CustomerAgreementEntity());
         agreement.setDescription("Test Agreement");
         CustomerAgreementEntity savedAgreement = customerAgreementRepository.save(agreement);
 
-        UsageSummaryEntity summary = new UsageSummaryEntity();
+        UsageSummaryEntity summary = TestIds.withUniqueId(new UsageSummaryEntity());
         summary.setDescription("Test Summary");
         UsageSummaryEntity savedSummary = usageSummaryRepository.save(summary);
 
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement with All Relationships");
         statement.setCustomerAccount(savedAccount);
         statement.setCustomerAgreement(savedAgreement);
@@ -157,7 +158,7 @@ class StatementPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegrationTe
     @DisplayName("Should handle cascading delete of @ElementCollection")
     void shouldCascadeDeleteElementCollection() {
         // Arrange
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement to Delete");
         statement.setIssueDateTime(OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
 

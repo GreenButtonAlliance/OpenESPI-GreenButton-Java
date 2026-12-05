@@ -28,6 +28,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -75,7 +76,7 @@ class UsageSummaryRepositoryTest extends BaseRepositoryTest {
      * Creates a valid UsagePointEntity for testing.
      */
     private UsagePointEntity createValidUsagePoint() {
-        UsagePointEntity usagePoint = new UsagePointEntity();
+        UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
         usagePoint.setDescription("Test Usage Point - " + faker.lorem().sentence(3));
         usagePoint.setStatus((short) 1);
         usagePoint.setRoleFlags(new byte[]{0x01, 0x02});
@@ -110,7 +111,7 @@ class UsageSummaryRepositoryTest extends BaseRepositoryTest {
      * Creates a valid UsageSummaryEntity for testing.
      */
     private UsageSummaryEntity createValidUsageSummary() {
-        UsageSummaryEntity summary = new UsageSummaryEntity();
+        UsageSummaryEntity summary = TestIds.withUniqueId(new UsageSummaryEntity());
         summary.setDescription("Test Usage Summary - " + faker.lorem().sentence(3));
         summary.setBillLastPeriod(faker.number().numberBetween(5000L, 50000L)); // $50-$500
         summary.setBillToDate(faker.number().numberBetween(1000L, 10000L)); // $10-$100

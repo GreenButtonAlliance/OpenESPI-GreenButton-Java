@@ -26,6 +26,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddr
 import org.greenbuttonalliance.espi.common.domain.customer.common.StreetAddress;
 import org.greenbuttonalliance.espi.common.domain.customer.common.TelephoneNumber;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,7 @@ class CustomerAgreementRepositoryTest extends BaseRepositoryTest {
      * Phase 24: Includes all fields per customer.xsd (Document + Agreement + CustomerAgreement).
      */
     private CustomerAgreementEntity createValidCustomerAgreement() {
-        CustomerAgreementEntity agreement = new CustomerAgreementEntity();
+        CustomerAgreementEntity agreement = TestIds.withUniqueId(new CustomerAgreementEntity());
 
         // IdentifiedObject fields
         agreement.setDescription("Test Customer Agreement - " + faker.lorem().sentence(3));

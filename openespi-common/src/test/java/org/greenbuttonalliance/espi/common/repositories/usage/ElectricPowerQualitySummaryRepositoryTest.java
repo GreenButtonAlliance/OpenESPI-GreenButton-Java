@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -64,7 +65,7 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             UsagePointEntity usagePoint = TestDataBuilders.createValidUsagePoint();
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary.setUsagePoint(savedUsagePoint);
             summary.setFlickerPlt(100L);
             summary.setFlickerPst(50L);
@@ -98,7 +99,7 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             interval.setStart(1640995200L); // 2022-01-01 00:00:00 UTC
             interval.setDuration(3600L); // 1 hour
             
-            ElectricPowerQualitySummaryEntity summary = new ElectricPowerQualitySummaryEntity(interval);
+            ElectricPowerQualitySummaryEntity summary = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity(interval));
             summary.setUsagePoint(savedUsagePoint);
             summary.setLongInterruptions(2L);
             summary.setShortInterruptions(5L);
@@ -129,11 +130,11 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             UsagePointEntity usagePoint = TestDataBuilders.createValidUsagePoint();
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary1 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary1 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary1.setUsagePoint(savedUsagePoint);
             summary1.setFlickerPlt(100L);
             
-            ElectricPowerQualitySummaryEntity summary2 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary2 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary2.setUsagePoint(savedUsagePoint);
             summary2.setFlickerPlt(200L);
             
@@ -157,9 +158,9 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             UsagePointEntity usagePoint = TestDataBuilders.createValidUsagePoint();
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary1 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary1 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary1.setUsagePoint(savedUsagePoint);
-            ElectricPowerQualitySummaryEntity summary2 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary2 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary2.setUsagePoint(savedUsagePoint);
             
             ElectricPowerQualitySummaryEntity saved1 = electricPowerQualitySummaryRepository.save(summary1);
@@ -182,11 +183,11 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             UsagePointEntity savedUsagePoint1 = usagePointRepository.save(usagePoint1);
             UsagePointEntity savedUsagePoint2 = usagePointRepository.save(usagePoint2);
             
-            ElectricPowerQualitySummaryEntity summary1 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary1 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary1.setUsagePoint(savedUsagePoint1);
-            ElectricPowerQualitySummaryEntity summary2 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary2 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary2.setUsagePoint(savedUsagePoint1);
-            ElectricPowerQualitySummaryEntity summary3 = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary3 = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary3.setUsagePoint(savedUsagePoint2);
             
             ElectricPowerQualitySummaryEntity saved1 = electricPowerQualitySummaryRepository.save(summary1);
@@ -213,7 +214,7 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             usagePoint.setRetailCustomer(savedRetailCustomer);
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary.setUsagePoint(savedUsagePoint);
             ElectricPowerQualitySummaryEntity savedSummary = electricPowerQualitySummaryRepository.save(summary);
             flushAndClear();
@@ -238,7 +239,7 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             usagePoint.setRetailCustomer(savedRetailCustomer);
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary.setUsagePoint(savedUsagePoint);
             ElectricPowerQualitySummaryEntity savedSummary = electricPowerQualitySummaryRepository.save(summary);
             flushAndClear();
@@ -265,7 +266,7 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             usagePoint.setDescription("Power Quality Test Usage Point");
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary.setUsagePoint(savedUsagePoint);
             summary.setSupplyVoltageDips(3L);
 
@@ -293,7 +294,7 @@ class ElectricPowerQualitySummaryRepositoryTest extends BaseRepositoryTest {
             UsagePointEntity usagePoint = TestDataBuilders.createValidUsagePoint();
             UsagePointEntity savedUsagePoint = usagePointRepository.save(usagePoint);
             
-            ElectricPowerQualitySummaryEntity summary = new ElectricPowerQualitySummaryEntity();
+            ElectricPowerQualitySummaryEntity summary = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
             summary.setUsagePoint(savedUsagePoint);
 
             // Act

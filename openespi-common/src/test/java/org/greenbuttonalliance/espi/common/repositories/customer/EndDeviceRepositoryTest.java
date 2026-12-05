@@ -24,6 +24,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.entity.Organisation;
 import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddress;
 import org.greenbuttonalliance.espi.common.domain.customer.entity.Status;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -395,7 +396,7 @@ class EndDeviceRepositoryTest extends BaseRepositoryTest {
      * Helper method to create a valid EndDeviceEntity for testing.
      */
     private EndDeviceEntity createValidEndDevice() {
-        EndDeviceEntity endDevice = new EndDeviceEntity();
+        EndDeviceEntity endDevice = TestIds.withUniqueId(new EndDeviceEntity());
         endDevice.setSerialNumber("DEFAULT-SN-" + UUID.randomUUID().toString().substring(0, 8));
         endDevice.setIsVirtual(false);
         endDevice.setIsPan(false);

@@ -27,6 +27,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -71,7 +72,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 500000L,
                 250000L
             );
-            usageSummary.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary = usageSummaryRepository.save(usageSummary);
 
             LineItemEntity lineItem = new LineItemEntity();
@@ -111,7 +112,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 500000L,
                 250000L
             );
-            usageSummary.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary = usageSummaryRepository.save(usageSummary);
 
             SummaryMeasurement measurement = new SummaryMeasurement(
@@ -165,7 +166,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 500000L,
                 250000L
             );
-            usageSummary.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary = usageSummaryRepository.save(usageSummary);
 
             LineItemEntity lineItem1 = new LineItemEntity(10000L, 1641000000L, "Charge 1", 1);
@@ -197,7 +198,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 500000L,
                 250000L
             );
-            usageSummary1.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary1).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary1 = usageSummaryRepository.save(usageSummary1);
 
             UsageSummaryEntity usageSummary2 = new UsageSummaryEntity(
@@ -205,7 +206,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 600000L,
                 300000L
             );
-            usageSummary2.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary2).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary2 = usageSummaryRepository.save(usageSummary2);
 
             LineItemEntity lineItem1 = new LineItemEntity(10000L, 1641000000L, "Summary 1 - Item 1", 1);
@@ -249,7 +250,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 250000L
             );
             usageSummary.setDescription("Test Summary");
-            usageSummary.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary = usageSummaryRepository.save(usageSummary);
 
             LineItemEntity lineItem = new LineItemEntity(10000L, 1641000000L, "Test Charge", 1);
@@ -338,7 +339,7 @@ class LineItemRepositoryTest extends BaseRepositoryTest {
                 500000L,
                 250000L
             );
-            usageSummary.setUsagePoint(savedUsagePoint);
+            TestIds.withUniqueId(usageSummary).setUsagePoint(savedUsagePoint);
             UsageSummaryEntity savedUsageSummary = usageSummaryRepository.save(usageSummary);
 
             LineItemEntity lineItem = new LineItemEntity(10000L, 1641000000L, "Persistence Test", 1);

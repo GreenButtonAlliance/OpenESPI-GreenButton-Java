@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.entity.*;
 import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsageSummaryRepository;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,7 +62,7 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should save and retrieve statement successfully")
     void shouldSaveAndRetrieveStatement() {
         // Arrange
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Test Statement");
         // Truncate to microseconds (6 decimal places) for cross-platform compatibility (Windows limit)
         OffsetDateTime now = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
@@ -84,7 +85,7 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should save statement with StatementRef collection")
     void shouldSaveStatementWithRefs() {
         // Arrange
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement with Refs");
         statement.setIssueDateTime(OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
 
@@ -124,7 +125,7 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should find statements by customer ID")
     void shouldFindByCustomerId() {
         // Arrange
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         customer.setCustomerName("Test Customer");
         CustomerEntity savedCustomer = customerRepository.save(customer);
 
@@ -147,11 +148,11 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should find statements by customer account ID")
     void shouldFindByCustomerAccountId() {
         // Arrange
-        CustomerAccountEntity account = new CustomerAccountEntity();
+        CustomerAccountEntity account = TestIds.withUniqueId(new CustomerAccountEntity());
         account.setDescription("Test Account");
         CustomerAccountEntity savedAccount = customerAccountRepository.save(account);
 
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement for Account");
         statement.setCustomerAccount(savedAccount);
         statementRepository.save(statement);
@@ -171,11 +172,11 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should find statements by customer agreement ID")
     void shouldFindByCustomerAgreementId() {
         // Arrange
-        CustomerAgreementEntity agreement = new CustomerAgreementEntity();
+        CustomerAgreementEntity agreement = TestIds.withUniqueId(new CustomerAgreementEntity());
         agreement.setDescription("Test Agreement");
         CustomerAgreementEntity savedAgreement = customerAgreementRepository.save(agreement);
 
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement for Agreement");
         statement.setCustomerAgreement(savedAgreement);
         statementRepository.save(statement);
@@ -195,11 +196,11 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should find statements by usage summary ID")
     void shouldFindByUsageSummaryId() {
         // Arrange
-        UsageSummaryEntity summary = new UsageSummaryEntity();
+        UsageSummaryEntity summary = TestIds.withUniqueId(new UsageSummaryEntity());
         summary.setDescription("Test Summary");
         UsageSummaryEntity savedSummary = usageSummaryRepository.save(summary);
 
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement for Summary");
         statement.setUsageSummary(savedSummary);
         statementRepository.save(statement);
@@ -219,7 +220,7 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     @DisplayName("Should delete statement successfully")
     void shouldDeleteStatement() {
         // Arrange
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement to Delete");
         StatementEntity saved = statementRepository.save(statement);
         flushAndClear();
@@ -234,7 +235,7 @@ class StatementRepositoryTest extends BaseRepositoryTest {
     }
 
     private StatementEntity createStatementWithCustomer(CustomerEntity customer) {
-        StatementEntity statement = new StatementEntity();
+        StatementEntity statement = TestIds.withUniqueId(new StatementEntity());
         statement.setDescription("Statement for Customer");
         statement.setIssueDateTime(OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         statement.setCustomer(customer);

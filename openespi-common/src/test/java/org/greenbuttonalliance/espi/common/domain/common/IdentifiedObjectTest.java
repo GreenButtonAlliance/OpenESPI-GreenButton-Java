@@ -22,6 +22,7 @@ import jakarta.validation.ConstraintViolation;
 import org.greenbuttonalliance.espi.common.domain.customer.entity.CustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -46,28 +47,19 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
     @DisplayName("UUID Generation and Management")
     class UuidGenerationTest {
 
+        /** #372: no random default; the creator derives the id from the business key. */
         @Test
-        @DisplayName("Should auto-generate UUID on entity creation")
-        void shouldAutoGenerateUuidOnEntityCreation() {
-            // Arrange & Act
-            UsagePointEntity usagePoint = new UsagePointEntity();
-            CustomerEntity customer = new CustomerEntity();
-
-            // Assert
-            assertThat(usagePoint.getId()).isNotNull();
-            assertThat(usagePoint.getId()).isInstanceOf(UUID.class);
-            assertThat(customer.getId()).isNotNull();
-            assertThat(customer.getId()).isInstanceOf(UUID.class);
-            
-            // Each entity should have a unique UUID
-            assertThat(usagePoint.getId()).isNotEqualTo(customer.getId());
+        @DisplayName("A new entity has no id until its creator assigns one")
+        void aNewEntityHasNoIdUntilItsCreatorAssignsOne() {
+            assertThat(new UsagePointEntity().getId()).isNull();
+            assertThat(new CustomerEntity().getId()).isNull();
         }
 
         @Test
         @DisplayName("Should maintain UUID consistency across operations")
         void shouldMaintainUuidConsistencyAcrossOperations() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription("Test Usage Point");
             UUID originalId = usagePoint.getId();
 
@@ -83,7 +75,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should allow manual UUID setting")
         void shouldAllowManualUuidSetting() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             UUID customId = UUID.randomUUID();
 
             // Act
@@ -102,7 +94,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should set creation timestamp on persist")
         void shouldSetCreationTimestampOnPersist() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription("Test Usage Point");
             usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
             
@@ -121,7 +113,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should update modification timestamp on entity update")
         void shouldUpdateModificationTimestampOnEntityUpdate() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription("Original Description");
             usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
             UsagePointEntity persisted = persistAndFlush(usagePoint);
@@ -148,7 +140,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should not modify creation timestamp on update")
         void shouldNotModifyCreationTimestampOnUpdate() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription("Original Description");
             usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
             UsagePointEntity persisted = persistAndFlush(usagePoint);
@@ -172,7 +164,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should initialize with empty link collection")
         void shouldInitializeWithEmptyLinkCollection() {
             // Arrange & Act
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
 
             // Assert
             assertThat(usagePoint.getRelatedLinks()).isNotNull();
@@ -183,7 +175,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should add links to collection")
         void shouldAddLinksToCollection() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             LinkType link1 = new LinkType();
             link1.setHref("http://example.com/resource/1");
             link1.setRel("self");
@@ -205,7 +197,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should remove links from collection")
         void shouldRemoveLinksFromCollection() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             LinkType link1 = new LinkType();
             link1.setHref("http://example.com/resource/1");
             link1.setRel("self");
@@ -230,7 +222,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should clear all links from collection")
         void shouldClearAllLinksFromCollection() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             LinkType link1 = new LinkType();
             link1.setHref("http://example.com/resource/1");
             link1.setRel("self");
@@ -258,7 +250,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should validate entity with valid data")
         void shouldValidateEntityWithValidData() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription("Valid Usage Point Description");
             usagePoint.setStatus((short) 1);
             usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
@@ -274,7 +266,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should handle null description gracefully")
         void shouldHandleNullDescriptionGracefully() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription(null);
             usagePoint.setStatus((short) 1);
             usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
@@ -297,11 +289,11 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
             // Arrange
             UUID sharedId = UUID.randomUUID();
             
-            UsagePointEntity usagePoint1 = new UsagePointEntity();
+            UsagePointEntity usagePoint1 = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint1.setId(sharedId);
             usagePoint1.setDescription("First Description");
             
-            UsagePointEntity usagePoint2 = new UsagePointEntity();
+            UsagePointEntity usagePoint2 = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint2.setId(sharedId);
             usagePoint2.setDescription("Second Description");
 
@@ -314,10 +306,10 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should not be equal when IDs are different")
         void shouldNotBeEqualWhenIdsAreDifferent() {
             // Arrange
-            UsagePointEntity usagePoint1 = new UsagePointEntity();
+            UsagePointEntity usagePoint1 = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint1.setDescription("Same Description");
             
-            UsagePointEntity usagePoint2 = new UsagePointEntity();
+            UsagePointEntity usagePoint2 = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint2.setDescription("Same Description");
 
             // Act & Assert
@@ -328,10 +320,10 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should handle null ID comparison")
         void shouldHandleNullIdComparison() {
             // Arrange
-            UsagePointEntity usagePoint1 = new UsagePointEntity();
+            UsagePointEntity usagePoint1 = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint1.setId(null);
             
-            UsagePointEntity usagePoint2 = new UsagePointEntity();
+            UsagePointEntity usagePoint2 = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint2.setId(null);
 
             // Act & Assert
@@ -342,7 +334,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should not be equal to null")
         void shouldNotBeEqualToNull() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
 
             // Act & Assert
             assertThat(usagePoint).isNotEqualTo(null);
@@ -352,8 +344,8 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should not be equal to different class")
         void shouldNotBeEqualToDifferentClass() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
-            CustomerEntity customer = new CustomerEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
+            CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
             customer.setId(usagePoint.getId()); // Same ID but different class
 
             // Act & Assert
@@ -369,7 +361,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should generate meaningful toString representation")
         void shouldGenerateMeaningfulToStringRepresentation() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription("Test Usage Point");
             usagePoint.setStatus((short) 1);
 
@@ -386,7 +378,7 @@ class IdentifiedObjectTest extends BaseRepositoryTest {
         @DisplayName("Should handle null values in toString")
         void shouldHandleNullValuesInToString() {
             // Arrange
-            UsagePointEntity usagePoint = new UsagePointEntity();
+            UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
             usagePoint.setDescription(null);
 
             // Act & Assert

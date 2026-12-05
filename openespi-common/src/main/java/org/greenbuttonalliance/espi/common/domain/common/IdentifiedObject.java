@@ -286,12 +286,22 @@ public abstract class IdentifiedObject implements Serializable {
     }
 
     /**
-     * Protected constructor that ensures all entities have a UUID.
-     * This maintains domain integrity while keeping persistence concerns separate.
+     * A new resource has no id (#372): its creator derives one from the resource's business key with
+     * {@code CustodianIdGenerator}. There is no random default, so a resource without one cannot be persisted.
      */
     protected IdentifiedObject() {
-        if (this.id == null) {
-            this.id = UUID.randomUUID();
+    }
+
+    /**
+     * Refuses to persist a resource whose id was never assigned (#372), with a message naming the type.
+     *
+     * @throws IllegalStateException if the id is null
+     */
+    @PrePersist
+    protected void requireAssignedId() {
+        if (id == null) {
+            throw new IllegalStateException(getClass().getSimpleName()
+                    + " id must be assigned before persisting: derive it with CustodianIdGenerator (#372)");
         }
     }
 

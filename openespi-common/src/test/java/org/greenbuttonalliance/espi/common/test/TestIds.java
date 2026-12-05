@@ -18,6 +18,7 @@
 
 package org.greenbuttonalliance.espi.common.test;
 
+import org.greenbuttonalliance.espi.common.domain.common.IdentifiedObject;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.ids.EspiIdProperties;
 import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
@@ -42,5 +43,11 @@ public final class TestIds {
 	 */
 	public static UUID unique(String type) {
 		return EspiIdGeneratorService.uuid5(GENERATOR.custodianNamespace(), type + ":" + UUID.randomUUID());
+	}
+
+	/** The resource with a {@link #unique} id of its type: for a test that builds and persists it inline. */
+	public static <T extends IdentifiedObject> T withUniqueId(T resource) {
+		resource.setId(unique(resource.getClass().getSimpleName()));
+		return resource;
 	}
 }

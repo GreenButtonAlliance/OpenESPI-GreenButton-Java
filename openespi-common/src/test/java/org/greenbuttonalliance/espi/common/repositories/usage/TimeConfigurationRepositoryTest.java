@@ -22,6 +22,7 @@ import jakarta.validation.ConstraintViolation;
 import org.greenbuttonalliance.espi.common.domain.usage.TimeConfigurationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -57,7 +58,7 @@ class TimeConfigurationRepositoryTest extends BaseRepositoryTest {
      * Creates a valid TimeConfigurationEntity for testing.
      */
     private TimeConfigurationEntity createValidTimeConfiguration() {
-        TimeConfigurationEntity timeConfig = new TimeConfigurationEntity();
+        TimeConfigurationEntity timeConfig = TestIds.withUniqueId(new TimeConfigurationEntity());
         timeConfig.setDescription("Test Time Configuration");
         timeConfig.setTzOffset(-28800L); // PST: UTC-8 hours in seconds
         timeConfig.setDstOffset(3600L); // 1 hour DST offset
@@ -472,7 +473,7 @@ class TimeConfigurationRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle time configuration with minimal data")
         void shouldHandleTimeConfigurationWithMinimalData() {
             // Arrange
-            TimeConfigurationEntity timeConfig = new TimeConfigurationEntity();
+            TimeConfigurationEntity timeConfig = TestIds.withUniqueId(new TimeConfigurationEntity());
             timeConfig.setDescription("Minimal Time Configuration");
 
             // Act
