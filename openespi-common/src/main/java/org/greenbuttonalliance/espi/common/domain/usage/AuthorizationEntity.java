@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.common.domain.usage;
 
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -27,11 +28,13 @@ import org.greenbuttonalliance.espi.common.domain.common.*;
 import org.greenbuttonalliance.espi.common.domain.common.enums.*;
 import org.greenbuttonalliance.espi.common.utils.encryption.FieldEncryptionConverter;
 import org.hibernate.proxy.HibernateProxy;
+import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Pure JPA/Hibernate entity for Authorization without JAXB concerns.
@@ -57,7 +60,17 @@ import java.util.Objects;
 @Getter
 @Setter
 @NoArgsConstructor
-public class AuthorizationEntity extends IdentifiedObject {
+public class AuthorizationEntity extends IdentifiedObject implements Persistable<UUID> {
+
+    /**
+     * #372: the id is derived (v5 of the grant key), so a new Authorization can carry an id already stored. While
+     * new, {@code save()} persists it and a duplicate id fails on the primary key instead of being merged over the
+     * stored row. A loaded or persisted row is not new, so a change to it is saved in place.
+     */
+    @Transient
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private boolean newEntity = true;
 
     private static final long serialVersionUID = 1L;
 
@@ -474,6 +487,18 @@ public class AuthorizationEntity extends IdentifiedObject {
         if (status == null) {
             status = STATUS_PENDING;
         }
+    }
+
+    @Override
+    public boolean isNew() {
+        return newEntity;
+    }
+
+    /** A loaded or persisted row is not new (JPA allows one callback method per event, so both live here). */
+    @PostLoad
+    @PostPersist
+    protected void markNotNew() {
+        newEntity = false;
     }
 
     @Override

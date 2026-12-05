@@ -176,6 +176,18 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		if (command.correlationId() == null || command.correlationId().isBlank()) {
 			throw new IllegalArgumentException("correlation_id is required");
 		}
+		// The id ignores invisible characters at the ends but the correlation id lookup does not: a padded replay
+		// would miss the lookup yet derive another grant's ids (checkpoint 2). Messages never echo the value.
+		if (!command.correlationId().equals(CustodianIdGenerator.normalizePartyId(command.correlationId()))) {
+			throw new IllegalArgumentException("correlation_id must not begin or end with a space or invisible character");
+		}
+		try {
+			ids.authorizationId(command.correlationId());
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException(
+					"correlation_id must be at most 64 characters with no space or control character");
+		}
 		if (command.clientId() == null || command.clientId().isBlank()) {
 			throw new IllegalArgumentException("client_id is required");
 		}

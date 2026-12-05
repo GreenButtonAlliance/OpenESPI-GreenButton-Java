@@ -111,6 +111,39 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
     @DisplayName("CRUD Operations")
     class CrudOperationsTest {
 
+        /**
+         * #372 checkpoint 2: ids are derived, so a new Authorization may carry an id already stored. Saving it must
+         * fail, never merge over the stored row (which could hand one grant's Authorization to another client).
+         */
+        @Test
+        void aNewAuthorizationWithAnExistingIdFailsInsteadOfOverwriting() {
+            AuthorizationEntity stored = createValidAuthorization();
+            authorizationRepository.save(stored);
+            flushAndClear();
+            AuthorizationEntity duplicate = createValidAuthorization();
+            duplicate.setId(stored.getId());
+            duplicate.setThirdParty("another-third-party");
+
+            assertThatThrownBy(() -> {
+                authorizationRepository.save(duplicate);
+                flushAndClear();
+            }).isInstanceOf(jakarta.persistence.PersistenceException.class);
+        }
+
+        /** A loaded Authorization is not new: saving it after a change updates the row. */
+        @Test
+        void aLoadedAuthorizationIsUpdatedInPlace() {
+            AuthorizationEntity stored = authorizationRepository.save(createValidAuthorization());
+            flushAndClear();
+            AuthorizationEntity loaded = authorizationRepository.findById(stored.getId()).orElseThrow();
+            loaded.setThirdParty("renamed-third-party");
+            authorizationRepository.save(loaded);
+            flushAndClear();
+
+            assertThat(authorizationRepository.findById(stored.getId()))
+                    .hasValueSatisfying(a -> assertThat(a.getThirdParty()).isEqualTo("renamed-third-party"));
+        }
+
         @Test
         @DisplayName("Should save and retrieve authorization successfully")
         void shouldSaveAndRetrieveAuthorizationSuccessfully() {

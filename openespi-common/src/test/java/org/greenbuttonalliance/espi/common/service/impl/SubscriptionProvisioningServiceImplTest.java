@@ -296,6 +296,33 @@ class SubscriptionProvisioningServiceImplTest {
 				.save(any(AuthorizationEntity.class));
 	}
 
+	/**
+	 * #372 checkpoint 2: the id ignores invisible characters at the ends but the correlation id lookup does not, so a
+	 * padded replay would miss the lookup yet derive grant A's ids. It is refused before anything is read or saved.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {" corr-123", "corr-123 ", "corr-123​", "﻿corr-123"})
+	void aPaddedCorrelationIdIsRefused(String correlationId) {
+		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+				correlationId, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("correlation_id")
+				.hasMessageNotContaining("corr-123");
+		org.mockito.Mockito.verifyNoInteractions(authorizationRepository);
+	}
+
+	/** An unusable correlation id is reported as correlation_id, not as the generator's internal field name. */
+	@ParameterizedTest
+	@ValueSource(strings = {"corr 123", "corr\t123"})
+	void anOverlongOrSpacedCorrelationIdIsRefusedByName(String correlationId) {
+		assertThat(List.of(correlationId, "c".repeat(65))).allSatisfy(value -> assertThatThrownBy(() ->
+				service.provisionFromGrant(new SubscriptionProvisionCommand(
+						value, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("correlation_id")
+				.hasMessageNotContaining("grantKey"));
+	}
+
 	@Test
 	void correlationIdBoundToAnotherClient_isRejected() {
 		AuthorizationEntity other = new AuthorizationEntity(customer, application, "FB=4_5_15");

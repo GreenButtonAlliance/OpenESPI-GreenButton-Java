@@ -19,6 +19,7 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 import java.util.UUID;
@@ -41,7 +42,7 @@ import java.util.UUID;
  */
 public record SubscriptionProvisionRequest(
 		@JsonProperty("correlation_id")
-		@NotBlank String correlationId,
+		@NotBlank @Size(max = 64) String correlationId, // the Authorization id's key (#372)
 
 		@JsonProperty("client_id")
 		@NotBlank String clientId,
