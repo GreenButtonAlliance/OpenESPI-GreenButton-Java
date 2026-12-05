@@ -36,7 +36,7 @@ class MeterReadingExportServiceTest {
 
     @BeforeEach
     void setUp() {
-        meterReadingExportService = new MeterReadingExportService();
+        meterReadingExportService = new MeterReadingExportService(org.greenbuttonalliance.espi.common.test.TestIds.GENERATOR);
         meterReadingExportService.init();
     }
 

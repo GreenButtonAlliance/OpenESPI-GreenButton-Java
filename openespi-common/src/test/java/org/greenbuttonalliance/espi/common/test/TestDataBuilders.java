@@ -19,8 +19,6 @@
 package org.greenbuttonalliance.espi.common.test;
 
 import net.datafaker.Faker;
-import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
-import org.greenbuttonalliance.espi.common.ids.EspiIdProperties;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
@@ -47,8 +45,7 @@ public class TestDataBuilders {
     private static final Faker faker = new Faker();
 
     /** The RetailCustomer factory for tests (#368), with the known-answer vector of CustodianIdGeneratorTest. */
-    private static final RetailCustomerFactory RETAIL_CUSTOMERS = new RetailCustomerFactory(new CustodianIdGenerator(
-            new EspiIdProperties("example.com", "0123456789abcdef0123456789abcdef")));
+    private static final RetailCustomerFactory RETAIL_CUSTOMERS = new RetailCustomerFactory(TestIds.GENERATOR);
 
     /** Billing party ids for test customers: 0x4800_0000_0000 and up, at least 48 bits. */
     private static final AtomicLong NEXT_PARTY_ID = new AtomicLong(0x4800_0000_0000L);

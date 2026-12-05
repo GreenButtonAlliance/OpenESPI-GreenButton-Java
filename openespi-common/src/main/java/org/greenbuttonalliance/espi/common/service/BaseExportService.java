@@ -31,6 +31,7 @@ import org.greenbuttonalliance.espi.common.dto.atom.AtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.atom.AtomFeedDto;
 import org.greenbuttonalliance.espi.common.dto.atom.LinkDto;
 import org.greenbuttonalliance.espi.common.dto.atom.UsageAtomEntryDto;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -70,6 +71,13 @@ public abstract class BaseExportService {
             <?xml version="1.0" encoding="UTF-8"?>
             <?xml-stylesheet type="text/xsl" href="GreenButtonDataStyleSheet.xslt"?>
             """;
+
+    /** The custodian's id generator: feed ids are v5 in its namespace (#372). */
+    private final CustodianIdGenerator ids;
+
+    protected BaseExportService(CustodianIdGenerator ids) {
+        this.ids = Objects.requireNonNull(ids, "ids");
+    }
 
     /**
      * Cached JAXBContext for this domain.
@@ -305,7 +313,7 @@ public abstract class BaseExportService {
         }
 
         AtomFeedDto feed = new AtomFeedDto();
-        feed.setId("urn:uuid:" + ID_GENERATOR.generateEspiId(feedHref));
+        feed.setId("urn:uuid:" + ids.feedId(feedHref));
         feed.setTitle(title);
         feed.setUpdated(now);
         // atom.xsd requires a type on every link.
@@ -374,8 +382,6 @@ public abstract class BaseExportService {
                                     List<LinkDto> links, Object content) {
         return new UsageAtomEntryDto(id, title, published, updated, links, content);
     }
-
-    private static final EspiIdGeneratorService ID_GENERATOR = new EspiIdGeneratorService();
 
     /** The last path segment of a feed href ({@code .../resource/UsagePoint?x=1} gives {@code UsagePoint}). */
     static String lastPathSegment(String href) {

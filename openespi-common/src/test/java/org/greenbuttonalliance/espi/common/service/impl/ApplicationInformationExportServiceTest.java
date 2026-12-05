@@ -37,7 +37,7 @@ public class ApplicationInformationExportServiceTest {
 
     @BeforeEach
     void setUp() {
-        exportService = new ApplicationInformationExportService();
+        exportService = new ApplicationInformationExportService(org.greenbuttonalliance.espi.common.test.TestIds.GENERATOR);
         exportService.init();
     }
 

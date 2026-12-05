@@ -36,7 +36,7 @@ class ReadingTypeExportServiceTest {
 
     @BeforeEach
     void setUp() {
-        readingTypeExportService = new ReadingTypeExportService();
+        readingTypeExportService = new ReadingTypeExportService(org.greenbuttonalliance.espi.common.test.TestIds.GENERATOR);
         readingTypeExportService.init();
     }
 

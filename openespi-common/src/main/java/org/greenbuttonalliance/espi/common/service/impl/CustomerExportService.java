@@ -24,6 +24,7 @@ import jakarta.xml.bind.JAXBException;
 import org.greenbuttonalliance.espi.common.dto.atom.AtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.atom.CustomerAtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.atom.LinkDto;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.service.BaseExportService;
 import org.springframework.stereotype.Service;
 
@@ -58,6 +59,10 @@ import java.util.Set;
  */
 @Service("customerExportService")
 public class CustomerExportService extends BaseExportService {
+
+    public CustomerExportService(CustodianIdGenerator ids) {
+        super(ids);
+    }
 
     private static final String ATOM_NAMESPACE = "http://www.w3.org/2005/Atom";
     private static final String CUSTOMER_NAMESPACE = "http://naesb.org/espi/customer";

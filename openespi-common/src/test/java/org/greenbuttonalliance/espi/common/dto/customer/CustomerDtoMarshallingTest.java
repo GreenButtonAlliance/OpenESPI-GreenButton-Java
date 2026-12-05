@@ -48,7 +48,7 @@ class CustomerDtoMarshallingTest {
 
     @BeforeEach
     void setUp() {
-        customerExportService = new CustomerExportService();
+        customerExportService = new CustomerExportService(org.greenbuttonalliance.espi.common.test.TestIds.GENERATOR);
         customerExportService.init();
     }
 
