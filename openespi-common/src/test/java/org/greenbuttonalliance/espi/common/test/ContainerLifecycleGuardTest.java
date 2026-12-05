@@ -21,31 +21,46 @@ package org.greenbuttonalliance.espi.common.test;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Predicate;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Keeps openespi-common's database tests on one container and one Spring context per database (#376).
  *
- * <p>A class that starts its own container, or adds its own profile or datasource properties, gets a Spring context
- * of its own again, and the run pays for another container start and another Flyway migration.
+ * <p>A class that starts its own container, or adds its own profile, properties, beans or context settings, gets a
+ * Spring context of its own again, and the run pays for another context start (and with its own container, another
+ * container start and Flyway migration).
  */
 class ContainerLifecycleGuardTest {
 
-    private static final Predicate<Class<?>> SHARED_PARENT = c -> c == AbstractMySqlIntegrationTest.class
-            || c == AbstractPostgreSqlIntegrationTest.class;
+    /** Every class under {@code org.greenbuttonalliance.espi.common}, abstract and nested ones included; scanned once. */
+    private static final List<Class<?>> TEST_CLASSES = scan();
+
+    /** Class-level annotations that change a Spring test context's cache key. */
+    private static final Set<Class<? extends Annotation>> CONTEXT_ANNOTATIONS = Set.of(ActiveProfiles.class,
+            TestPropertySource.class, Import.class, DirtiesContext.class, ContextConfiguration.class);
+
+    /** Field annotations that override beans ({@code @MockitoBean}, {@code @MockitoSpyBean}, {@code @TestBean}). */
+    private static final String BEAN_OVERRIDE_PACKAGE = "org.springframework.test.context.bean.override";
 
     @Test
     void noTestClassManagesItsOwnContainer() {
-        assertThat(testClasses())
+        assertThat(TEST_CLASSES)
                 .filteredOn(c -> c.getDeclaredAnnotation(Testcontainers.class) != null
                         || Arrays.stream(c.getDeclaredFields()).anyMatch(f -> f.isAnnotationPresent(Container.class)))
                 .isEmpty();
@@ -53,31 +68,58 @@ class ContainerLifecycleGuardTest {
 
     @Test
     void everyDatabaseIntegrationTestExtendsItsSharedParent() {
-        assertThat(testClasses())
+        assertThat(TEST_CLASSES)
                 .filteredOn(c -> c.getSimpleName().endsWith("MySQLIntegrationTest"))
                 .isNotEmpty()
                 .allMatch(AbstractMySqlIntegrationTest.class::isAssignableFrom);
-        assertThat(testClasses())
+        assertThat(TEST_CLASSES)
                 .filteredOn(c -> c.getSimpleName().endsWith("PostgreSQLIntegrationTest"))
                 .isNotEmpty()
                 .allMatch(AbstractPostgreSqlIntegrationTest.class::isAssignableFrom);
     }
 
+    /** Whatever its name: a container test that skips the shared parents would set up its own database (review). */
+    @Test
+    void everyContainerTestExtendsASharedParent() {
+        assertThat(TEST_CLASSES)
+                .filteredOn(BaseTestContainersTest.class::isAssignableFrom)
+                .filteredOn(c -> c != BaseTestContainersTest.class)
+                .isNotEmpty()
+                .allMatch(c -> AbstractMySqlIntegrationTest.class.isAssignableFrom(c)
+                        || AbstractPostgreSqlIntegrationTest.class.isAssignableFrom(c));
+    }
+
+    /** Subclasses and their {@code @Nested} classes add nothing that gives them a Spring context of their own. */
     @Test
     void onlyTheSharedParentsConfigureTheirContext() {
-        assertThat(testClasses())
-                .filteredOn(c -> AbstractMySqlIntegrationTest.class.isAssignableFrom(c)
-                        || AbstractPostgreSqlIntegrationTest.class.isAssignableFrom(c))
-                .filteredOn(SHARED_PARENT.negate())
-                // Declared, not inherited: @ActiveProfiles is @Inherited, so every subclass "has" the parent's
-                .filteredOn(c -> c.getDeclaredAnnotation(ActiveProfiles.class) != null
-                        || Arrays.stream(c.getDeclaredMethods())
-                                .anyMatch(m -> m.isAnnotationPresent(DynamicPropertySource.class)))
+        assertThat(TEST_CLASSES)
+                .filteredOn(ContainerLifecycleGuardTest::isInContainerTest)
+                .filteredOn(c -> c != BaseTestContainersTest.class
+                        && c != AbstractMySqlIntegrationTest.class
+                        && c != AbstractPostgreSqlIntegrationTest.class)
+                .filteredOn(ContainerLifecycleGuardTest::configuresItsOwnContext)
                 .isEmpty();
     }
 
-    /** Every class under {@code org.greenbuttonalliance.espi.common}, abstract and nested ones included. */
-    private static List<Class<?>> testClasses() {
+    /** The class, or a class it is nested in, extends {@link BaseTestContainersTest}. */
+    private static boolean isInContainerTest(Class<?> type) {
+        return Stream.<Class<?>>iterate(type, c -> c != null, Class::getEnclosingClass)
+                .anyMatch(BaseTestContainersTest.class::isAssignableFrom);
+    }
+
+    // Declared, not inherited: @ActiveProfiles is @Inherited, so every subclass "has" the parent's
+    private static boolean configuresItsOwnContext(Class<?> type) {
+        return CONTEXT_ANNOTATIONS.stream().anyMatch(a -> type.getDeclaredAnnotation(a) != null)
+                || Arrays.stream(type.getDeclaredMethods()).anyMatch(m -> m.isAnnotationPresent(DynamicPropertySource.class))
+                || Arrays.stream(type.getDeclaredFields()).anyMatch(ContainerLifecycleGuardTest::overridesABean);
+    }
+
+    private static boolean overridesABean(AnnotatedElement field) {
+        return Arrays.stream(field.getDeclaredAnnotations())
+                .anyMatch(a -> a.annotationType().getPackageName().startsWith(BEAN_OVERRIDE_PACKAGE));
+    }
+
+    private static List<Class<?>> scan() {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false) {
             @Override
             protected boolean isCandidateComponent(AnnotatedBeanDefinition beanDefinition) {

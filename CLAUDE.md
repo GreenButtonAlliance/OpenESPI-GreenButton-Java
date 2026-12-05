@@ -34,7 +34,8 @@ cd openespi-common && mvn test
 mvn test -pl openespi-common
 
 # openespi-common's load test (PerformanceConstraintTest, @Tag("performance")) is out of the default run (#376);
-# CI runs it in its own job, test (openespi-common performance). To run it alone:
+# CI runs it in its own job, test (openespi-common performance). To run it alone (-Dtest=PerformanceConstraintTest
+# without -Dgroups runs nothing: the default run excludes the tag):
 mvn test -pl openespi-common -Dgroups=performance
 
 # What CI runs per module (matrix in .github/workflows/ci.yml): install upstream, then verify.
@@ -286,7 +287,7 @@ ESPI uses Atom XML feeds for data exchange. Key patterns:
 - All tests must pass before committing: `mvn test`
 - Run tests for affected module and its dependents: `mvn test -pl <module> -am`
 - TestContainers-based tests (Docker required) run inside the normal `mvn test`; there are no failsafe `*IT` classes and no separate integration-test profile (removed in #193)
-- openespi-common's MySQL and PostgreSQL tests extend `AbstractMySqlIntegrationTest` / `AbstractPostgreSqlIntegrationTest` and take their containers from `SharedContainers`: one container per database per run, one cached Spring context per database (#376). Never add `@Container`, `@Testcontainers`, `@ActiveProfiles` or `@DynamicPropertySource` to a subclass; `ContainerLifecycleGuardTest` fails on it. The database outlives each test class, so a test that commits rows uses unique values
+- openespi-common's MySQL and PostgreSQL tests extend `AbstractMySqlIntegrationTest` / `AbstractPostgreSqlIntegrationTest` and take their containers from `SharedContainers`: one container per database per run, one cached Spring context per database (#376). Never add `@Container`, `@Testcontainers`, `@ActiveProfiles`, `@DynamicPropertySource`, `@TestPropertySource`, `@Import`, `@DirtiesContext`, `@ContextConfiguration` or a `@MockitoBean` to a subclass or its `@Nested` classes; `ContainerLifecycleGuardTest` fails on it. The database outlives each test class, so a test that commits rows uses unique values
 - openespi-authserver runs its full suite in CI (#129); its Docker-backed tests are tagged `@Tag("testcontainers-it")` (via `AbstractAuthserverIntegrationTest`) so they can be run alone with `-Dgroups=testcontainers-it`
 - **IMPORTANT**: Use AssertJ chained assertions - combine all assertions for a single object into one assertion chain
   - Good: `assertThat(retrieved).isPresent().hasValueSatisfying(device -> assertThat(device).extracting(...).containsExactly(...))`
