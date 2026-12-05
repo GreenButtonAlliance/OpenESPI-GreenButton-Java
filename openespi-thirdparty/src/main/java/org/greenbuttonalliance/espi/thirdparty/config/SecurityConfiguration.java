@@ -22,7 +22,7 @@ package org.greenbuttonalliance.espi.thirdparty.config;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.thirdparty.oauth.EspiAuthorizationOAuth2AuthorizedClientService;
 import org.greenbuttonalliance.espi.thirdparty.oauth.EspiTokenResponseParameters;
 import org.greenbuttonalliance.espi.thirdparty.oauth.TpCustomerAuthorizationRequestResolver;
@@ -188,10 +188,10 @@ public class SecurityConfiguration {
             ClientRegistrationRepository clientRegistrationRepository,
             AuthorizationRepository authorizationRepository,
             RetailCustomerRepository retailCustomerRepository,
-            EspiIdGeneratorService espiIdGeneratorService,
+            CustodianIdGenerator custodianIdGenerator,
             EspiTokenResponseParameters espiTokenResponseParameters) {
         return new EspiAuthorizationOAuth2AuthorizedClientService(clientRegistrationRepository,
-                authorizationRepository, retailCustomerRepository, espiIdGeneratorService, espiTokenResponseParameters);
+                authorizationRepository, retailCustomerRepository, custodianIdGenerator, espiTokenResponseParameters);
     }
 
     /** Hands each token response's ESPI URIs from the token-response clients to the token store. */

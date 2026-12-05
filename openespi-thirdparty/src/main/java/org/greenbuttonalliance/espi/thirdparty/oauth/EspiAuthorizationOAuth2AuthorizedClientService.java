@@ -25,7 +25,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
@@ -66,23 +66,21 @@ import java.util.stream.Collectors;
  */
 public class EspiAuthorizationOAuth2AuthorizedClientService implements OAuth2AuthorizedClientService {
 
-	private static final String AUTHORIZATION_ENTITY_TYPE = "ThirdPartyAuthorization";
-
 	private final ClientRegistrationRepository clientRegistrationRepository;
 	private final AuthorizationRepository authorizationRepository;
 	private final RetailCustomerRepository retailCustomerRepository;
-	private final EspiIdGeneratorService idGenerator;
+	private final CustodianIdGenerator ids;
 	private final EspiTokenResponseParameters tokenResponseParameters;
 
 	public EspiAuthorizationOAuth2AuthorizedClientService(ClientRegistrationRepository clientRegistrationRepository,
 														  AuthorizationRepository authorizationRepository,
 														  RetailCustomerRepository retailCustomerRepository,
-														  EspiIdGeneratorService idGenerator,
+														  CustodianIdGenerator ids,
 														  EspiTokenResponseParameters tokenResponseParameters) {
 		this.clientRegistrationRepository = clientRegistrationRepository;
 		this.authorizationRepository = authorizationRepository;
 		this.retailCustomerRepository = retailCustomerRepository;
-		this.idGenerator = idGenerator;
+		this.ids = ids;
 		this.tokenResponseParameters = tokenResponseParameters;
 	}
 
@@ -173,14 +171,13 @@ public class EspiAuthorizationOAuth2AuthorizedClientService implements OAuth2Aut
 	}
 
 	/**
-	 * The row's id: a UUID5 of the registration and, for authorization_code, the customer. Each pair
-	 * has exactly one row, so two saves racing to create it cannot both insert one: the second fails
-	 * on the primary key instead of adding a duplicate.
+	 * The row's id: the Third Party's own custodian id (#372) of the registration and, for authorization_code, the
+	 * customer. Each pair has exactly one row, so two saves racing to create it cannot both insert one: the second
+	 * fails on the primary key (a new Authorization is persisted, not merged) instead of adding a duplicate.
 	 */
 	UUID authorizationId(ClientRegistration registration, String principalName) {
-		String naturalKey = isClientCredentials(registration) ? registration.getRegistrationId()
-				: registration.getRegistrationId() + ":" + principalName;
-		return idGenerator.generateEntityId(AUTHORIZATION_ENTITY_TYPE, naturalKey);
+		return ids.clientAuthorizationId(registration.getRegistrationId(),
+				isClientCredentials(registration) ? null : principalName);
 	}
 
 	private static OAuth2AuthorizedClient toAuthorizedClient(ClientRegistration registration, String principalName,
