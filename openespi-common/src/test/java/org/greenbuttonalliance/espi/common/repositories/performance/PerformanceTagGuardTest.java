@@ -34,9 +34,7 @@ class PerformanceTagGuardTest {
     void thePerformanceTestIsTaggedAndKeepsItsContext() {
         assertThat(PerformanceConstraintTest.class)
                 .hasAnnotation(Tag.class)
-                .matches(c -> !c.isAnnotationPresent(DirtiesContext.class), "has no @DirtiesContext");
-        assertThat(PerformanceConstraintTest.class.getAnnotation(Tag.class))
-                .extracting(Tag::value)
-                .isEqualTo("performance");
+                .matches(c -> !c.isAnnotationPresent(DirtiesContext.class), "has no @DirtiesContext")
+                .satisfies(c -> assertThat(c.getAnnotation(Tag.class).value()).isEqualTo("performance"));
     }
 }

@@ -24,7 +24,13 @@ A full `openespi-common` run takes ~48 minutes (994 tests, WSL, 2026-12-03), and
 
 ## Approaches
 
-- **A. Static singleton containers in two abstract parents (chosen).** `AbstractMySqlIntegrationTest` and `AbstractPostgreSqlIntegrationTest` each start one container in a static block and hold the only `@DynamicPropertySource` for it; no `@Container`/`@Testcontainers`, so JUnit never stops it and Ryuk removes it at JVM exit. Identical configuration lets Spring's context cache serve every class of one database. Same pattern as the AS's `AbstractAuthserverIntegrationTest`.
+- **A. One container per database for the run, two abstract parents for the Spring context (chosen).** As built:
+  - **Containers:** `SharedContainers.mysql()` / `postgres()` hold one container each through `StartOnce`, which starts it on the first call. A run with only PostgreSQL tests never starts MySQL. If the start fails, every later caller gets the cause, not a bare `NoClassDefFoundError`.
+  - **No JUnit lifecycle:** there is no `@Container`/`@Testcontainers`, so JUnit never stops a container; Ryuk removes them at JVM exit.
+  - **Spring context:** `AbstractMySqlIntegrationTest` and `AbstractPostgreSqlIntegrationTest` start nothing themselves. They hold the only `@ActiveProfiles` and `@DynamicPropertySource` (lazy suppliers reading `SharedContainers`), so Spring's context cache serves every class of one database.
+  - **Application tests:** the two `@SpringBootTest` application tests take their containers from `SharedContainers` too.
+  - **Guard:** `ContainerLifecycleGuardTest` fails on any other container field, or on a subclass or `@Nested` class that changes the context.
+  - This is the same idea as the AS's `AbstractAuthserverIntegrationTest`, which starts its MySQL in a static block.
 - **B. Containers as Spring beans with `@ServiceConnection`.** Less property wiring, but a container lives and dies with its Spring context: the `@DataJpaTest` repository classes and the `@SpringBootTest` application tests use different contexts, so each would start its own container, and a context evicted from the cache takes its container with it. Diverges from the AS.
 - **C. Testcontainers reuse (`withReuse`).** Needs a per-machine opt-in that CI does not have; it changes nothing in CI. Dropped.
 

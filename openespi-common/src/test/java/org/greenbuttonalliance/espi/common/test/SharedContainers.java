@@ -34,39 +34,28 @@ public final class SharedContainers {
     public static final String USERNAME = "test";
     public static final String PASSWORD = "test";
 
+    // Started on first use: a run with only PostgreSQL tests never starts MySQL, and the reverse
+    private static final StartOnce<MySQLContainer> MYSQL = new StartOnce<>(() -> new MySQLContainer("mysql:9.5.0")
+            .withDatabaseName(DATABASE)
+            .withUsername(USERNAME)
+            .withPassword(PASSWORD));
+
+    private static final StartOnce<PostgreSQLContainer> POSTGRES = new StartOnce<>(
+            () -> new PostgreSQLContainer("postgres:18")
+                    .withDatabaseName(DATABASE)
+                    .withUsername(USERNAME)
+                    .withPassword(PASSWORD));
+
     private SharedContainers() {
     }
 
-    /** The run's MySQL container, started on the first call. */
+    /** The run's MySQL container, started on the first call; if that start failed, every call says why. */
     public static MySQLContainer mysql() {
-        return MySql.CONTAINER;
+        return MYSQL.get();
     }
 
-    /** The run's PostgreSQL container, started on the first call. */
+    /** The run's PostgreSQL container, started on the first call; if that start failed, every call says why. */
     public static PostgreSQLContainer postgres() {
-        return Postgres.CONTAINER;
-    }
-
-    // Initialization-on-demand holders: a run with only PostgreSQL tests never starts MySQL, and the reverse
-    private static final class MySql {
-        static final MySQLContainer CONTAINER = new MySQLContainer("mysql:9.5.0")
-                .withDatabaseName(DATABASE)
-                .withUsername(USERNAME)
-                .withPassword(PASSWORD);
-
-        static {
-            CONTAINER.start();
-        }
-    }
-
-    private static final class Postgres {
-        static final PostgreSQLContainer CONTAINER = new PostgreSQLContainer("postgres:18")
-                .withDatabaseName(DATABASE)
-                .withUsername(USERNAME)
-                .withPassword(PASSWORD);
-
-        static {
-            CONTAINER.start();
-        }
+        return POSTGRES.get();
     }
 }

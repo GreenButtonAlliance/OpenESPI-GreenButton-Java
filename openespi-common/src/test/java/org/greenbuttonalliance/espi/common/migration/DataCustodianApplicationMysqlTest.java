@@ -49,14 +49,17 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("MySQL Test Container Integration Tests")
 class DataCustodianApplicationMysqlTest {
 
-    // The run's one MySQL container, shared with the repository tests (#376)
-    private static final MySQLContainer mysqlContainer = SharedContainers.mysql();
+    // The run's one MySQL container, shared with the repository tests (#376). A method, not a field: no test class
+    // holds a container field of its own (ContainerLifecycleGuardTest)
+    private static MySQLContainer mysqlContainer() {
+        return SharedContainers.mysql();
+    }
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", mysqlContainer::getJdbcUrl);
-        registry.add("spring.datasource.username", mysqlContainer::getUsername);
-        registry.add("spring.datasource.password", mysqlContainer::getPassword);
+        registry.add("spring.datasource.url", mysqlContainer()::getJdbcUrl);
+        registry.add("spring.datasource.username", mysqlContainer()::getUsername);
+        registry.add("spring.datasource.password", mysqlContainer()::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
         
         // Configure Flyway locations for MySQL vendor-specific migrations
@@ -79,12 +82,12 @@ class DataCustodianApplicationMysqlTest {
     @DisplayName("Application context loads with MySQL container")
     void contextLoads() {
         // Verify that the MySQL container is running
-        assertTrue(mysqlContainer.isRunning(), "MySQL container should be running");
+        assertTrue(mysqlContainer().isRunning(), "MySQL container should be running");
         
         // Verify that the container has the expected configuration
-        assertEquals("openespi_test", mysqlContainer.getDatabaseName());
-        assertEquals(SharedContainers.USERNAME, mysqlContainer.getUsername());
-        assertEquals(SharedContainers.PASSWORD, mysqlContainer.getPassword());
+        assertEquals("openespi_test", mysqlContainer().getDatabaseName());
+        assertEquals(SharedContainers.USERNAME, mysqlContainer().getUsername());
+        assertEquals(SharedContainers.PASSWORD, mysqlContainer().getPassword());
         
         // This test passes if the application context loads without errors
         // It validates the entire Spring Boot configuration including:
@@ -104,7 +107,7 @@ class DataCustodianApplicationMysqlTest {
     void partyIdUniquenessIsCaseSensitive() throws SQLException {
         String lower = "case-" + java.util.UUID.randomUUID().toString().substring(0, 8);
         String upper = lower.toUpperCase(java.util.Locale.ROOT);
-        try (Connection connection = mysqlContainer.createConnection("");
+        try (Connection connection = mysqlContainer().createConnection("");
              java.sql.PreparedStatement insert = connection.prepareStatement(
                      "INSERT INTO retail_customers (id, party_id) VALUES (?, ?)")) {
             for (String partyId : new String[] {lower, upper}) {
@@ -125,10 +128,10 @@ class DataCustodianApplicationMysqlTest {
     @DisplayName("Database migrations execute successfully")
     void databaseMigrationsExecute() throws SQLException {
         // Verify that the MySQL container is running
-        assertTrue(mysqlContainer.isRunning(), "MySQL container should be running");
+        assertTrue(mysqlContainer().isRunning(), "MySQL container should be running");
         
         // Connect to the database and verify that expected tables exist
-        try (Connection connection = mysqlContainer.createConnection("")) {
+        try (Connection connection = mysqlContainer().createConnection("")) {
             
             // Verify base migration tables exist (from V1__Create_Base_Tables.sql)
             assertTrue(tableExists(connection, "application_information"), 
