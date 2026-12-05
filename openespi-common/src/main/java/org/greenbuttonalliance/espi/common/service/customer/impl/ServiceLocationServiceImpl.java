@@ -81,8 +81,10 @@ public class ServiceLocationServiceImpl implements ServiceLocationService {
     @Override
     public ServiceLocationEntity save(ServiceLocationEntity serviceLocation) {
         // Generate UUID if not present
+        // #372: the creator derives the id from the premise key (CustodianIdGenerator.serviceLocationId)
         if (serviceLocation.getId() == null) {
-            serviceLocation.setId(UUID.randomUUID());
+            throw new IllegalArgumentException(
+                    "ServiceLocation id is required: derive it with CustodianIdGenerator (#372)");
         }
         return serviceLocationRepository.save(serviceLocation);
     }

@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service.customer.impl;
 import lombok.RequiredArgsConstructor;
 import org.greenbuttonalliance.espi.common.domain.customer.entity.CustomerAccountEntity;
 import org.greenbuttonalliance.espi.common.repositories.customer.CustomerAccountRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.greenbuttonalliance.espi.common.service.customer.CustomerAccountService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,7 +43,6 @@ import java.util.UUID;
 public class CustomerAccountServiceImpl implements CustomerAccountService {
 
     private final CustomerAccountRepository customerAccountRepository;
-    private final EspiIdGeneratorService espiIdGeneratorService;
 
     @Override
     @Transactional(readOnly = true)
@@ -60,14 +58,9 @@ public class CustomerAccountServiceImpl implements CustomerAccountService {
 
     @Override
     public CustomerAccountEntity save(CustomerAccountEntity customerAccount) {
-        // Generate UUID v5 if not present
+        // #372: the creator derives the id (CustodianIdGenerator.customerAccountId); never invent one here
         if (customerAccount.getId() == null) {
-            // Generate UUID v5 using accountId as the name component
-            String nameComponent = customerAccount.getAccountId() != null
-                ? customerAccount.getAccountId()
-                : "CustomerAccount-" + System.currentTimeMillis();
-            UUID uuid5 = espiIdGeneratorService.generateSubscriptionId("CustomerAccount", nameComponent);
-            customerAccount.setId(uuid5);
+            throw new IllegalArgumentException("CustomerAccount id is required: derive it with CustodianIdGenerator (#372)");
         }
         return customerAccountRepository.save(customerAccount);
     }
