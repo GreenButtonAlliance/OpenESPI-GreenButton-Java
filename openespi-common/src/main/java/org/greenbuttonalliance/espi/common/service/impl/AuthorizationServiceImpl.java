@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
-import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.AuthorizationDto;
 import org.greenbuttonalliance.espi.common.mapper.usage.AuthorizationMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
@@ -66,20 +65,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
  public AuthorizationEntity findByUUID(UUID uuid) {
         return authorizationRepository.findById(uuid).orElse(null);
     }
-
-	@Override
-	public AuthorizationEntity createAuthorizationEntity(SubscriptionEntity subscription,
-			String accessToken) {
-		// TODO: Implement modern authorization creation
-		log.info("Creating authorization entity for subscription: " + subscription.getId());
-		AuthorizationEntity authorization = new AuthorizationEntity();
-		authorization.setAccessToken(accessToken);
-		// Subscription is the owning side of the relationship; maintain both directions.
-		// cascade=ALL on AuthorizationEntity.subscriptions persists the subscription with the save.
-		subscription.setAuthorization(authorization);
-		authorization.getSubscriptions().add(subscription);
-		return authorizationRepository.save(authorization);
-	}
 
 	@Override
 	public AuthorizationEntity findByState(String state) {

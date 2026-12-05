@@ -38,7 +38,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
     "org.greenbuttonalliance.espi.thirdparty",
     // Scan the entire common package — matches DC's pattern. Previous narrow
     // scan ('.service.impl' + '.utils' only) was missing the MapStruct mappers
-    // ('.mapper') AND non-impl services like EspiIdGeneratorService in '.service'.
+    // ('.mapper') AND non-impl beans such as the id configuration in '.ids'.
     // Broadening to '.common' covers all current and future common-module beans
     // without playing whack-a-mole. Pre-existing TP bring-up gap, surfaced by
     // manual end-to-end testing of #122 PR C4.

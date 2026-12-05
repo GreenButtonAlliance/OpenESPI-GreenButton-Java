@@ -20,7 +20,6 @@
 package org.greenbuttonalliance.espi.common.service;
 
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
-import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 
 import java.io.InputStream;
 import java.util.List;
@@ -37,9 +36,6 @@ public interface AuthorizationService {
 	 */
 	List<UUID> findAllIdsByApplicationInformationId(
 			UUID applicationInformationId);
-
-	AuthorizationEntity createAuthorizationEntity(SubscriptionEntity subscription,
-									  String accessToken);
 
 	AuthorizationEntity findByState(String state);
 

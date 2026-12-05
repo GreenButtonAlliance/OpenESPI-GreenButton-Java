@@ -25,7 +25,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -168,19 +167,6 @@ public abstract class IdentifiedObject implements Serializable {
      */
     public String getHashedId() {
         return id != null ? id.toString() : null;
-    }
-
-    /**
-     * Generates and sets a NAESB ESPI compliant UUID5 based on the resource's self href.
-     * This method should be called when the self href is established.
-     * 
-     * @param idGeneratorService the ESPI ID generator service
-     */
-    public void generateEspiCompliantId(EspiIdGeneratorService idGeneratorService) {
-        if (selfLink != null && selfLink.getHref() != null) {
-            UUID espiId = idGeneratorService.generateEspiId(selfLink.getHref());
-            setId(espiId);
-        }
     }
 
     /**
