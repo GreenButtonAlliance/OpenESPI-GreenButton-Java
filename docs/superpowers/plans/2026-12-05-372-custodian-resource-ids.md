@@ -21,6 +21,7 @@
 - Example ids ≥ 48 bits; lowercase UUIDs.
 - Testcontainers tests run in WSL: `C:/Users/donal/AppData/Local/Temp/claude/s/956795645988/scratchpad/wmvn.sh <log> <mvn args>` (needs `JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem`; propagates Maven's exit code). Never run Windows and WSL Maven at the same time. Pure unit tests may run with Windows `mvn`.
 - Commits: subject carries `(#372)`; trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **Checkpoint reviews (owner, 2026-12-05):** after Task 1 and after Task 3, a fresh reviewer (most capable model) reviews only the commits since the previous checkpoint against the spec and this plan. Execution stops there: every finding goes to the owner with a recommended resolution (fix, answer, or file) and nothing changes until the owner approves. The final whole-branch review and the PR's `/code-review high` cycle are unchanged.
 
 ## Review Focus
 
@@ -123,6 +124,8 @@ Run: `mvn test -pl openespi-common -Dtest=CustodianIdGeneratorTest`
 
 - [ ] **Step 5: Commit** `feat(common): an id method per ESPI resource on CustodianIdGenerator (#372)`
 
+- [ ] **Checkpoint 1:** fresh review of `<branch base>..HEAD` (Task 1's commits): the naming rule, key validation, messages, the known-answer vectors against the spec's table. Stop for the owner's approval of every finding's resolution.
+
 ---
 
 ### Task 2: Feed ids in the custodian namespace
@@ -167,6 +170,8 @@ Run: `mvn test -pl openespi-common -Dtest=CustodianIdGeneratorTest`
 - [ ] **Step 3: Implement** as in Interfaces. Update existing tests that sent no correlation id to send one.
 - [ ] **Step 4: Run** the service test (Windows `mvn`), then `wmvn.sh <log> test -pl openespi-datacustodian -am -Dtest=SubscriptionProvisioningControllerTest -Dsurefire.failIfNoSpecifiedTests=false` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(common): Authorization and Subscription ids from the grant's correlation id; correlation_id required (#372)`
+
+- [ ] **Checkpoint 2:** fresh review of the commits since Checkpoint 1 (Tasks 2–3), with the security focus of a `high` review on the back-channel: the 400 for a missing `correlation_id`, replay and collision handling, nothing of the key or secret in logs or responses. Stop for the owner's approval of every finding's resolution.
 
 ---
 
