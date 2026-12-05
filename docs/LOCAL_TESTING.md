@@ -95,7 +95,7 @@ On the `local`, `dev`, `dev-mysql` and `dev-postgresql` profiles the TP captures
 
 ## Sample data (DC)
 
-On the `local` profile the DC seeds a small, deterministic ESPI dataset at startup (`LocalSampleDataSeedRunner`, #253). The data is in-memory, so it is recreated on every restart, with the same ids.
+On the `local` profile the DC seeds a small, deterministic ESPI dataset at startup (`LocalSampleDataSeedRunner`, #253). The data is in-memory, so it is recreated on every restart, with the same ids: each is the custodian's UUID v5 of a fixed sample business key (#372), such as the service point key `sample-service-point-1` and the channel key `sample-channel-1`.
 
 | Resource | Sample |
 |---|---|

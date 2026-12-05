@@ -57,7 +57,7 @@ import org.greenbuttonalliance.espi.common.repositories.customer.ServiceLocation
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
@@ -86,7 +86,8 @@ import java.util.UUID;
  * numbers, e-mail, account / agreement / serial numbers, tokens, URLs) is synthetic: {@code example.com}
  * addresses and {@code 555-01xx} numbers, never data copied from a certification record.</p>
  *
- * <p>Ids are UUID v5 of fixed sample hrefs ({@link EspiIdGeneratorService}), so they are stable across
+ * <p>Ids are the custodian's business-key ids (#372, {@link CustodianIdGenerator}) of fixed sample keys, so
+ * they are stable across
  * restarts and the runbook URLs keep working. Idempotent: does nothing when the sample UsagePoint exists.</p>
  */
 @Slf4j
@@ -104,6 +105,21 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     /** The AS-seeded local Third Party client (openespi-authserver, local profile). */
     public static final String THIRD_PARTY_CLIENT_ID = "third_party";
+
+    /*
+     * The sample business keys (#372): what a utility's systems would supply. The ServiceSupplier itself is not
+     * seeded (it has no repository yet), but its id qualifies the account and agreement ids, so those are final.
+     */
+    static final String SAMPLE_SUPPLIER_KEY = "utility:sample-utility";
+    static final String SAMPLE_SERVICE_POINT_KEY = "sample-service-point-1";
+    static final String SAMPLE_CHANNEL_KEY = "sample-channel-1";
+    static final String SAMPLE_READING_TYPE_KEY = "sample-reading-type-1";
+    static final String SAMPLE_TIME_CONFIGURATION_KEY = "sample-time-config-1";
+    static final String SAMPLE_CUSTOMER_NUMBER = "sample-customer-1";
+    static final String SAMPLE_ACCOUNT_ID = "SAMPLE-ACCT-0001";
+    static final String SAMPLE_AGREEMENT_ID = "SAMPLE-AGR-0001";
+    static final String SAMPLE_LOCATION_KEY = "sample-premise-1";
+    static final String SAMPLE_METER_DEVICE_ID = "sample-meter-1";
 
     /** 2026-01-01T00:00 US Eastern (UTC-5): start of the sample usage. */
     static final long START = 1_767_243_600L;
@@ -125,7 +141,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     private final CustomerAgreementRepository customerAgreementRepository;
     private final ServiceLocationRepository serviceLocationRepository;
     private final MeterRepository meterRepository;
-    private final EspiIdGeneratorService idGenerator;
+    private final CustodianIdGenerator ids;
     private final PasswordEncoder customerPasswordEncoder;
 
     @Value("${espi.datacustodian.base-url:http://localhost:8081/DataCustodian}")
@@ -140,7 +156,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        UUID usagePointId = id("UsagePoint/1");
+        UUID usagePointId = usagePointId();
         if (usagePointRepository.existsById(usagePointId)) {
             log.debug("Local sample data already present; skipping seed.");
             return;
@@ -186,7 +202,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         usagePoint.setLocalTimeParameters(sampleLocalTimeParameters());
 
         MeterReadingEntity meterReading = new MeterReadingEntity();
-        meterReading.setId(id("MeterReading/1"));
+        meterReading.setId(meterReadingId());
         meterReading.setDescription("Hourly electricity consumption");
         meterReading.setUsagePoint(usagePoint);
         meterReading.setReadingType(sampleReadingType());
@@ -203,7 +219,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     /** US Eastern: UTC-5, DST +1 h, the ESPI DST rules the certification feeds use most. */
     private TimeConfigurationEntity sampleLocalTimeParameters() {
         TimeConfigurationEntity time = new TimeConfigurationEntity();
-        time.setId(id("LocalTimeParameters/1"));
+        time.setId(ids.localTimeParametersId(SAMPLE_TIME_CONFIGURATION_KEY));
         time.setDescription("US Eastern");
         time.setTzOffset(-18_000L);
         time.setDstOffset(3_600L);
@@ -215,7 +231,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     /** Hourly real energy delivered, Wh x 10^-3, USD: the most common certified kWh ReadingType. */
     private ReadingTypeEntity sampleReadingType() {
         ReadingTypeEntity readingType = new ReadingTypeEntity();
-        readingType.setId(id("ReadingType/1"));
+        readingType.setId(ids.readingTypeId(SAMPLE_READING_TYPE_KEY));
         readingType.setDescription("Energy Delivered (kWh), hourly");
         readingType.setAccumulationBehaviour("4");   // deltaData
         readingType.setCommodity("1");               // electricity, secondary metered
@@ -232,9 +248,9 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     /** One day of 24 hourly readings, as most certification feeds block them. */
     private IntervalBlockEntity sampleIntervalBlock(MeterReadingEntity meterReading, int day) {
         IntervalBlockEntity block = new IntervalBlockEntity();
-        block.setId(id("IntervalBlock/" + (day + 1)));
-        block.setMeterReading(meterReading);
         long dayStart = START + day * DAY;
+        block.setId(ids.intervalBlockId(meterReading.getId(), dayStart));
+        block.setMeterReading(meterReading);
         block.setInterval(interval(dayStart, DAY));
         for (int hour = 0; hour < HOURLY_WH.length; hour++) {
             long wh = HOURLY_WH[hour] + day * 15L;   // second day slightly higher, so the blocks differ
@@ -250,7 +266,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private UsageSummaryEntity sampleUsageSummary(UsagePointEntity usagePoint) {
         UsageSummaryEntity summary = new UsageSummaryEntity();
-        summary.setId(id("UsageSummary/1"));
+        summary.setId(ids.usageSummaryId(usagePoint.getId(), START));
         summary.setDescription("January 2026 billing period");
         summary.setUsagePoint(usagePoint);
         summary.setBillingPeriod(interval(START, 31 * DAY));
@@ -268,7 +284,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private ElectricPowerQualitySummaryEntity samplePowerQualitySummary(UsagePointEntity usagePoint) {
         ElectricPowerQualitySummaryEntity quality = new ElectricPowerQualitySummaryEntity();
-        quality.setId(id("ElectricPowerQualitySummary/1"));
+        quality.setId(ids.electricPowerQualitySummaryId(usagePoint.getId(), START));
         quality.setDescription("January 2026 power quality");
         quality.setUsagePoint(usagePoint);
         quality.setSummaryInterval(interval(START, 31 * DAY));
@@ -291,7 +307,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     /** The local Third Party, matching the AS-seeded {@code third_party} client and the TP local profile. */
     private ApplicationInformationEntity sampleThirdPartyApplication() {
         ApplicationInformationEntity app = new ApplicationInformationEntity();
-        app.setId(id("ApplicationInformation/1"));
+        app.setId(ids.applicationInformationId(THIRD_PARTY_CLIENT_ID));
         app.setDescription("Local Third Party (sample)");
         app.setClientId(THIRD_PARTY_CLIENT_ID);
         app.setClientName("ThirdParty Application");
@@ -325,7 +341,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private CustomerEntity sampleCustomer() {
         CustomerEntity customer = new CustomerEntity();
-        customer.setId(id("Customer/1"));
+        customer.setId(ids.customerId(SAMPLE_CUSTOMER_NUMBER));
         customer.setDescription("Sample residential customer");
         customer.setCustomerName("Sample Customer");
         customer.setKind(CustomerKind.RESIDENTIAL);
@@ -342,11 +358,11 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private CustomerAccountEntity sampleCustomerAccount(CustomerEntity customer) {
         CustomerAccountEntity account = new CustomerAccountEntity();
-        account.setId(id("CustomerAccount/1"));
+        account.setId(ids.customerAccountId(supplierId(), SAMPLE_ACCOUNT_ID));
         account.setDescription("Sample residential account");
         account.setCustomer(customer);
         account.setType("Residential");
-        account.setAccountId("SAMPLE-ACCT-0001");
+        account.setAccountId(SAMPLE_ACCOUNT_ID);
         account.setBillingCycle("007");
         account.setLastBillAmount(21_102_000L);
         account.setIsPrePay(Boolean.FALSE);
@@ -356,10 +372,10 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private CustomerAgreementEntity sampleCustomerAgreement() {
         CustomerAgreementEntity agreement = new CustomerAgreementEntity();
-        agreement.setId(id("CustomerAgreement/1"));
+        agreement.setId(ids.customerAgreementId(supplierId(), SAMPLE_AGREEMENT_ID));
         agreement.setDescription("Sample residential service agreement");
         agreement.setType("Service Agreement");
-        agreement.setAgreementId("SAMPLE-AGR-0001");
+        agreement.setAgreementId(SAMPLE_AGREEMENT_ID);
         agreement.setCurrency("840");
         agreement.setIsPrePay(Boolean.FALSE);
         agreement.setSignDate(OffsetDateTime.ofInstant(Instant.ofEpochSecond(START), ZoneOffset.UTC));
@@ -369,7 +385,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private ServiceLocationEntity sampleServiceLocation() {
         ServiceLocationEntity location = new ServiceLocationEntity();
-        location.setId(id("ServiceLocation/1"));
+        location.setId(ids.serviceLocationId(SAMPLE_LOCATION_KEY));
         location.setDescription("Sample service location");
         location.setType("Residential");
         location.setMainAddress(address());
@@ -381,7 +397,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private MeterEntity sampleMeter() {
         MeterEntity meter = new MeterEntity();
-        meter.setId(id("Meter/1"));
+        meter.setId(ids.meterId(SAMPLE_METER_DEVICE_ID));
         meter.setDescription("Sample smart meter");
         meter.setType("Smart Meter");
         meter.setSerialNumber("SAMPLE-MTR-0001");
@@ -395,9 +411,18 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     // --- helpers -----------------------------------------------------------------------------------------
 
-    /** UUID v5 of a fixed sample href, so the id is the same on every start. */
-    UUID id(String resourcePath) {
-        return idGenerator.generateEspiId(dataCustodianBaseUrl + "/espi/1_1/resource/" + resourcePath);
+    /** The sample UsagePoint's id, from its service point key: the same on every start. */
+    UUID usagePointId() {
+        return ids.usagePointId(SAMPLE_SERVICE_POINT_KEY);
+    }
+
+    private UUID meterReadingId() {
+        return ids.meterReadingId(usagePointId(), SAMPLE_CHANNEL_KEY);
+    }
+
+    /** The sample supplier's id: it qualifies the account and agreement ids (the supplier row is not seeded). */
+    private UUID supplierId() {
+        return ids.serviceSupplierId(SAMPLE_SUPPLIER_KEY);
     }
 
     private static DateTimeInterval interval(long start, long duration) {
@@ -451,8 +476,15 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     /** All sample resource ids, for tests and the runbook. */
     List<UUID> sampleResourceIds() {
-        return List.of(id("UsagePoint/1"), id("MeterReading/1"), id("ReadingType/1"), id("IntervalBlock/1"),
-                id("UsageSummary/1"), id("ElectricPowerQualitySummary/1"), id("ApplicationInformation/1"),
-                id("Customer/1"), id("CustomerAccount/1"));
+        UUID usagePoint = usagePointId();
+        UUID meterReading = meterReadingId();
+        return List.of(usagePoint, meterReading, ids.readingTypeId(SAMPLE_READING_TYPE_KEY),
+                ids.intervalBlockId(meterReading, START), ids.intervalBlockId(meterReading, START + DAY),
+                ids.usageSummaryId(usagePoint, START), ids.electricPowerQualitySummaryId(usagePoint, START),
+                ids.localTimeParametersId(SAMPLE_TIME_CONFIGURATION_KEY),
+                ids.applicationInformationId(THIRD_PARTY_CLIENT_ID), ids.customerId(SAMPLE_CUSTOMER_NUMBER),
+                ids.customerAccountId(supplierId(), SAMPLE_ACCOUNT_ID),
+                ids.customerAgreementId(supplierId(), SAMPLE_AGREEMENT_ID),
+                ids.serviceLocationId(SAMPLE_LOCATION_KEY), ids.meterId(SAMPLE_METER_DEVICE_ID));
     }
 }

@@ -41,7 +41,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.stream.IntStream;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.opaqueToken;
@@ -99,10 +100,43 @@ class LocalSampleDataSeedRunnerTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        List<String> seededEntryIds = IntStream.rangeClosed(1, entries)
-                .mapToObj(n -> "<atom:id>urn:uuid:" + runner.id(resource + "/" + n) + "</atom:id>")
+        List<String> seededEntryIds = expectedIds().get(resource).stream()
+                .map(id -> "<atom:id>urn:uuid:" + id + "</atom:id>")
                 .toList();
+        assertThat(seededEntryIds).hasSize(entries);
         assertThat(xml).contains(seededEntryIds);
+    }
+
+    /**
+     * #372: the sample ids are business-key ids in the custodian namespace, from the fixed sample keys, computed
+     * here independently of the runner.
+     */
+    private Map<String, List<UUID>> expectedIds() {
+        UUID usagePoint = ids.usagePointId("sample-service-point-1");
+        UUID meterReading = ids.meterReadingId(usagePoint, "sample-channel-1");
+        UUID supplier = ids.serviceSupplierId("utility:sample-utility");
+        return Map.of(
+                "UsagePoint", List.of(usagePoint),
+                "MeterReading", List.of(meterReading),
+                "ReadingType", List.of(ids.readingTypeId("sample-reading-type-1")),
+                "IntervalBlock", List.of(ids.intervalBlockId(meterReading, LocalSampleDataSeedRunner.START),
+                        ids.intervalBlockId(meterReading, LocalSampleDataSeedRunner.START + LocalSampleDataSeedRunner.DAY)),
+                "UsageSummary", List.of(ids.usageSummaryId(usagePoint, LocalSampleDataSeedRunner.START)),
+                "ElectricPowerQualitySummary",
+                List.of(ids.electricPowerQualitySummaryId(usagePoint, LocalSampleDataSeedRunner.START)),
+                "ApplicationInformation", List.of(ids.applicationInformationId(LocalSampleDataSeedRunner.THIRD_PARTY_CLIENT_ID)),
+                "Customer", List.of(ids.customerId("sample-customer-1")),
+                "CustomerAccount", List.of(ids.customerAccountId(supplier, "SAMPLE-ACCT-0001")));
+    }
+
+    @Test
+    @DisplayName("the seeded agreement, location and meter are keyed by their sample business keys (#372)")
+    void customerResourcesAreKeyedByTheirBusinessKeys() {
+        assertThat(runner.sampleResourceIds()).contains(
+                ids.customerAgreementId(ids.serviceSupplierId("utility:sample-utility"), "SAMPLE-AGR-0001"),
+                ids.serviceLocationId("sample-premise-1"),
+                ids.meterId("sample-meter-1"),
+                ids.localTimeParametersId("sample-time-config-1"));
     }
 
     @Test
@@ -113,11 +147,10 @@ class LocalSampleDataSeedRunnerTest {
                 .hasValueSatisfying(customer -> assertThat(customer)
                         .extracting(RetailCustomerEntity::getRole, c -> customerPasswordEncoder.matches("customer", c.getPassword()))
                         .containsExactly(RetailCustomerEntity.ROLE_USER, true));
-        assertThat(usagePointRepository.findById(runner.id("UsagePoint/1")))
+        assertThat(usagePointRepository.findById(expectedIds().get("UsagePoint").getFirst()))
                 .hasValueSatisfying(usagePoint -> assertThat(usagePoint.getRetailCustomer().getUsername())
                         .isEqualTo(LocalSampleDataSeedRunner.CUSTOMER_USERNAME));
-        assertThat(intervalBlockRepository.findAllById(IntStream.rangeClosed(1, LocalSampleDataSeedRunner.DAYS)
-                        .mapToObj(n -> runner.id("IntervalBlock/" + n)).toList()))
+        assertThat(intervalBlockRepository.findAllById(expectedIds().get("IntervalBlock")))
                 .hasSize(LocalSampleDataSeedRunner.DAYS)
                 .allSatisfy(block -> assertThat(block.getIntervalReadings()).hasSize(24));
     }
@@ -155,6 +188,6 @@ class LocalSampleDataSeedRunnerTest {
 
         assertThat(usagePointRepository.count()).isEqualTo(before);
         assertThat(runner.sampleResourceIds()).doesNotHaveDuplicates()
-                .contains(runner.id("UsagePoint/1"));
+                .contains(expectedIds().get("UsagePoint").getFirst());
     }
 }
