@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
+import org.greenbuttonalliance.espi.datacustodian.TestIds;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.ElectricPowerQualitySummaryEntity;
@@ -520,12 +521,12 @@ class BatchSubscriptionIntegrationTest {
 		customer.setPassword("not-used");
 		customer.setEnabled(Boolean.TRUE);
 
-		ApplicationInformationEntity application = new ApplicationInformationEntity();
+		ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
 		application.setClientId("batch-client-" + key);
 		application.setDataCustodianId("data_custodian");
 		application.setGrantTypes(new HashSet<>(Set.of(GrantType.AUTHORIZATION_CODE)));
 
-		AuthorizationEntity authorization = new AuthorizationEntity();
+		AuthorizationEntity authorization = TestIds.withUniqueId(new AuthorizationEntity());
 		authorization.setAccessToken("token-" + id);
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
 
@@ -587,7 +588,7 @@ class BatchSubscriptionIntegrationTest {
 	}
 
 	private static TimeConfigurationEntity localTime(UUID id) {
-		TimeConfigurationEntity localTime = new TimeConfigurationEntity();
+		TimeConfigurationEntity localTime = TestIds.withUniqueId(new TimeConfigurationEntity());
 		localTime.setId(id);
 		localTime.setTzOffset(-18_000L);
 		localTime.setDstOffset(3_600L);
@@ -598,7 +599,7 @@ class BatchSubscriptionIntegrationTest {
 
 	/** A 30-day billing period starting at {@code start}. */
 	private static UsageSummaryEntity usageSummary(UUID id, UsagePointEntity usagePoint, long start, long now) {
-		UsageSummaryEntity summary = new UsageSummaryEntity();
+		UsageSummaryEntity summary = TestIds.withUniqueId(new UsageSummaryEntity());
 		summary.setId(id);
 		summary.setUsagePoint(usagePoint);
 		summary.setBillingPeriod(new DateTimeInterval(30 * DAY, start));
@@ -608,7 +609,7 @@ class BatchSubscriptionIntegrationTest {
 
 	/** A 30-day summary interval starting at {@code start}. */
 	private static ElectricPowerQualitySummaryEntity qualitySummary(UUID id, UsagePointEntity usagePoint, long start) {
-		ElectricPowerQualitySummaryEntity quality = new ElectricPowerQualitySummaryEntity();
+		ElectricPowerQualitySummaryEntity quality = TestIds.withUniqueId(new ElectricPowerQualitySummaryEntity());
 		quality.setId(id);
 		quality.setUsagePoint(usagePoint);
 		quality.setSummaryInterval(new DateTimeInterval(30 * DAY, start));
@@ -629,7 +630,7 @@ class BatchSubscriptionIntegrationTest {
 	}
 
 	private static IntervalBlockEntity block(UUID id, MeterReadingEntity meterReading, long start) {
-		IntervalBlockEntity block = new IntervalBlockEntity();
+		IntervalBlockEntity block = TestIds.withUniqueId(new IntervalBlockEntity());
 		block.setId(id);
 		block.setMeterReading(meterReading);
 		block.setInterval(new DateTimeInterval(DAY, start));

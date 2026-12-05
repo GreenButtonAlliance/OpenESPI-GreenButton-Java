@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
+import org.greenbuttonalliance.espi.datacustodian.TestIds;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.IntervalBlockEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.IntervalReadingEntity;
@@ -130,14 +131,14 @@ class CommittedDataUsageFeedIntegrationTest {
 			usagePoint.setRetailCustomer(customer);
 			usagePoint = usagePointRepository.save(usagePoint);
 
-			ApplicationInformationEntity application = new ApplicationInformationEntity();
+			ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
 			application.setClientId("committed-client-01");
 			application.setDataCustodianId("data_custodian");
 			application.setGrantTypes(new HashSet<>(Set.of(GrantType.AUTHORIZATION_CODE)));
 			application = applicationInformationRepository.save(application);
 			applicationId = application.getId();
 
-			AuthorizationEntity authorization = new AuthorizationEntity();
+			AuthorizationEntity authorization = TestIds.withUniqueId(new AuthorizationEntity());
 			authorization.setAccessToken("token-committed-01");
 			authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
 			authorization = authorizationRepository.save(authorization);
