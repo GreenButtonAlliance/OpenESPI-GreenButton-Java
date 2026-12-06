@@ -151,7 +151,6 @@ class CustodianIdGeneratorTest {
 	private static final UUID PARENT_A = UUID.fromString("cae190de-6d16-54af-80d8-a6c24e4f6476");
 	private static final UUID PARENT_B = UUID.fromString("075c075d-bb6e-5b25-80dc-adae84ee69ba");
 	private static final long START = 1735689600L;
-	private static final long DAY = 86_400L;
 
 	/** A method whose key the utility supplies: its field name, the call, and a valid key. */
 	private record SuppliedKey(String field, BiFunction<CustodianIdGenerator, String, UUID> id, String validKey,
@@ -178,6 +177,9 @@ class CustodianIdGeneratorTest {
 				new SuppliedKey("servicePointKey", CustodianIdGenerator::usagePointId, "sp-1", false),
 				new SuppliedKey("readingTypeKey", CustodianIdGenerator::readingTypeId, "rt-1", false),
 				new SuppliedKey("channelKey", (g, k) -> g.meterReadingId(PARENT_A, k), "channel-1", false),
+				new SuppliedKey("seriesKey", (g, k) -> g.usageSummaryId(PARENT_A, k, START), "billing", false),
+				new SuppliedKey("seriesKey", (g, k) -> g.electricPowerQualitySummaryId(PARENT_A, k, START), "epqs-daily",
+						false),
 				new SuppliedKey("timeConfigurationKey", CustodianIdGenerator::localTimeParametersId, "tz-1", false),
 				new SuppliedKey("customerNumber", CustodianIdGenerator::customerId, "cust-1", false),
 				new SuppliedKey("supplierKey", CustodianIdGenerator::serviceSupplierId, "eia:12345", false),
@@ -205,10 +207,10 @@ class CustodianIdGeneratorTest {
 				ids("MeterReading", g -> g.meterReadingId(PARENT_A, "channel-1"),
 						g -> g.meterReadingId(PARENT_A, "channel-2")),
 				ids("IntervalBlock", g -> g.intervalBlockId(PARENT_A, START), g -> g.intervalBlockId(PARENT_A, START + 1)),
-				ids("UsageSummary", g -> g.usageSummaryId(PARENT_A, START, DAY),
-						g -> g.usageSummaryId(PARENT_A, START + 1, DAY)),
-				ids("ElectricPowerQualitySummary", g -> g.electricPowerQualitySummaryId(PARENT_A, START, DAY),
-						g -> g.electricPowerQualitySummaryId(PARENT_A, START + 1, DAY)),
+				ids("UsageSummary", g -> g.usageSummaryId(PARENT_A, "billing", START),
+						g -> g.usageSummaryId(PARENT_A, "billing", START + 1)),
+				ids("ElectricPowerQualitySummary", g -> g.electricPowerQualitySummaryId(PARENT_A, "epqs-daily", START),
+						g -> g.electricPowerQualitySummaryId(PARENT_A, "epqs-daily", START + 1)),
 				ids("LocalTimeParameters", g -> g.localTimeParametersId("tz-1"), g -> g.localTimeParametersId("tz-2")),
 				ids("Customer", g -> g.customerId("cust-1"), g -> g.customerId("cust-2")),
 				ids("ServiceSupplier", g -> g.serviceSupplierId("eia:1"), g -> g.serviceSupplierId("eia:2")),
@@ -248,8 +250,8 @@ class CustodianIdGeneratorTest {
 				generator.applicationInformationId("third-party-client"), up,
 				generator.readingTypeId("rt-kwh-15min"), mr,
 				generator.intervalBlockId(mr, 1735689600L),
-				generator.usageSummaryId(up, 1735689600L, 2678400L),
-				generator.electricPowerQualitySummaryId(up, 1735689600L, 86400L),
+				generator.usageSummaryId(up, "billing", 1735689600L),
+				generator.electricPowerQualitySummaryId(up, "epqs-daily", 1735689600L),
 				generator.localTimeParametersId("tz-america-new-york"),
 				generator.customerId("cust-1000123"), supplier, account,
 				generator.customerAgreementId(supplier, "agr-1000123"),
@@ -266,8 +268,8 @@ class CustodianIdGeneratorTest {
 						"f2b770ae-8f6d-586c-ab02-4a8af5ebfdc1", "b430a6c6-055d-5d45-9238-8681f10fd8f6",
 						"8b24b0bf-18c7-54bf-ba12-9eb50914d6f5", "cae190de-6d16-54af-80d8-a6c24e4f6476",
 						"fc572453-8427-57a3-8f2c-cf4d4cdfc341", "e711be86-130f-5aa1-b3d6-2b47efb7a606",
-						"4c3aa6c6-629f-5436-85a0-66e94c2c2820", "a34d16ec-2ff1-5151-8527-8411dc216f36",
-						"21139a5f-f2cc-579f-b9c6-70d91fd183f3", "af352181-b0da-5439-a7a6-fc3f193804b6",
+						"4c3aa6c6-629f-5436-85a0-66e94c2c2820", "59406dac-43ef-536e-8231-22cb2a507f5a",
+						"ec98c0fe-c5fc-5179-a2f7-436f69d4526d", "af352181-b0da-5439-a7a6-fc3f193804b6",
 						"04ee0f52-6f9d-5b67-a865-cfb0e82437c2", "075c075d-bb6e-5b25-80dc-adae84ee69ba",
 						"4906a126-5ddc-5d52-8a84-f7e78464bf14", "eef7d688-9b38-5b29-968f-f76714ef0869",
 						"03aa0f30-3d83-58e7-bf2e-3ddc67030110", "2d99aa06-4550-548f-b318-905cf87e1178",
@@ -348,31 +350,21 @@ class CustodianIdGeneratorTest {
 	void childIdsDependOnTheirParent() {
 		assertThat(List.of(
 				generator.intervalBlockId(PARENT_A, START), generator.intervalBlockId(PARENT_B, START),
-				generator.usageSummaryId(PARENT_A, START, DAY), generator.usageSummaryId(PARENT_B, START, DAY),
+				generator.usageSummaryId(PARENT_A, "billing", START), generator.usageSummaryId(PARENT_B, "billing", START),
 				generator.customerAccountId(PARENT_A, "a"), generator.customerAccountId(PARENT_B, "a"),
 				generator.meterReadingId(PARENT_A, "c"), generator.meterReadingId(PARENT_B, "c")))
 				.doesNotHaveDuplicates();
 	}
 
 	@Test
-	void summariesThatStartTogetherButLastDifferentlyHaveDifferentIds() {
-		// a daily and a monthly summary of one UsagePoint, both starting at 00:00 on the 1st (PR #383 review)
+	void summariesOfAnotherSeriesThatStartTogetherHaveDifferentIds() {
+		// a daily and a monthly summary, or two tariffs, of one UsagePoint starting at 00:00 on the 1st (PR #383 review)
 		assertThat(List.of(
-				generator.usageSummaryId(PARENT_A, START, DAY), generator.usageSummaryId(PARENT_A, START, 31 * DAY),
-				generator.electricPowerQualitySummaryId(PARENT_A, START, DAY),
-				generator.electricPowerQualitySummaryId(PARENT_A, START, 31 * DAY)))
+				generator.usageSummaryId(PARENT_A, "billing-tariff-a", START),
+				generator.usageSummaryId(PARENT_A, "billing-tariff-b", START),
+				generator.electricPowerQualitySummaryId(PARENT_A, "epqs-daily", START),
+				generator.electricPowerQualitySummaryId(PARENT_A, "epqs-monthly", START)))
 				.doesNotHaveDuplicates();
-	}
-
-	@Test
-	void aSummaryWithoutAPositiveDurationIsRejected() {
-		Map<String, ThrowingCallable> calls = Map.of(
-				"billingPeriodDuration", () -> generator.usageSummaryId(PARENT_A, START, 0),
-				"summaryIntervalDuration", () -> generator.electricPowerQualitySummaryId(PARENT_A, START, -DAY));
-
-		assertThat(calls).allSatisfy((field, call) -> assertThatIllegalArgumentException()
-				.isThrownBy(call)
-				.withMessageContaining(field));
 	}
 
 	@ParameterizedTest

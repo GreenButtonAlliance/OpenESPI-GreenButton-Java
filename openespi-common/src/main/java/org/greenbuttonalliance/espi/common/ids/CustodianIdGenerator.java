@@ -151,31 +151,25 @@ public class CustodianIdGenerator {
 	}
 
 	/**
-	 * A UsageSummary: {@code {UsagePoint id}:{billing period start}:{billing period duration}}, in seconds. The
-	 * duration keeps summaries that start together (a daily and a monthly one) apart.
+	 * A UsageSummary: {@code {UsagePoint id}:{series key}:{billing period start}}, the start in epoch seconds. The
+	 * series key, supplied by the creator (for example {@code billing} or {@code billing-tariff-a}), keeps summaries
+	 * that start together apart. The period's length is not part of the key: it varies with the billing date and
+	 * grows while the period is current, and the id must not change with it.
 	 */
-	public UUID usageSummaryId(UUID usagePointId, long billingPeriodStart, long billingPeriodDuration) {
+	public UUID usageSummaryId(UUID usagePointId, String seriesKey, long billingPeriodStart) {
 		requireParent("usagePointId", usagePointId);
-		requirePositive("billingPeriodDuration", billingPeriodDuration);
-		return id("UsageSummary", usagePointId + ":" + billingPeriodStart + ":" + billingPeriodDuration);
+		return id("UsageSummary", usagePointId + ":" + requireKey("seriesKey", seriesKey) + ":" + billingPeriodStart);
 	}
 
 	/**
-	 * An ElectricPowerQualitySummary: {@code {UsagePoint id}:{summary interval start}:{summary interval duration}},
-	 * in seconds. The duration keeps summaries that start together apart.
+	 * An ElectricPowerQualitySummary: {@code {UsagePoint id}:{series key}:{summary interval start}}, the start in epoch
+	 * seconds. The series key (for example {@code epqs-daily} or {@code epqs-monthly}) keeps summaries that start
+	 * together apart; the interval's length is not part of the key.
 	 */
-	public UUID electricPowerQualitySummaryId(UUID usagePointId, long summaryIntervalStart,
-			long summaryIntervalDuration) {
+	public UUID electricPowerQualitySummaryId(UUID usagePointId, String seriesKey, long summaryIntervalStart) {
 		requireParent("usagePointId", usagePointId);
-		requirePositive("summaryIntervalDuration", summaryIntervalDuration);
 		return id("ElectricPowerQualitySummary",
-				usagePointId + ":" + summaryIntervalStart + ":" + summaryIntervalDuration);
-	}
-
-	private static void requirePositive(String field, long seconds) {
-		if (seconds <= 0) {
-			throw new IllegalArgumentException(field + " must be positive");
-		}
+				usagePointId + ":" + requireKey("seriesKey", seriesKey) + ":" + summaryIntervalStart);
 	}
 
 	/** A LocalTimeParameters (TimeConfiguration), by the utility's time configuration key. */

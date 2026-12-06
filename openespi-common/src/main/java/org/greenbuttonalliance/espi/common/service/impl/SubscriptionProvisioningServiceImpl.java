@@ -150,6 +150,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		boolean sameCustomer = existing.getRetailCustomer() != null
 				&& command.retailCustomerId().equals(existing.getRetailCustomer().getId());
 		if (!sameClient || !sameCustomer) {
+			// the 400 body leaves the value out; the log keeps it as the AS-to-DC trace id (owner, PR #383)
+			log.warn("Back-channel provisioning refused: correlation_id={} is already bound to another grant"
+					+ " (requesting client {})", command.correlationId(), command.clientId());
 			throw new IllegalArgumentException(
 					"correlation_id is already bound to another grant");
 		}

@@ -130,8 +130,8 @@ seconds where the field is a `Long`.
 | ReadingType | `ReadingType` | the utility's reading type key | supplied by the creator |
 | MeterReading | `MeterReading` | `{UsagePoint id}:{channel key}`: the meter data management system's identifier for the logical data channel at the service point | channel key supplied by the creator |
 | IntervalBlock | `IntervalBlock` | `{MeterReading id}:{interval start}` | derived (the GBA page's rule) |
-| UsageSummary | `UsageSummary` | `{UsagePoint id}:{billing period start}:{billing period duration}` (the duration keeps a daily and a monthly summary that start together apart; PR #383 review) | derived |
-| ElectricPowerQualitySummary | `ElectricPowerQualitySummary` | `{UsagePoint id}:{summary interval start}:{summary interval duration}` (likewise) | derived |
+| UsageSummary | `UsageSummary` | `{UsagePoint id}:{series key}:{billing period start}`. The series key (e.g. `billing`, `billing-tariff-a`) keeps summaries that start together apart. The period's length is not in the key: it varies with the fixed billing date and grows while the period is current, and the id must not change with it (owner, PR #383 review). CMD Certification requires a `billingPeriod`, so a UsageSummary without one is refused and gets no id (#381) | series key supplied by the creator |
+| ElectricPowerQualitySummary | `ElectricPowerQualitySummary` | `{UsagePoint id}:{series key}:{summary interval start}`, the series key e.g. `epqs-daily`, `epqs-monthly` (likewise) | series key supplied by the creator |
 | LocalTimeParameters (TimeConfiguration) | `LocalTimeParameters` | the utility's time configuration key | supplied by the creator |
 | Customer | `Customer` | the utility's customer number | supplied by the creator |
 | CustomerAccount | `CustomerAccount` | `{ServiceSupplier id}:{accountId}` | stored field, qualified by its supplier |

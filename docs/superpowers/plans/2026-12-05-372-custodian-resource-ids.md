@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-05-372-custodian-resource-ids-design.md`
 
+> **Superseded for the summaries (PR #383 review, owner):** the UsageSummary and ElectricPowerQualitySummary keys are `{UsagePoint id}:{series key}:{start}`, so the signatures are `usageSummaryId(UUID usagePointId, String seriesKey, long billingPeriodStart)` and `electricPowerQualitySummaryId(UUID usagePointId, String seriesKey, long summaryIntervalStart)`. The spec table is authoritative; the plan's two-argument forms below are the original plan, kept as written.
+
 ## Global Constraints
 
 - Name = `"<Type>:" + nameSecret + ":" + key`, in the custodian namespace `v5(DNS, espi.ids.custodian-domain)`; the one v5 routine is `EspiIdGeneratorService.uuid5(UUID, String)`.

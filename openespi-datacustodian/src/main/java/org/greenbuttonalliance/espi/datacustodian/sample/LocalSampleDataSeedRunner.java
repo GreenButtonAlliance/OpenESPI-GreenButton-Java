@@ -128,6 +128,9 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     static final int DAYS = 2;
     /** The sample summaries' period: January 2026. */
     static final long SUMMARY_DURATION = 31 * DAY;
+    /** The sample summaries' series keys: part of their ids, unlike the period's length. */
+    static final String SAMPLE_SUMMARY_SERIES = "billing";
+    static final String SAMPLE_QUALITY_SERIES = "epqs-monthly";
 
     /** Hourly consumption in Wh: a residential day (night base load, morning and evening peaks). */
     static final long[] HOURLY_WH = {
@@ -268,7 +271,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private UsageSummaryEntity sampleUsageSummary(UsagePointEntity usagePoint) {
         UsageSummaryEntity summary = new UsageSummaryEntity();
-        summary.setId(ids.usageSummaryId(usagePoint.getId(), START, SUMMARY_DURATION));
+        summary.setId(ids.usageSummaryId(usagePoint.getId(), SAMPLE_SUMMARY_SERIES, START));
         summary.setDescription("January 2026 billing period");
         summary.setUsagePoint(usagePoint);
         summary.setBillingPeriod(interval(START, SUMMARY_DURATION));
@@ -279,14 +282,14 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         summary.setOverallConsumptionLastPeriod(energy(1_325_000_000L));          // 1,325 kWh
         summary.setCurrentBillingPeriodOverAllConsumption(energy(1_325_000_000L));
         summary.setQualityOfReading("17");           // validated
-        summary.setStatusTimeStamp(START + 31 * DAY);
+        summary.setStatusTimeStamp(START + SUMMARY_DURATION);
         summary.setCommodity(1);
         return summary;
     }
 
     private ElectricPowerQualitySummaryEntity samplePowerQualitySummary(UsagePointEntity usagePoint) {
         ElectricPowerQualitySummaryEntity quality = new ElectricPowerQualitySummaryEntity();
-        quality.setId(ids.electricPowerQualitySummaryId(usagePoint.getId(), START, SUMMARY_DURATION));
+        quality.setId(ids.electricPowerQualitySummaryId(usagePoint.getId(), SAMPLE_QUALITY_SERIES, START));
         quality.setDescription("January 2026 power quality");
         quality.setUsagePoint(usagePoint);
         quality.setSummaryInterval(interval(START, SUMMARY_DURATION));
@@ -439,7 +442,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         measurement.setPowerOfTenMultiplier(UnitMultiplierKind.MILLI);
         measurement.setUom(UnitSymbolKind.WH);
         measurement.setValue(milliWattHours);
-        measurement.setTimeStamp(START + 31 * DAY);
+        measurement.setTimeStamp(START + SUMMARY_DURATION);
         return measurement;
     }
 
@@ -482,8 +485,8 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         UUID meterReading = meterReadingId();
         return List.of(usagePoint, meterReading, ids.readingTypeId(SAMPLE_READING_TYPE_KEY),
                 ids.intervalBlockId(meterReading, START), ids.intervalBlockId(meterReading, START + DAY),
-                ids.usageSummaryId(usagePoint, START, SUMMARY_DURATION),
-                ids.electricPowerQualitySummaryId(usagePoint, START, SUMMARY_DURATION),
+                ids.usageSummaryId(usagePoint, SAMPLE_SUMMARY_SERIES, START),
+                ids.electricPowerQualitySummaryId(usagePoint, SAMPLE_QUALITY_SERIES, START),
                 ids.localTimeParametersId(SAMPLE_TIME_CONFIGURATION_KEY),
                 ids.applicationInformationId(THIRD_PARTY_CLIENT_ID), ids.customerId(SAMPLE_CUSTOMER_NUMBER),
                 ids.customerAccountId(supplierId(), SAMPLE_ACCOUNT_ID),
