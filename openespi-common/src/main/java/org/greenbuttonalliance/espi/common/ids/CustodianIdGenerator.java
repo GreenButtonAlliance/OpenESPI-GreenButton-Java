@@ -150,16 +150,32 @@ public class CustodianIdGenerator {
 		return id("IntervalBlock", meterReadingId + ":" + intervalStart);
 	}
 
-	/** A UsageSummary: {@code {UsagePoint id}:{billing period start}}, the start in epoch seconds. */
-	public UUID usageSummaryId(UUID usagePointId, long billingPeriodStart) {
+	/**
+	 * A UsageSummary: {@code {UsagePoint id}:{billing period start}:{billing period duration}}, in seconds. The
+	 * duration keeps summaries that start together (a daily and a monthly one) apart.
+	 */
+	public UUID usageSummaryId(UUID usagePointId, long billingPeriodStart, long billingPeriodDuration) {
 		requireParent("usagePointId", usagePointId);
-		return id("UsageSummary", usagePointId + ":" + billingPeriodStart);
+		requirePositive("billingPeriodDuration", billingPeriodDuration);
+		return id("UsageSummary", usagePointId + ":" + billingPeriodStart + ":" + billingPeriodDuration);
 	}
 
-	/** An ElectricPowerQualitySummary: {@code {UsagePoint id}:{summary interval start}}, in epoch seconds. */
-	public UUID electricPowerQualitySummaryId(UUID usagePointId, long summaryIntervalStart) {
+	/**
+	 * An ElectricPowerQualitySummary: {@code {UsagePoint id}:{summary interval start}:{summary interval duration}},
+	 * in seconds. The duration keeps summaries that start together apart.
+	 */
+	public UUID electricPowerQualitySummaryId(UUID usagePointId, long summaryIntervalStart,
+			long summaryIntervalDuration) {
 		requireParent("usagePointId", usagePointId);
-		return id("ElectricPowerQualitySummary", usagePointId + ":" + summaryIntervalStart);
+		requirePositive("summaryIntervalDuration", summaryIntervalDuration);
+		return id("ElectricPowerQualitySummary",
+				usagePointId + ":" + summaryIntervalStart + ":" + summaryIntervalDuration);
+	}
+
+	private static void requirePositive(String field, long seconds) {
+		if (seconds <= 0) {
+			throw new IllegalArgumentException(field + " must be positive");
+		}
 	}
 
 	/** A LocalTimeParameters (TimeConfiguration), by the utility's time configuration key. */

@@ -126,6 +126,8 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     static final long HOUR = 3_600L;
     static final long DAY = 86_400L;
     static final int DAYS = 2;
+    /** The sample summaries' period: January 2026. */
+    static final long SUMMARY_DURATION = 31 * DAY;
 
     /** Hourly consumption in Wh: a residential day (night base load, morning and evening peaks). */
     static final long[] HOURLY_WH = {
@@ -266,10 +268,10 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private UsageSummaryEntity sampleUsageSummary(UsagePointEntity usagePoint) {
         UsageSummaryEntity summary = new UsageSummaryEntity();
-        summary.setId(ids.usageSummaryId(usagePoint.getId(), START));
+        summary.setId(ids.usageSummaryId(usagePoint.getId(), START, SUMMARY_DURATION));
         summary.setDescription("January 2026 billing period");
         summary.setUsagePoint(usagePoint);
-        summary.setBillingPeriod(interval(START, 31 * DAY));
+        summary.setBillingPeriod(interval(START, SUMMARY_DURATION));
         summary.setBillLastPeriod(21_102_000L);      // USD x 10^-5: 211.02
         summary.setBillToDate(21_102_000L);
         summary.setCostAdditionalLastPeriod(9_310_000L);
@@ -284,10 +286,10 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
 
     private ElectricPowerQualitySummaryEntity samplePowerQualitySummary(UsagePointEntity usagePoint) {
         ElectricPowerQualitySummaryEntity quality = new ElectricPowerQualitySummaryEntity();
-        quality.setId(ids.electricPowerQualitySummaryId(usagePoint.getId(), START));
+        quality.setId(ids.electricPowerQualitySummaryId(usagePoint.getId(), START, SUMMARY_DURATION));
         quality.setDescription("January 2026 power quality");
         quality.setUsagePoint(usagePoint);
-        quality.setSummaryInterval(interval(START, 31 * DAY));
+        quality.setSummaryInterval(interval(START, SUMMARY_DURATION));
         quality.setMainsVoltage(240_000L);
         quality.setMeasurementProtocol((short) 0);
         quality.setFlickerPlt(0L);
@@ -480,7 +482,8 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         UUID meterReading = meterReadingId();
         return List.of(usagePoint, meterReading, ids.readingTypeId(SAMPLE_READING_TYPE_KEY),
                 ids.intervalBlockId(meterReading, START), ids.intervalBlockId(meterReading, START + DAY),
-                ids.usageSummaryId(usagePoint, START), ids.electricPowerQualitySummaryId(usagePoint, START),
+                ids.usageSummaryId(usagePoint, START, SUMMARY_DURATION),
+                ids.electricPowerQualitySummaryId(usagePoint, START, SUMMARY_DURATION),
                 ids.localTimeParametersId(SAMPLE_TIME_CONFIGURATION_KEY),
                 ids.applicationInformationId(THIRD_PARTY_CLIENT_ID), ids.customerId(SAMPLE_CUSTOMER_NUMBER),
                 ids.customerAccountId(supplierId(), SAMPLE_ACCOUNT_ID),

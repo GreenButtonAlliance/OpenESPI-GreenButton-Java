@@ -121,9 +121,11 @@ class LocalSampleDataSeedRunnerTest {
                 "ReadingType", List.of(ids.readingTypeId("sample-reading-type-1")),
                 "IntervalBlock", List.of(ids.intervalBlockId(meterReading, LocalSampleDataSeedRunner.START),
                         ids.intervalBlockId(meterReading, LocalSampleDataSeedRunner.START + LocalSampleDataSeedRunner.DAY)),
-                "UsageSummary", List.of(ids.usageSummaryId(usagePoint, LocalSampleDataSeedRunner.START)),
+                "UsageSummary", List.of(ids.usageSummaryId(usagePoint, LocalSampleDataSeedRunner.START,
+                        LocalSampleDataSeedRunner.SUMMARY_DURATION)),
                 "ElectricPowerQualitySummary",
-                List.of(ids.electricPowerQualitySummaryId(usagePoint, LocalSampleDataSeedRunner.START)),
+                List.of(ids.electricPowerQualitySummaryId(usagePoint, LocalSampleDataSeedRunner.START,
+                        LocalSampleDataSeedRunner.SUMMARY_DURATION)),
                 "ApplicationInformation", List.of(ids.applicationInformationId(LocalSampleDataSeedRunner.THIRD_PARTY_CLIENT_ID)),
                 "Customer", List.of(ids.customerId("sample-customer-1")),
                 "CustomerAccount", List.of(ids.customerAccountId(supplier, "SAMPLE-ACCT-0001")));

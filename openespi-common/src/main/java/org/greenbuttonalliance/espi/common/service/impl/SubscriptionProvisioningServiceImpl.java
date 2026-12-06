@@ -77,8 +77,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		EspiScope scope = EspiScope.parse(command.grantedScope());
 
 		// #202 idempotency (defense in depth): one AS grant (correlation id) provisions exactly one
-		// Authorization aggregate. A retried/repeated call returns what was already created. This lookup is also
-		// the existence check for the derived ids (#372): a save of an assigned id would merge, not insert.
+		// Authorization aggregate. A retried/repeated call returns what was already created. The ids are derived
+		// from the correlation id (#372), and a new AuthorizationEntity is persisted, not merged (Persistable), so
+		// without this lookup a replay would fail on the primary key instead of returning the stored grant.
 		Optional<AuthorizationEntity> existing = authorizationRepository.findByCorrelationId(command.correlationId());
 		if (existing.isPresent()) {
 			return existingResult(existing.get(), command);
@@ -150,7 +151,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 				&& command.retailCustomerId().equals(existing.getRetailCustomer().getId());
 		if (!sameClient || !sameCustomer) {
 			throw new IllegalArgumentException(
-					"correlation_id " + command.correlationId() + " is already bound to another grant");
+					"correlation_id is already bound to another grant");
 		}
 		UUID resourceSubscriptionId = EspiBatchUri.subscriptionId(existing.getResourceURI())
 				.map(UUID::fromString).orElse(null);

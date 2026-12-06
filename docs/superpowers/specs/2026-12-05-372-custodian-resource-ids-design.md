@@ -130,8 +130,8 @@ seconds where the field is a `Long`.
 | ReadingType | `ReadingType` | the utility's reading type key | supplied by the creator |
 | MeterReading | `MeterReading` | `{UsagePoint id}:{channel key}`: the meter data management system's identifier for the logical data channel at the service point | channel key supplied by the creator |
 | IntervalBlock | `IntervalBlock` | `{MeterReading id}:{interval start}` | derived (the GBA page's rule) |
-| UsageSummary | `UsageSummary` | `{UsagePoint id}:{billing period start}` | derived |
-| ElectricPowerQualitySummary | `ElectricPowerQualitySummary` | `{UsagePoint id}:{summary interval start}` | derived |
+| UsageSummary | `UsageSummary` | `{UsagePoint id}:{billing period start}:{billing period duration}` (the duration keeps a daily and a monthly summary that start together apart; PR #383 review) | derived |
+| ElectricPowerQualitySummary | `ElectricPowerQualitySummary` | `{UsagePoint id}:{summary interval start}:{summary interval duration}` (likewise) | derived |
 | LocalTimeParameters (TimeConfiguration) | `LocalTimeParameters` | the utility's time configuration key | supplied by the creator |
 | Customer | `Customer` | the utility's customer number | supplied by the creator |
 | CustomerAccount | `CustomerAccount` | `{ServiceSupplier id}:{accountId}` | stored field, qualified by its supplier |

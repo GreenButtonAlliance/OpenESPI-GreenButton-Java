@@ -261,7 +261,10 @@ class SubscriptionProvisioningServiceImplTest {
 				.doesNotHaveDuplicates();
 	}
 
-	/** #372: the same grant provisioned again keeps its ids and creates nothing (a save of an assigned id merges). */
+	/**
+	 * #372: the same grant provisioned again keeps its ids and creates nothing. The correlation-id lookup makes the
+	 * replay idempotent; without it, persisting the new Authorization would fail on its derived id (Persistable).
+	 */
 	@Test
 	void theSameCorrelationIdGivesTheSameIds() {
 		UUID upId = stubUsagePoint(customer);
@@ -333,7 +336,9 @@ class SubscriptionProvisioningServiceImplTest {
 		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("already bound to another grant");
+				.hasMessageContaining("already bound to another grant")
+				// the correlation id is the grant's id key (#372): the 400 body never echoes it (PR #383 review)
+				.hasMessageNotContaining(CORRELATION_ID);
 	}
 
 	@Test
