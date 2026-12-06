@@ -23,14 +23,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
-import org.greenbuttonalliance.espi.common.dto.usage.UsageSummaryDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.UsageSummaryMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsageSummaryRepository;
 import org.greenbuttonalliance.espi.common.service.UsageSummaryService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -49,7 +46,6 @@ import java.util.UUID;
 public class UsageSummaryServiceImpl implements UsageSummaryService {
 
     private final UsageSummaryRepository usageSummaryRepository;
-    private final UsageSummaryMapper usageSummaryMapper;
 
     @Override
     public UsageSummaryEntity findByUUID(UUID uuid) {
@@ -105,25 +101,5 @@ public class UsageSummaryServiceImpl implements UsageSummaryService {
     public void add(UsageSummaryEntity usageSummary) {
         usageSummaryRepository.save(usageSummary);
         log.info("Added usage summary: " + usageSummary.getId());
-    }
-
-    @Override
-    public UsageSummaryEntity importResource(InputStream stream) {
-        try {
-            // Use JAXB to parse XML stream to DTO
-            jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(UsageSummaryDto.class);
-            jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-            UsageSummaryDto dto = (UsageSummaryDto) unmarshaller.unmarshal(stream);
-            
-            // Convert DTO to Entity using mapper
-            UsageSummaryEntity entity = usageSummaryMapper.toEntity(dto);
-            
-            // Save and return entity
-            return usageSummaryRepository.save(entity);
-            
-        } catch (Exception e) {
-            log.error("Failed to import UsageSummary resource", e);
-            return null;
-        }
     }
 }

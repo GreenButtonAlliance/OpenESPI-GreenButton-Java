@@ -358,7 +358,8 @@ class CustodianIdGeneratorTest {
 		UUID clean = key.id().apply(generator, key.validKey());
 
 		assertThat(List.of(key.id().apply(generator, "﻿" + key.validKey() + "\t"),
-				key.id().apply(generator, " " + key.validKey() + " ")))
+				key.id().apply(generator, " " + key.validKey() + " "),
+				key.id().apply(generator, " " + key.validKey() + " ​")))
 				.containsOnly(clean);
 	}
 

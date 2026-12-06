@@ -21,7 +21,6 @@ package org.greenbuttonalliance.espi.common.service;
 
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
 
-import java.io.InputStream;
 import java.util.UUID;
 
 /**
@@ -34,7 +33,5 @@ public interface MeterReadingService {
 
 	MeterReadingEntity findById(UUID retailCustomerId, UUID usagePointId,
 						  UUID meterReadingId);
-
-	MeterReadingEntity importResource(InputStream stream);
 
 }

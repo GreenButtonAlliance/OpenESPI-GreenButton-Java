@@ -48,7 +48,5 @@ public interface TimeConfigurationService {
 	void add(TimeConfigurationEntity timeConfiguration);
 
 	void delete(TimeConfigurationEntity timeConfiguration);
- 
-	TimeConfigurationEntity importResource(InputStream stream);
 
 }

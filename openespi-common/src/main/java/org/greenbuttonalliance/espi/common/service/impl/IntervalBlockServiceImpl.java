@@ -23,14 +23,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.IntervalBlockEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
-import org.greenbuttonalliance.espi.common.dto.usage.IntervalBlockDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.IntervalBlockMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.IntervalBlockRepository;
 import org.greenbuttonalliance.espi.common.service.IntervalBlockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,7 +40,6 @@ import java.util.UUID;
 public class IntervalBlockServiceImpl implements IntervalBlockService {
 
 	private final IntervalBlockRepository intervalBlockRepository;
-	private final IntervalBlockMapper intervalBlockMapper;
 
 	@Override
 	public List<IntervalBlockEntity> findAllByMeterReadingId(UUID meterReadingId) {
@@ -109,26 +105,6 @@ public class IntervalBlockServiceImpl implements IntervalBlockService {
 	public void add(IntervalBlockEntity intervalBlock) {
 		intervalBlockRepository.save(intervalBlock);
 		log.info("Added interval block: " + intervalBlock.getId());
-	}
-
-	@Override
-	public IntervalBlockEntity importResource(InputStream stream) {
-		try {
-			// Use JAXB to parse XML stream to DTO
-			jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(IntervalBlockDto.class);
-			jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-			IntervalBlockDto dto = (IntervalBlockDto) unmarshaller.unmarshal(stream);
-			
-			// Convert DTO to Entity using mapper
-			IntervalBlockEntity entity = intervalBlockMapper.toEntity(dto);
-			
-			// Save and return entity
-			return intervalBlockRepository.save(entity);
-			
-		} catch (Exception e) {
-			log.error("Failed to import IntervalBlock resource", e);
-			return null;
-		}
 	}
 
 	@Override

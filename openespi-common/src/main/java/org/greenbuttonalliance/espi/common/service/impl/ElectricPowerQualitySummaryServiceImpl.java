@@ -22,14 +22,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.ElectricPowerQualitySummaryEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
-import org.greenbuttonalliance.espi.common.dto.usage.ElectricPowerQualitySummaryDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.ElectricPowerQualitySummaryMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.ElectricPowerQualitySummaryRepository;
 import org.greenbuttonalliance.espi.common.service.ElectricPowerQualitySummaryService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,7 +40,6 @@ public class ElectricPowerQualitySummaryServiceImpl implements
 		ElectricPowerQualitySummaryService {
 
 	private final ElectricPowerQualitySummaryRepository electricPowerQualitySummaryRepository;
-	private final ElectricPowerQualitySummaryMapper electricPowerQualitySummaryMapper;
 
 	@Override
 	public ElectricPowerQualitySummaryEntity findByUUID(UUID uuid) {
@@ -106,25 +102,5 @@ public class ElectricPowerQualitySummaryServiceImpl implements
 	public void add(ElectricPowerQualitySummaryEntity electricPowerQualitySummary) {
 		electricPowerQualitySummaryRepository.save(electricPowerQualitySummary);
 		log.info("Added electric power quality summary: " + electricPowerQualitySummary.getId());
-	}
-
-	@Override
-	public ElectricPowerQualitySummaryEntity importResource(InputStream stream) {
-		try {
-			// Use JAXB to parse XML stream to DTO
-			jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(ElectricPowerQualitySummaryDto.class);
-			jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-			ElectricPowerQualitySummaryDto dto = (ElectricPowerQualitySummaryDto) unmarshaller.unmarshal(stream);
-			
-			// Convert DTO to Entity using mapper
-			ElectricPowerQualitySummaryEntity entity = electricPowerQualitySummaryMapper.toEntity(dto);
-			
-			// Save and return entity
-			return electricPowerQualitySummaryRepository.save(entity);
-			
-		} catch (Exception e) {
-			log.error("Failed to import ElectricPowerQualitySummary resource", e);
-			return null;
-		}
 	}
 }

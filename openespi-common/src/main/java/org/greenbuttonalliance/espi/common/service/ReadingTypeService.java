@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service;
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.ReadingTypeEntity;
 
-import java.io.InputStream;
 import java.util.UUID;
 
 public interface ReadingTypeService {
@@ -44,7 +43,5 @@ public interface ReadingTypeService {
 	void add(ReadingTypeEntity readingType);
 
 	void delete(ReadingTypeEntity readingType);
-
-	ReadingTypeEntity importResource(InputStream stream);
 
 }

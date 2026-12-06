@@ -25,14 +25,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
-import org.greenbuttonalliance.espi.common.dto.usage.UsagePointDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.UsagePointMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.service.UsagePointService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -50,7 +47,6 @@ import java.util.UUID;
 public class UsagePointServiceImpl implements UsagePointService {
 
 	private final UsagePointRepository usagePointRepository;
-	private final UsagePointMapper usagePointMapper;
 
 
 	@Override
@@ -158,26 +154,6 @@ public class UsagePointServiceImpl implements UsagePointService {
 	public void delete(UsagePointEntity usagePoint) {
 		usagePointRepository.deleteById(usagePoint.getId());
 		log.info("Deleted usage point: " + usagePoint.getId());
-	}
-
-	@Override
-	public UsagePointEntity importResource(InputStream stream) {
-		try {
-			// Use JAXB to parse XML stream to DTO
-			jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(UsagePointDto.class);
-			jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-			UsagePointDto dto = (UsagePointDto) unmarshaller.unmarshal(stream);
-			
-			// Convert DTO to Entity using mapper
-			UsagePointEntity entity = usagePointMapper.toEntity(dto);
-			
-			// Save and return entity
-			return usagePointRepository.save(entity);
-			
-		} catch (Exception e) {
-			log.error("Failed to import UsagePoint resource", e);
-			return null;
-		}
 	}
 
 	// Legacy methods removed - incompatible with Spring Boot 3.5

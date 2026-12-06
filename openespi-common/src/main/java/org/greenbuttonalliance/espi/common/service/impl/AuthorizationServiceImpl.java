@@ -22,8 +22,6 @@ package org.greenbuttonalliance.espi.common.service.impl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
-import org.greenbuttonalliance.espi.common.dto.usage.AuthorizationDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.AuthorizationMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.service.AuthorizationService;
@@ -31,7 +29,6 @@ import org.greenbuttonalliance.espi.common.service.DtoExportService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,7 +43,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	private final AuthorizationRepository authorizationRepository;
 	private final UsagePointRepository usagePointRepository;
 	private final DtoExportService dtoExportService;
-	private final AuthorizationMapper authorizationMapper;
 
 	@Override
 	public List<AuthorizationEntity> findAllByRetailCustomerId(UUID retailCustomerId) {
@@ -137,27 +133,6 @@ public class AuthorizationServiceImpl implements AuthorizationService {
 	public void delete(AuthorizationEntity authorization) {
 		authorizationRepository.deleteById(authorization.getId());
 		log.info("Deleted authorization: " + authorization.getId());
-	}
-
-	// import-exportResource services
-	@Override
-	public AuthorizationEntity importResource(InputStream stream) {
-		try {
-			// Use JAXB to parse XML stream to DTO
-			jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(AuthorizationDto.class);
-			jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-			AuthorizationDto dto = (AuthorizationDto) unmarshaller.unmarshal(stream);
-			
-			// Convert DTO to Entity using mapper
-			AuthorizationEntity entity = authorizationMapper.toEntity(dto);
-			
-			// Save and return entity
-			return authorizationRepository.save(entity);
-			
-		} catch (Exception e) {
-			log.error("Failed to import Authorization resource", e);
-			return null;
-		}
 	}
 
 	@Override

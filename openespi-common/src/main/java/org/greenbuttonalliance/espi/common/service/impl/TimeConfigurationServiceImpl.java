@@ -105,21 +105,4 @@ public class TimeConfigurationServiceImpl implements TimeConfigurationService {
 		timeConfigurationRepository.deleteById(timeConfiguration.getId());
 	}
 
-	@Override
-	public TimeConfigurationEntity importResource(InputStream stream) {
-		try {
-			// TODO: Implement modern JAXB import pattern using DTOs
-			// Similar to other modernized services:
-			// 1. Create JAXBContext for TimeConfigurationDto
-			// 2. Unmarshal stream to DTO
-			// 3. Use mapper to convert DTO to entity
-			// 4. Save and return entity
-			log.info("TimeConfiguration import using legacy method - needs modern DTO implementation");
-			return null;
-		} catch (Exception e) {
-			log.error("Failed to import TimeConfiguration resource: " + e.getMessage(), e);
-			return null;
-		}
-	}
-
 }
