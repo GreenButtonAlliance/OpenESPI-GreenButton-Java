@@ -352,10 +352,11 @@ public class TestDataBuilders {
      * time the builders here and in {@link BaseRepositoryTest} generate goes through this method, so that data is the
      * same on every machine (test times taken from {@code now()} elsewhere are not covered yet: #394):
      * <ul>
-     *   <li>The platform clock's precision differs by OS (Linux and macOS can give nanosecond or microsecond
-     *   fractions, Windows' clock is coarser), and the database rounds or truncates fractions to its column's
-     *   precision, so a time with a fraction could compare equal to the stored value on one OS and not on another.
-     *   Whole seconds also match ESPI {@code TimeType} (epoch seconds).</li>
+     *   <li>The database rounds or truncates a fraction of a second to its column's precision (microseconds for
+     *   {@code TIMESTAMP(6)}, other precisions in H2 or MySQL), so a time with a finer fraction does not compare
+     *   equal to the value read back. How fine the clock's fraction is also differs by platform and JDK, so such a
+     *   test can pass on one machine and fail on another. Whole seconds also match ESPI {@code TimeType} (epoch
+     *   seconds).</li>
      *   <li>Local date-times are taken in UTC, never the JVM's default zone, which differs by machine.</li>
      * </ul>
      *
@@ -404,7 +405,7 @@ public class TestDataBuilders {
         agreement.setId(TestIds.unique("CustomerAgreement"));
         agreement.setDescription(faker.lorem().sentence(4, 8));
         agreement.setType("Service Agreement");
-        agreement.setSignDate(randomPastInstant(365, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC));
+        agreement.setSignDate(randomOffsetDateTime());
         agreement.setIsPrePay(false);
         agreement.setCurrency("USD");
         agreement.setAgreementId("AGR-" + faker.number().digits(10));
