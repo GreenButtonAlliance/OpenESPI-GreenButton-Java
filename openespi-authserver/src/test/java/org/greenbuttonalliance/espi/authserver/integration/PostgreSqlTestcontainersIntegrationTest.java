@@ -115,8 +115,9 @@ class PostgreSqlTestcontainersIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        // Clean up the clients these tests create (ids "test-..."). The V3 seed client
-        // test-development-client shares the prefix and has metrics and consent rows, so it is kept (#152).
+        // Clean up the clients these tests create (ids "test-..."). test-development-client, a former V3 demo
+        // client, shares the prefix and is left alone, so that v3RegistersNoneOfItsFormerDemoClients still fails
+        // if a migration registers it again (GHSA-3cmg-wcwf-cfx7).
         String createdByTests = "SELECT id FROM oauth2_registered_client"
                 + " WHERE id LIKE 'test-%' AND id <> 'test-development-client'";
         // Since V11 (#344 review) the database deletes every row that refers to a client with it, so a
@@ -583,6 +584,34 @@ class PostgreSqlTestcontainersIntegrationTest {
             // Then
             assertThat(dcAdminCount).isEqualTo(1);
             assertThat(thirdPartyCount).isEqualTo(1);
+        }
+
+        /**
+         * GHSA-3cmg-wcwf-cfx7: V3_0_0 used to register five demo clients with published {noop} secrets, and
+         * sample rows for them; it registers none of them now. (The clients seeded in code are governed by
+         * espi.authserver.seed.demo-clients, which this test profile turns on, so the check is for V3_0_0's
+         * clients, secrets and rows; a general check of stored secrets is GHSA-4h4v-hh24-64hj's startup guard.)
+         */
+        @Test
+        @DisplayName("V3 registers none of its former demo clients, their published secrets or sample rows")
+        void v3RegistersNoneOfItsFormerDemoClients() {
+            String demoClients = "'green_button_connect_mydata', 'utility_admin_portal', 'third_party_admin_portal',"
+                    + " 'mobile_espi_customer_app', 'test_development_client'";
+
+            assertThat(List.of(
+                    "SELECT COUNT(*) FROM oauth2_registered_client WHERE client_secret IN ("
+                            + "'{noop}gbconnect_secret_2024', '{noop}utility_admin_secret_secure',"
+                            + " '{noop}tp_admin_secret_secure', '{noop}test_secret_dev_only')",
+                    "SELECT COUNT(*) FROM oauth2_registered_client WHERE client_id IN (" + demoClients + ")",
+                    "SELECT COUNT(*) FROM espi_application_info WHERE client_id IN (" + demoClients + ")",
+                    "SELECT COUNT(*) FROM oauth2_client_metrics WHERE client_id IN (" + demoClients + ")",
+                    "SELECT COUNT(*) FROM oauth2_audit_log WHERE event_type = 'client_registration'"
+                            + " AND client_id IN (" + demoClients + ")",
+                    "SELECT COUNT(*) FROM oauth2_consent_details"
+                            + " WHERE consent_id IN ('consent_001_gb_connect', 'consent_002_mobile_app')"))
+                    .allSatisfy(sql -> assertThat(jdbcTemplate.queryForObject(sql, Integer.class))
+                            .as(sql)
+                            .isZero());
         }
     }
 
