@@ -98,7 +98,7 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
         ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
         app.setDescription("Test Application Information");
         app.setClientId("test-client-" + faker.number().digits(8));
-        app.setClientSecret(faker.internet().password());
+        app.setClientSecret(faker.credentials().password());
         app.setDataCustodianId("test-datacustodian-" + faker.number().digits(8));
         
         Set<GrantType> grantTypes = new HashSet<>();

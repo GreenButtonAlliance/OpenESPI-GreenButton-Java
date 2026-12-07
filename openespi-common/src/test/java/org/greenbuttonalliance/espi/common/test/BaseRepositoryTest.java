@@ -77,8 +77,7 @@ public abstract class BaseRepositoryTest {
      * @return Random OffsetDateTime
      */
     protected OffsetDateTime randomOffsetDateTime() {
-        return faker.date().past(365, java.util.concurrent.TimeUnit.DAYS).toInstant()
-                .atOffset(java.time.ZoneOffset.UTC);
+        return TestDataBuilders.randomOffsetDateTime();
     }
 
     /**
@@ -87,8 +86,7 @@ public abstract class BaseRepositoryTest {
      * @return Random LocalDateTime
      */
     protected LocalDateTime randomLocalDateTime() {
-        return faker.date().past(365, java.util.concurrent.TimeUnit.DAYS).toInstant()
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        return TestDataBuilders.randomLocalDateTime();
     }
 
     /**

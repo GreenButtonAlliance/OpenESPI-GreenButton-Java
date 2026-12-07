@@ -27,9 +27,11 @@ import org.greenbuttonalliance.espi.common.domain.customer.enums.CustomerKind;
 import org.greenbuttonalliance.espi.common.domain.usage.*;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -78,8 +80,7 @@ public class TestDataBuilders {
         StatementEntity statement = new StatementEntity();
         statement.setId(TestIds.unique("Statement"));
         statement.setDescription(faker.lorem().sentence(3, 8));
-        statement.setIssueDateTime(OffsetDateTime.from(faker.timeAndDate().
-                past(30, java.util.concurrent.TimeUnit.DAYS).atOffset(ZoneOffset.UTC)));
+        statement.setIssueDateTime(randomPastInstant(30, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC));
         return statement;
     }
 
@@ -138,7 +139,7 @@ public class TestDataBuilders {
         // Add basic DateTimeInterval
         DateTimeInterval interval = new DateTimeInterval();
         interval.setDuration(3600L); // 1 hour
-        interval.setStart(faker.timeAndDate().past(7, java.util.concurrent.TimeUnit.DAYS).getEpochSecond());
+        interval.setStart(randomPastInstant(7, ChronoUnit.DAYS).getEpochSecond());
         intervalBlock.setInterval(interval);
         
         return intervalBlock;
@@ -164,7 +165,7 @@ public class TestDataBuilders {
         // Add basic DateTimeInterval for time period
         DateTimeInterval timePeriod = new DateTimeInterval();
         timePeriod.setDuration(900L); // 15 minutes
-        timePeriod.setStart(faker.timeAndDate().past(1, java.util.concurrent.TimeUnit.DAYS).getEpochSecond());
+        timePeriod.setStart(randomPastInstant(1, ChronoUnit.DAYS).getEpochSecond());
         intervalReading.setTimePeriod(timePeriod);
         
         return intervalReading;
@@ -336,16 +337,33 @@ public class TestDataBuilders {
      * Creates a random OffsetDateTime for testing.
      */
     public static OffsetDateTime randomOffsetDateTime() {
-        return faker.timeAndDate().past(365, java.util.concurrent.TimeUnit.DAYS)
-                .atOffset(java.time.ZoneOffset.UTC);
+        return randomPastInstant(365, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC);
     }
 
     /**
-     * Creates a random LocalDateTime for testing.
+     * Creates a random LocalDateTime for testing, in UTC.
      */
     public static LocalDateTime randomLocalDateTime() {
-        return faker.timeAndDate().past(365, java.util.concurrent.TimeUnit.DAYS)
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        return LocalDateTime.ofInstant(randomPastInstant(365, ChronoUnit.DAYS), ZoneOffset.UTC);
+    }
+
+    /**
+     * A random instant within the given period before now, truncated to whole seconds (#392). Every generated test
+     * time goes through this method, so test data is the same on every machine:
+     * <ul>
+     *   <li>The platform clock's precision differs by OS (Linux and macOS can give nanosecond or microsecond
+     *   fractions, Windows' clock is coarser), and the database rounds or truncates fractions to its column's
+     *   precision, so a time with a fraction could compare equal to the stored value on one OS and not on another.
+     *   Whole seconds also match ESPI {@code TimeType} (epoch seconds).</li>
+     *   <li>Local date-times are taken in UTC, never the JVM's default zone, which differs by machine.</li>
+     * </ul>
+     *
+     * @param amount how far back at most
+     * @param unit   the unit of {@code amount}
+     * @return a past instant with no fractional second
+     */
+    public static Instant randomPastInstant(long amount, ChronoUnit unit) {
+        return faker.timeAndDate().past(amount, unit).truncatedTo(ChronoUnit.SECONDS);
     }
 
     /**

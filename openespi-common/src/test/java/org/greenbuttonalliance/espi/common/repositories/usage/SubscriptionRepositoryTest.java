@@ -100,7 +100,7 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
         }
         app.setClientId(clientId);
 
-        app.setClientSecret(faker.internet().password());
+        app.setClientSecret(faker.credentials().password());
 
         // Ensure dataCustodianId meets validation constraints (2-64 chars if present)
         String dataCustodianId = "test-datacustodian-" + faker.number().digits(6);
