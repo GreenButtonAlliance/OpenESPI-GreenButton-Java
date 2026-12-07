@@ -152,9 +152,18 @@ class CustodianIdGeneratorTest {
 	private static final UUID PARENT_B = UUID.fromString("075c075d-bb6e-5b25-80dc-adae84ee69ba");
 	private static final long START = 1735689600L;
 
-	/** A method whose key the utility supplies: its field name, the call, and a valid key. */
-	private record SuppliedKey(String field, BiFunction<CustodianIdGenerator, String, UUID> id, String validKey,
-							   boolean nullAllowed) {
+	/**
+	 * A method whose key the utility supplies: a label naming the method in test reports, its field name,
+	 * the call, and a valid key.
+	 */
+	private record SuppliedKey(String label, String field, BiFunction<CustodianIdGenerator, String, UUID> id,
+							   String validKey, boolean nullAllowed) {
+
+		SuppliedKey(String field, BiFunction<CustodianIdGenerator, String, UUID> id, String validKey,
+					boolean nullAllowed) {
+			this(field, field, id, validKey, nullAllowed);
+		}
+
 		/** The longest key accepted: the column length where the key is stored in a longer column. */
 		int maxLength() {
 			return switch (field) {
@@ -166,7 +175,7 @@ class CustodianIdGeneratorTest {
 
 		@Override
 		public String toString() {
-			return field;
+			return label;
 		}
 	}
 
@@ -177,17 +186,18 @@ class CustodianIdGeneratorTest {
 				new SuppliedKey("servicePointKey", CustodianIdGenerator::usagePointId, "sp-1", false),
 				new SuppliedKey("readingTypeKey", CustodianIdGenerator::readingTypeId, "rt-1", false),
 				new SuppliedKey("channelKey", (g, k) -> g.meterReadingId(PARENT_A, k), "channel-1", false),
-				new SuppliedKey("seriesKey", (g, k) -> g.usageSummaryId(PARENT_A, k, START), "billing", false),
-				new SuppliedKey("seriesKey", (g, k) -> g.electricPowerQualitySummaryId(PARENT_A, k, START), "epqs-daily",
-						false),
+				new SuppliedKey("seriesKey (UsageSummary)", "seriesKey",
+						(g, k) -> g.usageSummaryId(PARENT_A, k, START), "billing", false),
+				new SuppliedKey("seriesKey (ElectricPowerQualitySummary)", "seriesKey",
+						(g, k) -> g.electricPowerQualitySummaryId(PARENT_A, k, START), "epqs-daily", false),
 				new SuppliedKey("timeConfigurationKey", CustodianIdGenerator::localTimeParametersId, "tz-1", false),
 				new SuppliedKey("customerNumber", CustodianIdGenerator::customerId, "cust-1", false),
 				new SuppliedKey("supplierKey", CustodianIdGenerator::serviceSupplierId, "eia:12345", false),
 				new SuppliedKey("accountId", (g, k) -> g.customerAccountId(PARENT_B, k), "acct-1", false),
 				new SuppliedKey("agreementId", (g, k) -> g.customerAgreementId(PARENT_B, k), "agr-1", false),
 				new SuppliedKey("locationKey", CustodianIdGenerator::serviceLocationId, "premise-1", false),
-				new SuppliedKey("deviceId", CustodianIdGenerator::meterId, "dev-1", false),
-				new SuppliedKey("deviceId", CustodianIdGenerator::endDeviceId, "dev-1", false),
+				new SuppliedKey("deviceId (Meter)", "deviceId", CustodianIdGenerator::meterId, "dev-1", false),
+				new SuppliedKey("deviceId (EndDevice)", "deviceId", CustodianIdGenerator::endDeviceId, "dev-1", false),
 				new SuppliedKey("mappingKey", CustodianIdGenerator::programDateIdMappingsId, "pdim-1", false),
 				new SuppliedKey("registrationId", (g, k) -> g.clientAuthorizationId(k, "alice"), "reg-1", false),
 				new SuppliedKey("principalName", (g, k) -> g.clientAuthorizationId("reg-1", k), "alice", true));
@@ -404,6 +414,12 @@ class CustodianIdGeneratorTest {
 		assertThat(calls).allSatisfy((field, call) -> assertThatIllegalArgumentException()
 				.isThrownBy(call)
 				.withMessageContaining(field));
+		assertThat(List.<ThrowingCallable>of(
+				() -> generator.usageSummaryId(null, "billing", START),
+				() -> generator.electricPowerQualitySummaryId(null, "epqs-daily", START)))
+				.allSatisfy(call -> assertThatIllegalArgumentException()
+						.isThrownBy(call)
+						.withMessageContaining("usagePointId"));
 	}
 
 	@Test

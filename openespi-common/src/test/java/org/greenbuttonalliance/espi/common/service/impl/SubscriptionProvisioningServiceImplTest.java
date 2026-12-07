@@ -39,6 +39,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -327,7 +329,8 @@ class SubscriptionProvisioningServiceImplTest {
 	}
 
 	@Test
-	void correlationIdBoundToAnotherClient_isRejected() {
+	@ExtendWith(OutputCaptureExtension.class)
+	void correlationIdBoundToAnotherClient_isRejected(CapturedOutput output) {
 		AuthorizationEntity other = new AuthorizationEntity(customer, application, "FB=4_5_15");
 		other.setId(UUID.randomUUID());
 		other.setThirdParty("someone-else");
@@ -339,6 +342,13 @@ class SubscriptionProvisioningServiceImplTest {
 				.hasMessageContaining("already bound to another grant")
 				// the correlation id is the grant's id key (#372): the 400 body never echoes it (PR #383 review)
 				.hasMessageNotContaining(CORRELATION_ID);
+		// the warn keeps it as the AS-to-DC trace id, names the stored Authorization and what differed,
+		// and never logs the received client_id (PR #383 review)
+		assertThat(output.getOut())
+				.contains("correlation_id=" + CORRELATION_ID)
+				.contains("authorization " + other.getId())
+				.contains("clientMismatch=true, customerMismatch=false")
+				.doesNotContain(CLIENT_ID);
 	}
 
 	@Test
