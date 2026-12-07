@@ -21,6 +21,7 @@ package org.greenbuttonalliance.espi.common.service.impl;
 
 import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.service.BaseExportService;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +38,10 @@ import java.util.Set;
  */
 @Service("meterReadingExportService")
 public class MeterReadingExportService extends BaseExportService {
+
+    public MeterReadingExportService(CustodianIdGenerator ids) {
+        super(ids);
+    }
 
     private static final String ATOM_NAMESPACE = "http://www.w3.org/2005/Atom";
     private static final String ESPI_NAMESPACE = "http://naesb.org/espi";

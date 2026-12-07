@@ -22,6 +22,7 @@ import jakarta.validation.ConstraintViolation;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.*;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -78,7 +79,7 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
      * subscription must reference.
      */
     private AuthorizationEntity createAndSaveAuthorization() {
-        AuthorizationEntity auth = new AuthorizationEntity();
+        AuthorizationEntity auth = TestIds.withUniqueId(new AuthorizationEntity());
         auth.setAccessToken("token-" + faker.internet().uuid());
         auth.setStatus(AuthorizationEntity.STATUS_ACTIVE);
         return authorizationRepository.save(auth);
@@ -88,7 +89,7 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
      * Creates a valid ApplicationInformationEntity for testing.
      */
     private ApplicationInformationEntity createValidApplicationInformation() {
-        ApplicationInformationEntity app = new ApplicationInformationEntity();
+        ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
         app.setDescription("Test Application Information");
 
         // Ensure clientId meets validation constraints (2-64 chars, @NotEmpty) and is unique
@@ -335,7 +336,7 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
             ApplicationInformationEntity app = createValidApplicationInformation();
             ApplicationInformationEntity savedApp = applicationInformationRepository.save(app);
 
-            AuthorizationEntity auth = new AuthorizationEntity();
+            AuthorizationEntity auth = TestIds.withUniqueId(new AuthorizationEntity());
             auth.setDescription("Test Authorization for Subscription");
             auth.setAccessToken("test-token-" + faker.internet().uuid());
             auth.setStatus(AuthorizationEntity.STATUS_ACTIVE);
@@ -483,7 +484,7 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
             ApplicationInformationEntity app = createValidApplicationInformation();
             ApplicationInformationEntity savedApp = applicationInformationRepository.save(app);
 
-            AuthorizationEntity auth = new AuthorizationEntity();
+            AuthorizationEntity auth = TestIds.withUniqueId(new AuthorizationEntity());
             auth.setDescription("Full Relationship Authorization");
             auth.setAccessToken("full-token-" + faker.internet().uuid());
             auth.setStatus(AuthorizationEntity.STATUS_ACTIVE);
@@ -666,7 +667,7 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
             assertThat(subscription.isActive()).isFalse();
 
             // Add active authorization
-            AuthorizationEntity auth = new AuthorizationEntity();
+            AuthorizationEntity auth = TestIds.withUniqueId(new AuthorizationEntity());
             auth.setStatus(AuthorizationEntity.STATUS_ACTIVE);
             subscription.setAuthorization(auth);
 

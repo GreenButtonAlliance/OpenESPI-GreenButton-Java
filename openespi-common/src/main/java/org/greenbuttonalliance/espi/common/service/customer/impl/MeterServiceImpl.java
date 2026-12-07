@@ -23,7 +23,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.customer.entity.MeterEntity;
 import org.greenbuttonalliance.espi.common.repositories.customer.MeterRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.greenbuttonalliance.espi.common.service.customer.MeterService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,21 +43,14 @@ import java.util.UUID;
 public class MeterServiceImpl implements MeterService {
 
     private final MeterRepository repository;
-    private final EspiIdGeneratorService idGenerator;
 
     @Override
     @Transactional
     public MeterEntity save(MeterEntity meter) {
+        // #372: the creator derives the id from the utility's device id (CustodianIdGenerator.meterId), not the
+        // serial number, which repeats across manufacturers
         if (meter.getId() == null) {
-            // ❌ NO random UUID fallback - ESPI requires UUID v5
-            if (meter.getSerialNumber() == null) {
-                throw new IllegalArgumentException(
-                    "SerialNumber is required for Meter UUID generation");
-            }
-            UUID deterministicId = idGenerator.generateEntityId(
-                "Meter", meter.getSerialNumber());
-            meter.setId(deterministicId);
-            log.debug("Generated UUID v5 for Meter: {}", deterministicId);
+            throw new IllegalArgumentException("Meter id is required: derive it with CustodianIdGenerator (#372)");
         }
         return repository.save(meter);
     }

@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ProgramDateIdM
 import org.greenbuttonalliance.espi.common.domain.customer.entity.ProgramDateIdMappingsEntity;
 import org.greenbuttonalliance.espi.common.domain.customer.enums.ProgramDateKind;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -229,7 +230,7 @@ class ProgramDateIdMappingsRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle null embedded object")
         void shouldHandleNullEmbeddedObject() {
             // Arrange
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setDescription("No embedded mapping");
             entity.setProgramDateIdMapping(null);
 
@@ -334,7 +335,7 @@ class ProgramDateIdMappingsRepositoryTest extends BaseRepositoryTest {
                 "Test program enrollment"
         );
 
-        ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+        ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
         entity.setProgramDateIdMapping(mapping);
         return entity;
     }

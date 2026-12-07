@@ -252,6 +252,13 @@ Spring Boot JARs (Thymeleaf views, embedded Tomcat). Each exposes `/actuator/hea
 `liveness` and `readiness` groups) for orchestrators; other actuator endpoints require an admin
 access token.
 
+### Resource ids (required settings)
+The Data Custodian and the Third Party refuse to start without `ESPI_IDS_CUSTODIAN_DOMAIN` (a bare host
+name, such as `datacustodian.example.com`) and `ESPI_IDS_NAME_SECRET` (at least 32 characters). Every ESPI
+resource id is a UUID v5 built from them and a business key (#368, #372). **Both are permanent once ids
+are published:** changing either changes every id, so a Third Party would see every resource as new. Keep
+the secret in a secrets store and never rotate it.
+
 ### Container images
 ```bash
 # OCI image via Cloud Native Buildpacks (what the release workflow uses for the Data Custodian)

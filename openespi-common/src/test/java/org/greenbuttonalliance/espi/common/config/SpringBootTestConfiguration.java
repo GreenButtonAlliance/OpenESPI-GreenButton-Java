@@ -18,11 +18,9 @@
 
 package org.greenbuttonalliance.espi.common.config;
 
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
 import org.springframework.oxm.jaxb.Jaxb2Marshaller;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
@@ -45,14 +43,6 @@ import java.util.Map;
 })
 public class SpringBootTestConfiguration {
 
-    /**
-     * ESPI ID generator service for deterministic UUID5 generation.
-     */
-    @Bean
-    @Primary
-    public EspiIdGeneratorService espiIdGeneratorService() {
-        return new EspiIdGeneratorService();
-    }
 
     /**
      * JAXB marshaller for domain objects.

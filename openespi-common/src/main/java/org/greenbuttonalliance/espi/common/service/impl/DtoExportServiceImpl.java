@@ -24,21 +24,17 @@ import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Marshaller;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.dto.atom.AtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.atom.AtomFeedDto;
 import org.greenbuttonalliance.espi.common.dto.atom.UsageAtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.atom.CustomerAtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.usage.UsagePointDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.UsagePointMapper;
-import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.service.DtoExportService;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.OffsetDateTime;
 import java.util.*;
 
 /**
@@ -49,73 +45,13 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DtoExportServiceImpl implements DtoExportService {
 
-    private final UsagePointRepository usagePointRepository;
-    private final UsagePointMapper usagePointMapper;
-    private final org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService espiIdGeneratorService;
+    // #372: the usage point export and createAtomFeed / createAtomEntry (random feed ids, time-salted entry ids)
+    // had no caller and were removed; feeds and entries are built by the export services (BaseExportService)
 
     private final String XML_HEADER = """
             <?xml version="1.0" encoding="UTF-8"?>
             <?xml-stylesheet type="text/xsl" href="GreenButtonDataStyleSheet.xslt"?>
             """;
-
-    @Override
-    public void exportUsagePointEntry(UUID usagePointId, OutputStream stream) {
-        Optional<UsagePointEntity> entity = usagePointRepository.findById(usagePointId);
-        if (entity.isPresent()) {
-            exportUsagePointEntry(entity.get(), stream);
-        } else {
-            log.warn("Usage point not found: " + usagePointId);
-        }
-    }
-
-    @Override
-    public void exportUsagePointsFeedByIds(List<UUID> usagePointIds, OutputStream stream) {
-        List<UsagePointEntity> entities = new ArrayList<>();
-        for (UUID id : usagePointIds) {
-            usagePointRepository.findById(id).ifPresent(entities::add);
-        }
-        exportUsagePointsFeed(entities, stream);
-    }
-
-    @Override
-    public void exportUsagePointEntry(UsagePointEntity usagePoint, OutputStream stream) {
-        try {
-            // Convert entity to DTO
-            UsagePointDto dto = usagePointMapper.toDto(usagePoint);
-            
-            // Create Atom entry
-            AtomEntryDto entry = createAtomEntry("Usage Point " + usagePoint.getId(), dto);
-            
-            // Export as XML
-            exportDto(entry, stream);
-            
-        } catch (Exception e) {
-            log.error("Failed to export usage point entry: " + e.getMessage(), e);
-        }
-    }
-
-    @Override
-    public void exportUsagePointsFeed(List<UsagePointEntity> usagePoints, OutputStream stream) {
-        try {
-            List<AtomEntryDto> entries = new ArrayList<>();
-            
-            // Convert each entity to DTO and create entry
-            for (UsagePointEntity entity : usagePoints) {
-                UsagePointDto dto = usagePointMapper.toDto(entity);
-                AtomEntryDto entry = createAtomEntry("Usage Point " + entity.getId(), dto);
-                entries.add(entry);
-            }
-            
-            // Create feed
-            AtomFeedDto feed = createAtomFeed("Usage Points", entries);
-            
-            // Export as XML
-            exportDto(feed, stream);
-            
-        } catch (Exception e) {
-            log.error("Failed to export usage points feed: " + e.getMessage(), e);
-        }
-    }
 
     @Override
     public void exportDto(Object dto, OutputStream stream) {
@@ -301,44 +237,5 @@ public class DtoExportServiceImpl implements DtoExportService {
         marshaller.setProperty(Marshaller.JAXB_FRAGMENT, false);
 
         return marshaller;
-    }
-
-    @Override
-    public AtomFeedDto createAtomFeed(String title, List<AtomEntryDto> entries) {
-        OffsetDateTime now = OffsetDateTime.now();
-        
-        return new AtomFeedDto(
-            UUID.randomUUID().toString(),  // id
-            title,                         // title
-            now,                          // updated (a feed has no published)
-            null,                         // links
-            entries                       // entries
-        );
-    }
-
-    @Override
-    public AtomEntryDto createAtomEntry(String title, Object resource) {
-        java.time.LocalDateTime localDateTime = java.time.LocalDateTime.now()
-            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
-        java.time.OffsetDateTime now = localDateTime.atOffset(java.time.ZoneOffset.UTC)
-            .toZonedDateTime().toOffsetDateTime();
-
-        // Generate a UUID5 using title and resource type as the base
-        // Using the subscription pattern: combine title + resource class + timestamp for uniqueness
-        String resourceType = resource.getClass().getSimpleName();
-        UUID uuid5 = espiIdGeneratorService.generateSubscriptionId(resourceType, title);
-
-        String entryId = "urn:uuid:" + uuid5.toString();
-
-        // Determine which AtomEntry subclass to use based on resource package
-        // Per NAESB ESPI standard, usage and customer domains are mutually exclusive
-        String packageName = resource.getClass().getPackage().getName();
-        if (packageName.contains(".dto.customer")) {
-            // Customer domain resource -> CustomerAtomEntryDto (declares xmlns:cust only)
-            return new CustomerAtomEntryDto(entryId, title, now, now, null, resource);
-        } else {
-            // Usage domain resource -> UsageAtomEntryDto (declares xmlns:espi only)
-            return new UsageAtomEntryDto(entryId, title, now, now, null, resource);
-        }
     }
 }

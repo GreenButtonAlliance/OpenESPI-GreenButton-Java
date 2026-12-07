@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.entity.ProgramDateIdM
 import org.greenbuttonalliance.espi.common.domain.customer.enums.ProgramDateKind;
 import org.greenbuttonalliance.espi.common.repositories.customer.ProgramDateIdMappingsRepository;
 import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
                     "Test note for PostgreSQL termination without financial impact"
             );
 
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setDescription("PostgreSQL Integration Test");
             entity.setProgramDateIdMapping(mapping);
 
@@ -98,7 +99,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
                     "Original PostgreSQL Name",
                     "Original PostgreSQL Note"
             );
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setProgramDateIdMapping(originalMapping);
             entity.setDescription("Original PostgreSQL Description");
             ProgramDateIdMappingsEntity savedEntity = repository.save(entity);
@@ -138,7 +139,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
         @DisplayName("Should delete program date ID mappings")
         void shouldDeleteProgramDateIdMappings() {
             // Arrange
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setProgramDateIdMapping(new ProgramDateIdMapping(
                     ProgramDateKind.CUST_DR_PROGRAM_DE_ENROLLMENT_DATE,
                     "DELETE-POSTGRES",
@@ -220,7 +221,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
                         "PostgreSQL Test " + kind.name(),
                         "PostgreSQL note for " + kind.name()
                 );
-                ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+                ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
                 entity.setProgramDateIdMapping(mapping);
 
                 // Act
@@ -242,7 +243,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
         @DisplayName("Should handle null embedded object")
         void shouldHandleNullEmbeddedObject() {
             // Arrange
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setDescription("PostgreSQL Null Embedded Object Test");
             entity.setProgramDateIdMapping(null);
 
@@ -266,7 +267,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
             mapping.setCode("PG-PARTIAL-CODE");
             // Leave name and note as null
 
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setProgramDateIdMapping(mapping);
 
             // Act
@@ -294,7 +295,7 @@ class ProgramDateIdMappingsPostgreSQLIntegrationTest extends AbstractPostgreSqlI
                 "PostgreSQL Test " + kind.name(),
                 "PostgreSQL note for " + code
         );
-        ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+        ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
         entity.setProgramDateIdMapping(mapping);
         return entity;
     }

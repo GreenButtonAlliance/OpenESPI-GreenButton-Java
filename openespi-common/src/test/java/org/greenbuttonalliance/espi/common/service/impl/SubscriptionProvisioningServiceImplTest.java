@@ -24,18 +24,23 @@ import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInforma
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
+import org.greenbuttonalliance.espi.common.ids.SubscriptionKind;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -66,9 +71,7 @@ class SubscriptionProvisioningServiceImplTest {
 	@Mock private ApplicationInformationRepository applicationInformationRepository;
 	@Mock private RetailCustomerRepository retailCustomerRepository;
 	@Mock private UsagePointRepository usagePointRepository;
-	@Mock private EspiIdGeneratorService idGeneratorService;
 
-	@InjectMocks
 	private SubscriptionProvisioningServiceImpl service;
 
 	private RetailCustomerEntity customer;
@@ -76,6 +79,8 @@ class SubscriptionProvisioningServiceImplTest {
 
 	@BeforeEach
 	void setUp() {
+		service = new SubscriptionProvisioningServiceImpl(authorizationRepository, applicationInformationRepository,
+				retailCustomerRepository, usagePointRepository, TestIds.GENERATOR);
 		ReflectionTestUtils.setField(service, "resourceBaseUri", BASE_URI);
 
 		customer = new RetailCustomerEntity(CUSTOMER_ID, "1000123", "customer", "Retail", "Customer", null, null);
@@ -84,8 +89,6 @@ class SubscriptionProvisioningServiceImplTest {
 		application.setId(UUID.randomUUID());
 		application.setClientId(CLIENT_ID);
 
-		when(idGeneratorService.generateSubscriptionId(anyString(), anyString()))
-				.thenAnswer(invocation -> UUID.randomUUID());
 		when(authorizationRepository.save(any(AuthorizationEntity.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 	}
@@ -223,8 +226,111 @@ class SubscriptionProvisioningServiceImplTest {
 				.save(any(AuthorizationEntity.class));
 	}
 
+	/** #372: the Authorization is v5 of the grant's correlation id; its Subscriptions of the Authorization id. */
 	@Test
-	void correlationIdBoundToAnotherClient_isRejected() {
+	void theAuthorizationIdIsDerivedFromTheCorrelationId() {
+		UUID upId = stubUsagePoint(customer);
+		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
+		UUID authorizationId = TestIds.GENERATOR.authorizationId(CORRELATION_ID);
+
+		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+				CORRELATION_ID, CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId)));
+
+		assertThat(result)
+				.extracting(SubscriptionProvisionResult::authorizationId,
+						SubscriptionProvisionResult::resourceSubscriptionId,
+						SubscriptionProvisionResult::customerSubscriptionId)
+				.containsExactly(authorizationId,
+						TestIds.GENERATOR.subscriptionId(authorizationId, SubscriptionKind.ENERGY),
+						TestIds.GENERATOR.subscriptionId(authorizationId, SubscriptionKind.CUSTOMER));
+	}
+
+	/** #372: a new grant of the same client and customer is a new token issuance, so it gets new ids. */
+	@Test
+	void twoGrantsOfTheSameClientAndCustomerGetDifferentIds() {
+		UUID upId = stubUsagePoint(customer);
+		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
+
+		SubscriptionProvisionResult first = service.provisionFromGrant(new SubscriptionProvisionCommand(
+				"corr-first", CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId)));
+		SubscriptionProvisionResult second = service.provisionFromGrant(new SubscriptionProvisionCommand(
+				"corr-second", CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId)));
+
+		assertThat(List.of(first.authorizationId(), first.resourceSubscriptionId(), first.customerSubscriptionId(),
+				second.authorizationId(), second.resourceSubscriptionId(), second.customerSubscriptionId()))
+				.doesNotHaveDuplicates();
+	}
+
+	/**
+	 * #372: the same grant provisioned again keeps its ids and creates nothing. The correlation-id lookup makes the
+	 * replay idempotent; without it, persisting the new Authorization would fail on its derived id (Persistable).
+	 */
+	@Test
+	void theSameCorrelationIdGivesTheSameIds() {
+		UUID upId = stubUsagePoint(customer);
+		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
+		SubscriptionProvisionCommand command = new SubscriptionProvisionCommand(
+				CORRELATION_ID, CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId));
+		SubscriptionProvisionResult first = service.provisionFromGrant(command);
+		AuthorizationEntity persisted = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(persisted));
+
+		assertThat(service.provisionFromGrant(command))
+				.extracting(SubscriptionProvisionResult::authorizationId,
+						SubscriptionProvisionResult::resourceSubscriptionId,
+						SubscriptionProvisionResult::customerSubscriptionId)
+				.containsExactly(first.authorizationId(), first.resourceSubscriptionId(),
+						first.customerSubscriptionId());
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.times(1))
+				.save(any(AuthorizationEntity.class));
+	}
+
+	/** #372: no grant key, no Authorization: never a random fallback id. */
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {"  ", "\t"})
+	void aBlankCorrelationIdIsRefused(String correlationId) {
+		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+				correlationId, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("correlation_id is required");
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.save(any(AuthorizationEntity.class));
+	}
+
+	/**
+	 * #372 checkpoint 2: the id ignores invisible characters at the ends but the correlation id lookup does not, so a
+	 * padded replay would miss the lookup yet derive grant A's ids. It is refused before anything is read or saved.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {" corr-123", "corr-123 ", "corr-123​", "﻿corr-123"})
+	void aPaddedCorrelationIdIsRefused(String correlationId) {
+		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+				correlationId, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("correlation_id")
+				.hasMessageNotContaining("corr-123");
+		org.mockito.Mockito.verifyNoInteractions(authorizationRepository);
+	}
+
+	/** An unusable correlation id is reported as correlation_id, not as the generator's internal field name. */
+	@ParameterizedTest
+	@ValueSource(strings = {"corr 123", "corr\t123"})
+	void anOverlongOrSpacedCorrelationIdIsRefusedByName(String correlationId) {
+		assertThat(List.of(correlationId, "c".repeat(65))).allSatisfy(value -> assertThatThrownBy(() ->
+				service.provisionFromGrant(new SubscriptionProvisionCommand(
+						value, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("correlation_id")
+				.hasMessageNotContaining("grantKey"));
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void correlationIdBoundToAnotherClient_isRejected(CapturedOutput output) {
 		AuthorizationEntity other = new AuthorizationEntity(customer, application, "FB=4_5_15");
 		other.setId(UUID.randomUUID());
 		other.setThirdParty("someone-else");
@@ -233,7 +339,16 @@ class SubscriptionProvisioningServiceImplTest {
 		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("already bound to another grant");
+				.hasMessageContaining("already bound to another grant")
+				// the correlation id is the grant's id key (#372): the 400 body never echoes it (PR #383 review)
+				.hasMessageNotContaining(CORRELATION_ID);
+		// the warn keeps it as the AS-to-DC trace id, names the stored Authorization and what differed,
+		// and never logs the received client_id (PR #383 review)
+		assertThat(output.getOut())
+				.contains("correlation_id=" + CORRELATION_ID)
+				.contains("authorization " + other.getId())
+				.contains("clientMismatch=true, customerMismatch=false")
+				.doesNotContain(CLIENT_ID);
 	}
 
 	@Test

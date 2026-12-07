@@ -39,7 +39,7 @@ class UsageSummaryExportServiceTest {
 
     @BeforeEach
     void setUp() {
-        usageSummaryExportService = new UsageSummaryExportService();
+        usageSummaryExportService = new UsageSummaryExportService(org.greenbuttonalliance.espi.common.test.TestIds.GENERATOR);
         usageSummaryExportService.init();
     }
 

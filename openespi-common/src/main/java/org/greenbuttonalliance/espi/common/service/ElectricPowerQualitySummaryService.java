@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service;
 import org.greenbuttonalliance.espi.common.domain.usage.ElectricPowerQualitySummaryEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -49,7 +48,5 @@ public interface ElectricPowerQualitySummaryService {
 	void add(ElectricPowerQualitySummaryEntity electricPowerQualitySummary);
 
 	void delete(ElectricPowerQualitySummaryEntity electricPowerQualitySummary);
-
-	ElectricPowerQualitySummaryEntity importResource(InputStream stream);
 
 }

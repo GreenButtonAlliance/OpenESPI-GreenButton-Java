@@ -22,13 +22,11 @@ package org.greenbuttonalliance.espi.common.service.impl;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
-import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.service.ApplicationInformationService;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
 import org.greenbuttonalliance.espi.common.service.SubscriptionService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,54 +52,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 	@Autowired
 	private ApplicationInformationService applicationInformationService;
 
-	@Autowired
-	private EspiIdGeneratorService espiIdGeneratorService;
-
 	//@Lazy // Added to break the circular dependency
 	@Autowired
 	private RetailCustomerService retailCustomerService;
 
-	@Override
-	public SubscriptionEntity createSubscription(String username, Set<String> roles, String clientId) {
-		SubscriptionEntity subscription = new SubscriptionEntity();
-
-		// Generate UUID5 from clientId + username with timestamp for uniqueness
-		UUID subscriptionId = espiIdGeneratorService.generateSubscriptionId(clientId, username);
-		subscription.setId(subscriptionId);
-
-		if (roles.contains("ROLE_USER")) {
-			// For user-based subscriptions, find the retail customer by username
-			RetailCustomerEntity retailCustomer = retailCustomerService.findByUsername(username);
-			if (retailCustomer != null) {
-				subscription.setRetailCustomer(retailCustomer);
-				subscription.setUsagePoints(new ArrayList<UsagePointEntity>());
-				// TODO - scope this to only a selected (proper) subset of the
-				// usagePoints as passed through from the UX or a restful call.
-				List<UsagePointEntity> usagePoints = usagePointRepository.findAllByRetailCustomerId(retailCustomer.getId());
-				subscription.setUsagePoints(usagePoints);
-			}
-		} else {
-			// For client-based subscriptions, process the client ID
-			String ci = clientId;
-			if (ci != null) {
-				if (ci.indexOf("REGISTRATION_") != -1) {
-					if (ci.substring(0, "REGISTRATION_".length()).equals(
-							"REGISTRATION_")) {
-						ci = ci.substring("REGISTRATION_".length());
-					}
-				}
-				if (ci.indexOf("_admin") != -1) {
-					ci = ci.substring(0, ci.indexOf("_admin"));
-				}
-				subscription.setApplicationInformation(applicationInformationService.findByClientId(ci));
-			}
-			subscription.setRetailCustomer(null); // No specific retail customer for client-based subscriptions
-		}
-		subscriptionRepository.save(subscription);
-
-		logger.info("Created subscription for username: " + username);
-		return subscription;
-	}
+	// #372: createSubscription (a time-salted id, no caller) was removed; the back-channel provisions Subscriptions
+	// (SubscriptionProvisioningServiceImpl) with ids derived from their Authorization
 
 	@Override
 	public SubscriptionEntity findByHashedId(String hashedId) {

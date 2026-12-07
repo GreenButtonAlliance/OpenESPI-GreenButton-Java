@@ -23,12 +23,9 @@ import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 public interface SubscriptionService {
-
-	SubscriptionEntity createSubscription(String username, Set<String> roles, String clientId);
 
 	SubscriptionEntity findByHashedId(String hashedId);
 

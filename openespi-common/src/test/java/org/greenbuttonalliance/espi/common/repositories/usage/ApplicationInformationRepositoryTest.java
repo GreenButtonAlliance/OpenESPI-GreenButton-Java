@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEn
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.common.enums.ResponseType;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -52,7 +53,7 @@ class ApplicationInformationRepositoryTest extends BaseRepositoryTest {
      * Creates a valid ApplicationInformationEntity for testing.
      */
     private ApplicationInformationEntity createValidApplicationInformation() {
-        ApplicationInformationEntity app = new ApplicationInformationEntity();
+        ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
         app.setDescription("Test Application Information");
         app.setClientId(faker.internet().uuid().substring(0, 32)); // Valid length
         app.setClientSecret(faker.internet().password());
@@ -527,7 +528,7 @@ class ApplicationInformationRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should validate required fields")
         void shouldValidateRequiredFields() {
             // Arrange
-            ApplicationInformationEntity app = new ApplicationInformationEntity();
+            ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
             // Leave required fields null/empty
 
             // Act

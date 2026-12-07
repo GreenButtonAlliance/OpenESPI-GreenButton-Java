@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service.customer.impl;
 import lombok.RequiredArgsConstructor;
 import org.greenbuttonalliance.espi.common.domain.customer.entity.CustomerAgreementEntity;
 import org.greenbuttonalliance.espi.common.repositories.customer.CustomerAgreementRepository;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.greenbuttonalliance.espi.common.service.customer.CustomerAgreementService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,7 +43,6 @@ import java.util.UUID;
 public class CustomerAgreementServiceImpl implements CustomerAgreementService {
 
     private final CustomerAgreementRepository customerAgreementRepository;
-    private final EspiIdGeneratorService espiIdGeneratorService;
 
     @Override
     @Transactional(readOnly = true)
@@ -60,17 +58,10 @@ public class CustomerAgreementServiceImpl implements CustomerAgreementService {
 
     @Override
     public CustomerAgreementEntity save(CustomerAgreementEntity customerAgreement) {
-        // Generate deterministic UUID v5 if not present
+        // #372: the creator derives the id (CustodianIdGenerator.customerAgreementId, qualified by its supplier)
         if (customerAgreement.getId() == null) {
-            // Require agreementId to be set for deterministic UUID v5 generation
-            // Per Green Button Alliance guidelines, UUID v5 must use repeatable, unchangeable attributes
-            if (customerAgreement.getAgreementId() == null || customerAgreement.getAgreementId().trim().isEmpty()) {
-                throw new IllegalArgumentException(
-                    "agreementId must be set before saving a new CustomerAgreement to generate deterministic UUID v5"
-                );
-            }
-            UUID uuid5 = espiIdGeneratorService.generateEntityId("CustomerAgreement", customerAgreement.getAgreementId());
-            customerAgreement.setId(uuid5);
+            throw new IllegalArgumentException(
+                    "CustomerAgreement id is required: derive it with CustodianIdGenerator (#372)");
         }
         return customerAgreementRepository.save(customerAgreement);
     }

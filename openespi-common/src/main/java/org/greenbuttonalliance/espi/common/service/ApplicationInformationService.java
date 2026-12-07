@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.ApplicationInformationDto;
 
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.UUID;
@@ -46,15 +45,6 @@ public interface ApplicationInformationService {
 	 */
 	public ApplicationInformationEntity findByDataCustodianClientId(
 			String dataCustodianClientId);
-
-	/**
-	 * Import and XML stream, unmarshalling into an ApplicationInformationEntity
-	 * resource
-	 * 
-	 * @param stream
-	 * @return an ApplicationInformationEntity resource
-	 */
-	public ApplicationInformationEntity importResource(InputStream stream);
 
 	List<ApplicationInformationEntity> findAll();
 

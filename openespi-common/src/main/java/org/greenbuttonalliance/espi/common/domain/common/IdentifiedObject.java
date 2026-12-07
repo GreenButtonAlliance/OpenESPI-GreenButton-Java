@@ -25,7 +25,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
-import org.greenbuttonalliance.espi.common.service.EspiIdGeneratorService;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -171,19 +170,6 @@ public abstract class IdentifiedObject implements Serializable {
     }
 
     /**
-     * Generates and sets a NAESB ESPI compliant UUID5 based on the resource's self href.
-     * This method should be called when the self href is established.
-     * 
-     * @param idGeneratorService the ESPI ID generator service
-     */
-    public void generateEspiCompliantId(EspiIdGeneratorService idGeneratorService) {
-        if (selfLink != null && selfLink.getHref() != null) {
-            UUID espiId = idGeneratorService.generateEspiId(selfLink.getHref());
-            setId(espiId);
-        }
-    }
-
-    /**
      * Ensures that a self link exists for this resource.
      * Creates a default self link if none exists.
      */
@@ -300,12 +286,22 @@ public abstract class IdentifiedObject implements Serializable {
     }
 
     /**
-     * Protected constructor that ensures all entities have a UUID.
-     * This maintains domain integrity while keeping persistence concerns separate.
+     * A new resource has no id (#372): its creator derives one from the resource's business key with
+     * {@code CustodianIdGenerator}. There is no random default, so a resource without one cannot be persisted.
      */
     protected IdentifiedObject() {
-        if (this.id == null) {
-            this.id = UUID.randomUUID();
+    }
+
+    /**
+     * Refuses to persist a resource whose id was never assigned (#372), with a message naming the type.
+     *
+     * @throws IllegalStateException if the id is null
+     */
+    @PrePersist
+    protected void requireAssignedId() {
+        if (id == null) {
+            throw new IllegalStateException(getClass().getSimpleName()
+                    + " id must be assigned before persisting: derive it with CustodianIdGenerator (#372)");
         }
     }
 

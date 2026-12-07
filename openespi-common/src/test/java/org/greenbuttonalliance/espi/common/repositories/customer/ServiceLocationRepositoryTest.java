@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddr
 import org.greenbuttonalliance.espi.common.domain.customer.common.StreetAddress;
 import org.greenbuttonalliance.espi.common.domain.customer.common.TelephoneNumber;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class ServiceLocationRepositoryTest extends BaseRepositoryTest {
      * Creates a valid ServiceLocationEntity for testing.
      */
     private ServiceLocationEntity createValidServiceLocation() {
-        ServiceLocationEntity serviceLocation = new ServiceLocationEntity();
+        ServiceLocationEntity serviceLocation = TestIds.withUniqueId(new ServiceLocationEntity());
         serviceLocation.setDescription("Test Service Location");
         serviceLocation.setType("Residential");
         serviceLocation.setAccessMethod("Key under mat");
@@ -433,7 +434,7 @@ class ServiceLocationRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle service location with minimal data")
         void shouldHandleServiceLocationWithMinimalData() {
             // Arrange
-            ServiceLocationEntity serviceLocation = new ServiceLocationEntity();
+            ServiceLocationEntity serviceLocation = TestIds.withUniqueId(new ServiceLocationEntity());
             serviceLocation.setDescription("Minimal Service Location");
 
             // Act

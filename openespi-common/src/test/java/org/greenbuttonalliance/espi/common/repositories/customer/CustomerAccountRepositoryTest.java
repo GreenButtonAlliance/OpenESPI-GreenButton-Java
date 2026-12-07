@@ -31,6 +31,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.entity.Status;
 import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddress;
 import org.greenbuttonalliance.espi.common.domain.customer.common.StreetAddress;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -63,7 +64,7 @@ class CustomerAccountRepositoryTest extends BaseRepositoryTest {
      * Creates a valid CustomerEntity for testing.
      */
     private CustomerEntity createValidCustomer() {
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         customer.setDescription("Test Customer - " + faker.lorem().sentence(3));
         customer.setCustomerName(faker.company().name());
         customer.setPucNumber(faker.number().digits(10));
@@ -76,7 +77,7 @@ class CustomerAccountRepositoryTest extends BaseRepositoryTest {
      * Phase 18: Includes all Document base class fields per customer.xsd.
      */
     private CustomerAccountEntity createValidCustomerAccount() {
-        CustomerAccountEntity account = new CustomerAccountEntity();
+        CustomerAccountEntity account = TestIds.withUniqueId(new CustomerAccountEntity());
 
         // IdentifiedObject fields
         account.setDescription("Test Customer Account - " + faker.lorem().sentence(3));

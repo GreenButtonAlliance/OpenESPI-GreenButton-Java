@@ -58,8 +58,9 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     public CustomerEntity save(CustomerEntity customer) {
         // Generate UUID if not present
+        // #372: the creator derives the id from the customer number (CustodianIdGenerator.customerId)
         if (customer.getId() == null) {
-            customer.setId(UUID.randomUUID());
+            throw new IllegalArgumentException("Customer id is required: derive it with CustodianIdGenerator (#372)");
         }
         return customerRepository.save(customer);
     }

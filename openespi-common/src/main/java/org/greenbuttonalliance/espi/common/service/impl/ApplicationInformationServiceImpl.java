@@ -30,7 +30,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.Optional;
@@ -72,26 +71,6 @@ public class ApplicationInformationServiceImpl implements
 		
 		log.info("Finding ApplicationInformation by dataCustodianClientId: " + dataCustodianClientId);
 		return applicationInformationRepository.findByDataCustodianId(dataCustodianClientId).orElse(null);
-	}
-
-	@Override
-	public ApplicationInformationEntity importResource(InputStream stream) {
-		try {
-			// Use JAXB to parse XML stream to DTO
-			jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(ApplicationInformationDto.class);
-			jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-			ApplicationInformationDto dto = (ApplicationInformationDto) unmarshaller.unmarshal(stream);
-			
-			// Convert DTO to Entity using mapper
-			ApplicationInformationEntity entity = applicationInformationMapper.toEntity(dto);
-			
-			// Save and return entity
-			return applicationInformationRepository.save(entity);
-			
-		} catch (Exception e) {
-			log.error("Failed to import ApplicationInformation resource", e);
-			return null;
-		}
 	}
 
 	@Override

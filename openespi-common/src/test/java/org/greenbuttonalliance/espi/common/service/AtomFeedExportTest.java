@@ -23,7 +23,10 @@ import org.greenbuttonalliance.espi.common.dto.atom.LinkDto;
 import org.greenbuttonalliance.espi.common.dto.customer.CustomerDto;
 import org.greenbuttonalliance.espi.common.dto.usage.UsagePointDto;
 import org.greenbuttonalliance.espi.common.service.impl.CustomerExportService;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
+import org.greenbuttonalliance.espi.common.ids.EspiIdProperties;
 import org.greenbuttonalliance.espi.common.service.impl.UsageExportService;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -52,10 +55,24 @@ class AtomFeedExportTest {
 
     @BeforeAll
     static void initExporters() {
-        usage = new UsageExportService();
+        usage = new UsageExportService(TestIds.GENERATOR);
         usage.init();
-        customer = new CustomerExportService();
+        customer = new CustomerExportService(TestIds.GENERATOR);
         customer.init();
+    }
+
+    /** #372: a feed id is v5 in the custodian namespace, from the feed's self href (query string included). */
+    @Test
+    void feedIdsAreV5InTheCustodianNamespace() {
+        String href = FEED + "?published-min=2026-01-01T00:00:00Z";
+        UsageExportService otherCustodian =
+                new UsageExportService(new CustodianIdGenerator(new EspiIdProperties("example.org", "0123456789abcdef0123456789abcdef")));
+
+        String feedId = usage.buildFeed(href, "t", List.<UsagePointEntity>of(), u -> u).getId();
+
+        assertThat(feedId)
+                .isEqualTo("urn:uuid:" + TestIds.GENERATOR.feedId(href))
+                .isNotEqualTo(otherCustodian.buildFeed(href, "t", List.<UsagePointEntity>of(), u -> u).getId());
     }
 
     @Test

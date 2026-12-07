@@ -20,6 +20,8 @@ package org.greenbuttonalliance.espi.datacustodian.web.api.devtools;
 
 import org.greenbuttonalliance.espi.common.dto.atom.UsageAtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.usage.UsagePointDto;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
+import org.greenbuttonalliance.espi.common.ids.EspiIdProperties;
 import org.greenbuttonalliance.espi.common.service.impl.UsageExportService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,7 +51,8 @@ class DevXmlSampleGenerator {
     @Test
     @DisplayName("write a sample UsagePoint Atom XML to dev-xml-capture/sample")
     void generateUsagePointSample() throws Exception {
-        UsageExportService usageExportService = new UsageExportService();
+        UsageExportService usageExportService = new UsageExportService(new CustodianIdGenerator(
+                new EspiIdProperties("datacustodian.dev.invalid", EspiIdProperties.DEV_NAME_SECRET)));
         usageExportService.init(); // not using Spring context here
 
         UsagePointDto usagePoint = new UsagePointDto(

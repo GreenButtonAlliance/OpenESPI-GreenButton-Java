@@ -59,8 +59,9 @@ public class EndDeviceServiceImpl implements EndDeviceService {
     @Override
     public EndDeviceEntity save(EndDeviceEntity endDevice) {
         // Generate UUID if not present
+        // #372: the creator derives the id from the device id (CustodianIdGenerator.endDeviceId)
         if (endDevice.getId() == null) {
-            endDevice.setId(UUID.randomUUID());
+            throw new IllegalArgumentException("EndDevice id is required: derive it with CustodianIdGenerator (#372)");
         }
         return endDeviceRepository.save(endDevice);
     }

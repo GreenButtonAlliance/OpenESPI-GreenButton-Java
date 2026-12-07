@@ -25,6 +25,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.common.*;
 import org.greenbuttonalliance.espi.common.domain.common.enums.*;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -65,7 +66,7 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
      * Creates a valid AuthorizationEntity for testing.
      */
     private AuthorizationEntity createValidAuthorization() {
-        AuthorizationEntity auth = new AuthorizationEntity();
+        AuthorizationEntity auth = TestIds.withUniqueId(new AuthorizationEntity());
         auth.setDescription("Test Authorization");
         auth.setAccessToken("test-access-token-" + faker.internet().uuid());
         auth.setRefreshToken("test-refresh-token-" + faker.internet().uuid());
@@ -94,7 +95,7 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
      * Creates a valid ApplicationInformationEntity for testing.
      */
     private ApplicationInformationEntity createValidApplicationInformation() {
-        ApplicationInformationEntity app = new ApplicationInformationEntity();
+        ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
         app.setDescription("Test Application Information");
         app.setClientId("test-client-" + faker.number().digits(8));
         app.setClientSecret(faker.internet().password());
@@ -110,6 +111,39 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
     @Nested
     @DisplayName("CRUD Operations")
     class CrudOperationsTest {
+
+        /**
+         * #372 checkpoint 2: ids are derived, so a new Authorization may carry an id already stored. Saving it must
+         * fail, never merge over the stored row (which could hand one grant's Authorization to another client).
+         */
+        @Test
+        void aNewAuthorizationWithAnExistingIdFailsInsteadOfOverwriting() {
+            AuthorizationEntity stored = createValidAuthorization();
+            authorizationRepository.save(stored);
+            flushAndClear();
+            AuthorizationEntity duplicate = createValidAuthorization();
+            duplicate.setId(stored.getId());
+            duplicate.setThirdParty("another-third-party");
+
+            assertThatThrownBy(() -> {
+                authorizationRepository.save(duplicate);
+                flushAndClear();
+            }).isInstanceOf(jakarta.persistence.PersistenceException.class);
+        }
+
+        /** A loaded Authorization is not new: saving it after a change updates the row. */
+        @Test
+        void aLoadedAuthorizationIsUpdatedInPlace() {
+            AuthorizationEntity stored = authorizationRepository.save(createValidAuthorization());
+            flushAndClear();
+            AuthorizationEntity loaded = authorizationRepository.findById(stored.getId()).orElseThrow();
+            loaded.setThirdParty("renamed-third-party");
+            authorizationRepository.save(loaded);
+            flushAndClear();
+
+            assertThat(authorizationRepository.findById(stored.getId()))
+                    .hasValueSatisfying(a -> assertThat(a.getThirdParty()).isEqualTo("renamed-third-party"));
+        }
 
         @Test
         @DisplayName("Should save and retrieve authorization successfully")
@@ -664,7 +698,7 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
         @DisplayName("Should handle authorization with minimal data")
         void shouldHandleAuthorizationWithMinimalData() {
             // Arrange
-            AuthorizationEntity auth = new AuthorizationEntity();
+            AuthorizationEntity auth = TestIds.withUniqueId(new AuthorizationEntity());
             auth.setDescription("Minimal Authorization");
 
             // Act

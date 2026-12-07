@@ -19,8 +19,6 @@
 package org.greenbuttonalliance.espi.common.test;
 
 import net.datafaker.Faker;
-import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
-import org.greenbuttonalliance.espi.common.ids.EspiIdProperties;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
@@ -47,8 +45,7 @@ public class TestDataBuilders {
     private static final Faker faker = new Faker();
 
     /** The RetailCustomer factory for tests (#368), with the known-answer vector of CustodianIdGeneratorTest. */
-    private static final RetailCustomerFactory RETAIL_CUSTOMERS = new RetailCustomerFactory(new CustodianIdGenerator(
-            new EspiIdProperties("example.com", "0123456789abcdef0123456789abcdef")));
+    private static final RetailCustomerFactory RETAIL_CUSTOMERS = new RetailCustomerFactory(TestIds.GENERATOR);
 
     /** Billing party ids for test customers: 0x4800_0000_0000 and up, at least 48 bits. */
     private static final AtomicLong NEXT_PARTY_ID = new AtomicLong(0x4800_0000_0000L);
@@ -63,6 +60,7 @@ public class TestDataBuilders {
      */
     public static CustomerEntity createValidCustomer() {
         CustomerEntity customer = new CustomerEntity();
+        customer.setId(TestIds.unique("Customer"));
         customer.setDescription(faker.lorem().sentence(5, 10));
         customer.setCustomerName(faker.company().name());
         customer.setKind(CustomerKind.RESIDENTIAL);
@@ -78,6 +76,7 @@ public class TestDataBuilders {
      */
     public static StatementEntity createValidStatement() {
         StatementEntity statement = new StatementEntity();
+        statement.setId(TestIds.unique("Statement"));
         statement.setDescription(faker.lorem().sentence(3, 8));
         statement.setIssueDateTime(OffsetDateTime.from(faker.timeAndDate().
                 past(30, java.util.concurrent.TimeUnit.DAYS).atOffset(ZoneOffset.UTC)));
@@ -98,6 +97,7 @@ public class TestDataBuilders {
      */
     public static UsagePointEntity createValidUsagePoint() {
         UsagePointEntity usagePoint = new UsagePointEntity();
+        usagePoint.setId(TestIds.unique("UsagePoint"));
         usagePoint.setDescription(faker.lorem().sentence(4, 8));
         usagePoint.setStatus((short) faker.number().numberBetween(1, 5));
         usagePoint.setRoleFlags(new byte[]{0x01, 0x02, 0x04});
@@ -113,6 +113,7 @@ public class TestDataBuilders {
      */
     public static MeterReadingEntity createValidMeterReading() {
         MeterReadingEntity meterReading = new MeterReadingEntity();
+        meterReading.setId(TestIds.unique("MeterReading"));
         meterReading.setDescription(faker.lorem().sentence(3, 6));
         return meterReading;
     }
@@ -131,6 +132,7 @@ public class TestDataBuilders {
      */
     public static IntervalBlockEntity createValidIntervalBlock() {
         IntervalBlockEntity intervalBlock = new IntervalBlockEntity();
+        intervalBlock.setId(TestIds.unique("IntervalBlock"));
         intervalBlock.setDescription(faker.lorem().sentence(3, 6));
         
         // Add basic DateTimeInterval
@@ -173,6 +175,7 @@ public class TestDataBuilders {
      */
     public static ReadingTypeEntity createValidReadingType() {
         ReadingTypeEntity readingType = new ReadingTypeEntity();
+        readingType.setId(TestIds.unique("ReadingType"));
         readingType.setDescription(faker.lorem().sentence(4, 8));
         return readingType;
     }
@@ -248,6 +251,7 @@ public class TestDataBuilders {
      */
     public static TimeConfigurationEntity createValidTimeConfiguration() {
         TimeConfigurationEntity timeConfig = new TimeConfigurationEntity();
+        timeConfig.setId(TestIds.unique("LocalTimeParameters"));
         timeConfig.setDescription(faker.lorem().sentence(3, 6));
         timeConfig.setTzOffset(-28800L); // PST: UTC-8 hours in seconds
         timeConfig.setDstOffset(3600L); // 1 hour DST offset
@@ -269,7 +273,7 @@ public class TestDataBuilders {
      * so it does not extend IdentifiedObject and requires UUID to be set before persisting.
      */
     public static SubscriptionEntity createValidSubscription() {
-        SubscriptionEntity subscription = new SubscriptionEntity(UUID.randomUUID());
+        SubscriptionEntity subscription = new SubscriptionEntity(TestIds.unique("Subscription"));
         subscription.setHashedId("hashed-" + faker.internet().uuid());
         return subscription;
     }
@@ -279,6 +283,7 @@ public class TestDataBuilders {
      */
     public static ApplicationInformationEntity createValidApplicationInformation() {
         ApplicationInformationEntity app = new ApplicationInformationEntity();
+        app.setId(TestIds.unique("ApplicationInformation"));
         app.setDescription(faker.lorem().sentence(3, 6));
         
         // Ensure clientId meets validation constraints (2-64 chars, @NotEmpty)
@@ -309,6 +314,7 @@ public class TestDataBuilders {
      */
     public static AuthorizationEntity createValidAuthorization() {
         AuthorizationEntity auth = new AuthorizationEntity();
+        auth.setId(TestIds.unique("Authorization"));
         auth.setDescription(faker.lorem().sentence(3, 6));
         auth.setAccessToken("test-token-" + faker.internet().uuid());
         auth.setStatus(AuthorizationEntity.STATUS_ACTIVE);
@@ -347,6 +353,7 @@ public class TestDataBuilders {
      */
     public static CustomerAccountEntity createValidCustomerAccount() {
         CustomerAccountEntity account = new CustomerAccountEntity();
+        account.setId(TestIds.unique("CustomerAccount"));
         account.setDescription(faker.lorem().sentence(4, 8));
         account.setType("Residential Account");
         account.setBillingCycle(String.valueOf(faker.number().numberBetween(1, 31)));
@@ -361,6 +368,7 @@ public class TestDataBuilders {
      */
     public static ServiceLocationEntity createValidServiceLocation() {
         ServiceLocationEntity location = new ServiceLocationEntity();
+        location.setId(TestIds.unique("ServiceLocation"));
         location.setDescription(faker.lorem().sentence(4, 8));
         location.setType("Residential");
         location.setAccessMethod("Front door key in lockbox");
@@ -374,6 +382,7 @@ public class TestDataBuilders {
      */
     public static CustomerAgreementEntity createValidCustomerAgreement() {
         CustomerAgreementEntity agreement = new CustomerAgreementEntity();
+        agreement.setId(TestIds.unique("CustomerAgreement"));
         agreement.setDescription(faker.lorem().sentence(4, 8));
         agreement.setType("Service Agreement");
         agreement.setSignDate(OffsetDateTime.now().minusDays(faker.number().numberBetween(1, 365)));
@@ -388,6 +397,7 @@ public class TestDataBuilders {
      */
     public static EndDeviceEntity createValidEndDevice() {
         EndDeviceEntity endDevice = new EndDeviceEntity();
+        endDevice.setId(TestIds.unique("EndDevice"));
         endDevice.setDescription(faker.lorem().sentence(4, 8));
         endDevice.setType("Electric Meter");
         endDevice.setSerialNumber("SN-" + faker.number().digits(12));
@@ -403,6 +413,7 @@ public class TestDataBuilders {
      */
     public static MeterEntity createValidMeter() {
         MeterEntity meter = new MeterEntity();
+        meter.setId(TestIds.unique("Meter"));
         meter.setDescription(faker.lorem().sentence(4, 8));
         meter.setType("Electric Meter");
         meter.setSerialNumber("SN-" + faker.number().digits(12));

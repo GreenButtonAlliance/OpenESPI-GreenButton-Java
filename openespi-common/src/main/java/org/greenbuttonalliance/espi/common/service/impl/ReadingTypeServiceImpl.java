@@ -23,14 +23,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.ReadingTypeEntity;
-import org.greenbuttonalliance.espi.common.dto.usage.ReadingTypeDto;
-import org.greenbuttonalliance.espi.common.mapper.usage.ReadingTypeMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.ReadingTypeRepository;
 import org.greenbuttonalliance.espi.common.service.ReadingTypeService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.util.UUID;
 
 @Slf4j
@@ -42,7 +39,6 @@ import java.util.UUID;
 public class ReadingTypeServiceImpl implements ReadingTypeService {
 
 	private final ReadingTypeRepository readingTypeRepository;
-	private final ReadingTypeMapper readingTypeMapper;
 
 	@Override
 	public ReadingTypeEntity findByUUID(UUID uuid) {
@@ -99,25 +95,5 @@ public class ReadingTypeServiceImpl implements ReadingTypeService {
 	public void delete(ReadingTypeEntity readingType) {
 		readingTypeRepository.deleteById(readingType.getId());
 		log.info("Deleted reading type: " + readingType.getId());
-	}
-
-	@Override
-	public ReadingTypeEntity importResource(InputStream stream) {
-		try {
-			// Use JAXB to parse XML stream to DTO
-			jakarta.xml.bind.JAXBContext context = jakarta.xml.bind.JAXBContext.newInstance(ReadingTypeDto.class);
-			jakarta.xml.bind.Unmarshaller unmarshaller = context.createUnmarshaller();
-			ReadingTypeDto dto = (ReadingTypeDto) unmarshaller.unmarshal(stream);
-			
-			// Convert DTO to Entity using mapper
-			ReadingTypeEntity entity = readingTypeMapper.toEntity(dto);
-			
-			// Save and return entity
-			return readingTypeRepository.save(entity);
-			
-		} catch (Exception e) {
-			log.error("Failed to import ReadingType resource", e);
-			return null;
-		}
 	}
 }

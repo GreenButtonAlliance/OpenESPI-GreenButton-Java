@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
+import org.greenbuttonalliance.espi.datacustodian.TestIds;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.ElectricPowerQualitySummaryEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.IntervalBlockEntity;
@@ -482,12 +483,12 @@ class SubscriptionResourceScopingIntegrationTest {
 			usagePoint.setRetailCustomer(customer);
 		}
 
-		ApplicationInformationEntity application = new ApplicationInformationEntity();
+		ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
 		application.setClientId("scope-client-" + key);
 		application.setDataCustodianId("data_custodian");
 		application.setGrantTypes(new HashSet<>(Set.of(GrantType.AUTHORIZATION_CODE)));
 
-		AuthorizationEntity authorization = new AuthorizationEntity();
+		AuthorizationEntity authorization = TestIds.withUniqueId(new AuthorizationEntity());
 		authorization.setAccessToken("token-" + id);
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
 
@@ -571,7 +572,7 @@ class SubscriptionResourceScopingIntegrationTest {
 
 	/** A one-day IntervalBlock starting at {@code start}, with one hourly reading. */
 	private static IntervalBlockEntity block(UUID id, MeterReadingEntity meterReading, long start) {
-		IntervalBlockEntity block = new IntervalBlockEntity();
+		IntervalBlockEntity block = TestIds.withUniqueId(new IntervalBlockEntity());
 		block.setId(id);
 		block.setMeterReading(meterReading);
 		block.setInterval(new DateTimeInterval(DAY, start));
@@ -585,7 +586,7 @@ class SubscriptionResourceScopingIntegrationTest {
 
 	/** A 30-day billing period starting at {@code start}. */
 	private static UsageSummaryEntity usageSummary(UUID id, UsagePointEntity usagePoint, long start, long now) {
-		UsageSummaryEntity summary = new UsageSummaryEntity();
+		UsageSummaryEntity summary = TestIds.withUniqueId(new UsageSummaryEntity());
 		summary.setId(id);
 		summary.setUsagePoint(usagePoint);
 		summary.setBillingPeriod(new DateTimeInterval(30 * DAY, start));

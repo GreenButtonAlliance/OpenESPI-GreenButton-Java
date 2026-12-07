@@ -25,7 +25,6 @@ import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -64,7 +63,5 @@ public interface UsagePointService {
 	void add(UsagePointEntity usagePoint);
 
 	void delete(UsagePointEntity usagePoint);
- 
-	UsagePointEntity importResource(InputStream stream);
 
 }

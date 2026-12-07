@@ -24,6 +24,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.entity.Status;
 import org.greenbuttonalliance.espi.common.domain.customer.common.ElectronicAddress;
 import org.greenbuttonalliance.espi.common.domain.customer.common.MeterMultiplier;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -472,7 +473,7 @@ class MeterRepositoryTest extends BaseRepositoryTest {
      * Helper method to create a valid MeterEntity for testing.
      */
     private MeterEntity createValidMeter() {
-        MeterEntity meter = new MeterEntity();
+        MeterEntity meter = TestIds.withUniqueId(new MeterEntity());
         meter.setSerialNumber("DEFAULT-SN-" + UUID.randomUUID().toString().substring(0, 8));
         meter.setFormNumber("FORM-1");
         meter.setIntervalLength(900L); // 15 minutes default

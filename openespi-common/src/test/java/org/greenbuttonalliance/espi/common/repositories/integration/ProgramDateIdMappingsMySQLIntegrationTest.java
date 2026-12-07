@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.entity.ProgramDateIdM
 import org.greenbuttonalliance.espi.common.domain.customer.enums.ProgramDateKind;
 import org.greenbuttonalliance.espi.common.repositories.customer.ProgramDateIdMappingsRepository;
 import org.greenbuttonalliance.espi.common.test.AbstractMySqlIntegrationTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
                     "Test note for MySQL enrollment"
             );
 
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setDescription("MySQL Integration Test");
             entity.setProgramDateIdMapping(mapping);
 
@@ -98,7 +99,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
                     "Original Name",
                     "Original Note"
             );
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setProgramDateIdMapping(originalMapping);
             entity.setDescription("Original Description");
             ProgramDateIdMappingsEntity savedEntity = repository.save(entity);
@@ -138,7 +139,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
         @DisplayName("Should delete program date ID mappings")
         void shouldDeleteProgramDateIdMappings() {
             // Arrange
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setProgramDateIdMapping(new ProgramDateIdMapping(
                     ProgramDateKind.CUST_DR_PROGRAM_ENROLLMENT_DATE,
                     "DELETE-ME",
@@ -220,7 +221,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
                         "MySQL Test " + kind.name(),
                         "Note for " + kind.name()
                 );
-                ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+                ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
                 entity.setProgramDateIdMapping(mapping);
 
                 // Act
@@ -242,7 +243,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
         @DisplayName("Should handle null embedded object")
         void shouldHandleNullEmbeddedObject() {
             // Arrange
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setDescription("Null Embedded Object Test");
             entity.setProgramDateIdMapping(null);
 
@@ -266,7 +267,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
             mapping.setCode("PARTIAL-CODE");
             // Leave name and note as null
 
-            ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+            ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
             entity.setProgramDateIdMapping(mapping);
 
             // Act
@@ -294,7 +295,7 @@ class ProgramDateIdMappingsMySQLIntegrationTest extends AbstractMySqlIntegration
                 "Test " + kind.name(),
                 "Note for " + code
         );
-        ProgramDateIdMappingsEntity entity = new ProgramDateIdMappingsEntity();
+        ProgramDateIdMappingsEntity entity = TestIds.withUniqueId(new ProgramDateIdMappingsEntity());
         entity.setProgramDateIdMapping(mapping);
         return entity;
     }

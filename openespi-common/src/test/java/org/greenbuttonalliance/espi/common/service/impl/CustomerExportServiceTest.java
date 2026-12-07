@@ -44,7 +44,7 @@ class CustomerExportServiceTest {
 
     @BeforeEach
     void setUp() {
-        customerExportService = new CustomerExportService();
+        customerExportService = new CustomerExportService(org.greenbuttonalliance.espi.common.test.TestIds.GENERATOR);
         // Manually initialize since we're not using Spring context
         customerExportService.init();
     }

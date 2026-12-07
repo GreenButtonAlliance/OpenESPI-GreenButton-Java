@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.common.service;
 import org.greenbuttonalliance.espi.common.domain.usage.IntervalBlockEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -48,8 +47,6 @@ public interface IntervalBlockService {
 	void delete(IntervalBlockEntity intervalBlock);
 
 	void add(IntervalBlockEntity intervalBlock);
-
-	IntervalBlockEntity importResource(InputStream stream);
 
 	IntervalBlockEntity findById(UUID intervalBlockId);
 

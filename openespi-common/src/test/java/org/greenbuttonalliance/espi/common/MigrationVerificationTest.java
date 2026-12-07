@@ -39,6 +39,7 @@ import org.greenbuttonalliance.espi.common.domain.customer.common.StreetAddress;
 import org.greenbuttonalliance.espi.common.dto.atom.UsageAtomEntryDto;
 import org.greenbuttonalliance.espi.common.dto.usage.UsagePointDto;
 import org.greenbuttonalliance.espi.common.dto.SummaryMeasurementDto;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 
@@ -64,7 +65,7 @@ class MigrationVerificationTest {
         ValidatorFactory factory = Validation.buildDefaultValidatorFactory();
         Validator validator = factory.getValidator();
         
-        UsagePointEntity entity = new UsagePointEntity();
+        UsagePointEntity entity = TestIds.withUniqueId(new UsagePointEntity());
         entity.setDescription("Test Usage Point");
         
         // Should not throw exceptions
@@ -127,15 +128,15 @@ class MigrationVerificationTest {
     @DisplayName("UUID primary key architecture should work")
     void uuidPrimaryKeyShouldWork() {
         // Test IdentifiedObject with UUID
-        UsagePointEntity usagePoint = new UsagePointEntity();
-        assertNotNull(usagePoint.getId()); // Should auto-generate UUID
+        UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
+        assertNotNull(usagePoint.getId()); // assigned by its creator (#372)
         assertTrue(usagePoint.getId() instanceof UUID);
         
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         assertNotNull(customer.getId());
         assertTrue(customer.getId() instanceof UUID);
         
-        MeterEntity meter = new MeterEntity();
+        MeterEntity meter = TestIds.withUniqueId(new MeterEntity());
         assertNotNull(meter.getId());
         assertTrue(meter.getId() instanceof UUID);
     }
@@ -144,23 +145,23 @@ class MigrationVerificationTest {
     @DisplayName("ESPI resource inheritance should work correctly")
     void espiResourceInheritanceShouldWork() {
         // Only actual ESPI resources should extend IdentifiedObject
-        UsagePointEntity usagePoint = new UsagePointEntity();
+        UsagePointEntity usagePoint = TestIds.withUniqueId(new UsagePointEntity());
         assertTrue(usagePoint instanceof IdentifiedObject);
         
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         assertTrue(customer instanceof IdentifiedObject);
         
-        ServiceLocationEntity serviceLocation = new ServiceLocationEntity();
+        ServiceLocationEntity serviceLocation = TestIds.withUniqueId(new ServiceLocationEntity());
         assertTrue(serviceLocation instanceof IdentifiedObject);
         
-        MeterEntity meter = new MeterEntity();
+        MeterEntity meter = TestIds.withUniqueId(new MeterEntity());
         assertTrue(meter instanceof IdentifiedObject);
     }
 
     @Test
     @DisplayName("Entity properties should work with Jakarta annotations")
     void entityPropertiesShouldWork() {
-        UsagePointEntity entity = new UsagePointEntity();
+        UsagePointEntity entity = TestIds.withUniqueId(new UsagePointEntity());
         
         // Test basic property setting
         entity.setDescription("Test Description");
@@ -178,14 +179,14 @@ class MigrationVerificationTest {
     @Test
     @DisplayName("Customer domain entities should work independently")
     void customerDomainEntitiesShouldWork() {
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         customer.setSpecialNeed("NONE");
         
         assertEquals("NONE", customer.getSpecialNeed());
         assertNotNull(customer.getId());
         
         // Test ServiceLocation composition
-        ServiceLocationEntity serviceLocation = new ServiceLocationEntity();
+        ServiceLocationEntity serviceLocation = TestIds.withUniqueId(new ServiceLocationEntity());
         serviceLocation.setAccessMethod("Key under mat");
         serviceLocation.setNeedsInspection(true);
         
@@ -229,7 +230,7 @@ class MigrationVerificationTest {
     @DisplayName("Customer entity with all embedded objects should work")
     void customerWithAllEmbeddedObjectsShouldWork() {
         // Test Customer entity with Organisation embedded object
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         customer.setCustomerName("Test Customer");
         customer.setKind(CustomerKind.RESIDENTIAL);
         customer.setSpecialNeed("Life support");
@@ -301,7 +302,7 @@ class MigrationVerificationTest {
     @DisplayName("Customer embedded objects should be null-safe")
     void customerEmbeddedObjectsShouldBeNullSafe() {
         // Test that Customer can be created with null embedded objects
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         customer.setCustomerName("Minimal Customer");
         customer.setOrganisation(null);
         customer.setStatus(null);
@@ -318,7 +319,7 @@ class MigrationVerificationTest {
     @DisplayName("Customer Organisation nested objects should be null-safe")
     void customerOrganisationNestedObjectsShouldBeNullSafe() {
         // Test that Organisation can be created with null nested objects
-        CustomerEntity customer = new CustomerEntity();
+        CustomerEntity customer = TestIds.withUniqueId(new CustomerEntity());
         Organisation org = new Organisation();
         org.setOrganisationName("Minimal Organisation");
         org.setStreetAddress(null);
