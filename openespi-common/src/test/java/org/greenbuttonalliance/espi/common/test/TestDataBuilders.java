@@ -348,8 +348,9 @@ public class TestDataBuilders {
     }
 
     /**
-     * A random instant within the given period before now, truncated to whole seconds (#392). Every generated test
-     * time goes through this method, so test data is the same on every machine:
+     * A random instant within the given period before now, truncated to whole seconds (#392). Every random test
+     * time the builders here and in {@link BaseRepositoryTest} generate goes through this method, so that data is the
+     * same on every machine (test times taken from {@code now()} elsewhere are not covered yet: #394):
      * <ul>
      *   <li>The platform clock's precision differs by OS (Linux and macOS can give nanosecond or microsecond
      *   fractions, Windows' clock is coarser), and the database rounds or truncates fractions to its column's
@@ -403,7 +404,7 @@ public class TestDataBuilders {
         agreement.setId(TestIds.unique("CustomerAgreement"));
         agreement.setDescription(faker.lorem().sentence(4, 8));
         agreement.setType("Service Agreement");
-        agreement.setSignDate(OffsetDateTime.now().minusDays(faker.number().numberBetween(1, 365)));
+        agreement.setSignDate(randomPastInstant(365, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC));
         agreement.setIsPrePay(false);
         agreement.setCurrency("USD");
         agreement.setAgreementId("AGR-" + faker.number().digits(10));
