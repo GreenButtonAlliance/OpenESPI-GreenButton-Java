@@ -47,11 +47,9 @@ spring:
     url: ${spring.datasource.url}
     # Apply through V7.0.0 (handoff_nonces, added in #122 PR C3.4 — required by AS).
     # Original cap was V2.0.0 (issue #123 schema repair concern), but C3/C4 introduce a
-    # structural V7 that AS's JPA layer validates against at startup. V3 (seed/test-client
-    # data) and V4-V6 (datacustodian_integration_mapping, oauth2_user_info, certificate auth)
-    # are applied along the way; V4-V6 are largely vestigial after the OIDC/JWK strip but
-    # their CREATE TABLEs are harmless. If V3 fails to apply against the post-#123 schema
-    # we'll surface the specific INSERT error rather than silently skipping.
+    # structural V7 that AS's JPA layer validates against at startup. The MySQL migrations are
+    # V1, V2, V7, V9, V11 (no V3; V4-V6 .disabled, #145). Known defect (#390): this cap skips
+    # V9 (admin_users) and V11 (cascading client deletes), which the AS needs.
     target: "7.0.0"
 
 # Development Logging

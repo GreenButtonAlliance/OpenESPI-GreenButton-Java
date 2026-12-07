@@ -36,7 +36,7 @@ Retrieve a paginated list of OAuth2 clients with filtering and sorting capabilit
 
 **Example Request:**
 ```http
-GET /admin/oauth2/clients?page=0&size=10&status=active&search=utility
+GET /admin/oauth2/clients?page=0&size=10&status=active&search=data_custodian
 Authorization: Bearer <access_token>
 ```
 
@@ -45,31 +45,34 @@ Authorization: Bearer <access_token>
 {
   "clients": [
     {
-      "id": "client-uuid-123",
-      "client_id": "utility_admin_portal",
-      "client_name": "Utility Admin Portal",
+      "id": "{id}",
+      "client_id": "data_custodian_admin",
+      "client_name": "DataCustodian Admin",
       "authentication_methods": ["client_secret_basic"],
       "grant_types": ["client_credentials"],
       "redirect_uris": [],
       "scopes": ["DataCustodian_Admin_Access"],
       "espi_version": "4.0",
-      "security_level": "maximum",
+      "security_level": "standard",
       "status": "active",
-      "rate_limit_per_minute": 1000,
-      "max_concurrent_sessions": 50,
-      "created_by": "migration_v3_0_0",
-      "last_used_at": "2024-01-15T10:30:00Z",
-      "business_category": "Electric Utility",
+      "rate_limit_per_minute": 100,
+      "max_concurrent_sessions": 5,
+      "created_by": "system",
+      "last_used_at": null,
+      "business_category": null,
       "certification_status": "self_certified",
-      "service_territory": "State of California"
+      "service_territory": null
     }
   ],
   "page": 0,
   "size": 10,
-  "total_elements": 5,
+  "total_elements": 1,
   "total_pages": 1
 }
 ```
+
+The values are the V1 seed's and the V2 column defaults on a fresh PostgreSQL database, for a client that has not
+been used yet.
 
 ### 2. Create Client
 
@@ -166,7 +169,7 @@ Retrieve detailed information about a specific client.
 **Example Response:**
 ```json
 {
-  "id": "client-uuid-123",
+  "id": "{id}",
   "client_id": "gbconnect_1703505000000_a1b2c3d4",
   "client_name": "Green Button Connect My Data",
   "authentication_methods": ["client_secret_basic"],
@@ -313,7 +316,7 @@ Data Custodian's introspection reports them inactive (#349). The client stays re
 ```json
 {
   "status": "revoked",
-  "client_id": "utility_admin_portal",
+  "client_id": "{clientId}",
   "authorizations_deleted": 3
 }
 ```
@@ -331,7 +334,7 @@ Delete the client with its authorizations, consents and ESPI application info.
 ```json
 {
   "status": "deleted",
-  "client_id": "utility_admin_portal",
+  "client_id": "{clientId}",
   "authorizations_deleted": 3
 }
 ```
