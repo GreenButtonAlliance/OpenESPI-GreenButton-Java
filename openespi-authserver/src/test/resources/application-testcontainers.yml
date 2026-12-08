@@ -51,6 +51,11 @@ espi:
     # The integration tests use the demo clients (third_party, data_custodian_admin, ...).
     seed:
       demo-clients: true
+  # Committed dev values of the AS<->DC shared secrets (GHSA-4h4v-hh24-64hj); application.yml has none.
+  handoff:
+    signing-key: dev-only-handoff-signing-key-not-for-deployment
+  backchannel:
+    client-secret: dev-only-backchannel-secret-not-for-deployment
 
 # Logging Configuration for Tests
 logging:

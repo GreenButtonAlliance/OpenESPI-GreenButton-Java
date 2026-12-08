@@ -98,6 +98,9 @@ spring:
   # oauth2Login): a signed-in TP customer authorizes the TP at the Data Custodian, and the tokens are
   # stored in the TP's ESPI authorizations table. ESPI scopes only: the AS issues opaque ESPI tokens,
   # never OpenID Connect ones (#134), so no openid/profile and no user-info endpoint.
+  # The client secret has no default (GHSA-4h4v-hh24-64hj): OAUTH2_CLIENT_SECRET, or else the same
+  # third_party secret as espi.authorization-server.client-secret. ConfiguredSecretsCheck refuses an
+  # unsafe value at startup; the dev values are only in the dev profile files.
   security:
     oauth2:
       client:
@@ -105,7 +108,7 @@ spring:
           # Monthly usage data with 1-hour intervals (a customer's authorization, authorization_code)
           datacustodian-monthly:
             client-id: ${OAUTH2_CLIENT_ID:third_party}
-            client-secret: ${OAUTH2_CLIENT_SECRET:secret}
+            client-secret: ${OAUTH2_CLIENT_SECRET:${espi.authorization-server.client-secret:}}
             authorization-grant-type: authorization_code
             redirect-uri: "${espi.thirdparty.base-url}/login/oauth2/code/datacustodian-monthly"
             # HistoryLength is in seconds (REQ.21.6.1.2.1): 34128000 = 395 days. Both registrations ask for
@@ -118,7 +121,7 @@ spring:
           # Daily usage data with 15-minute intervals (a customer's authorization, authorization_code)
           datacustodian-daily:
             client-id: ${OAUTH2_CLIENT_ID:third_party}
-            client-secret: ${OAUTH2_CLIENT_SECRET:secret}
+            client-secret: ${OAUTH2_CLIENT_SECRET:${espi.authorization-server.client-secret:}}
             authorization-grant-type: authorization_code
             redirect-uri: "${espi.thirdparty.base-url}/login/oauth2/code/datacustodian-daily"
             scope: "FB=4_5_15_17;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000"
@@ -129,7 +132,7 @@ spring:
           # token the Data Custodian's Authorization and Bulk APIs accept.
           datacustodian-admin:
             client-id: ${OAUTH2_CLIENT_ID:third_party}
-            client-secret: ${OAUTH2_CLIENT_SECRET:secret}
+            client-secret: ${OAUTH2_CLIENT_SECRET:${espi.authorization-server.client-secret:}}
             authorization-grant-type: client_credentials
             scope: "FB=34_35"
             client-name: Data Custodian (Client Access)
@@ -231,7 +234,8 @@ espi:
     authorization-endpoint: ${AUTHORIZATION_SERVER_AUTHORIZATION_ENDPOINT:http://localhost:9999/oauth2/authorize}
     token-endpoint: ${AUTHORIZATION_SERVER_TOKEN_ENDPOINT:http://localhost:9999/oauth2/token}
     client-id: ${AUTHORIZATION_SERVER_CLIENT_ID:third_party}
-    client-secret: ${AUTHORIZATION_SERVER_CLIENT_SECRET:secret}
+    # No default (GHSA-4h4v-hh24-64hj): set it to the secret the AS issued the Third Party.
+    client-secret: ${AUTHORIZATION_SERVER_CLIENT_SECRET:}
     introspection-endpoint: ${AUTHORIZATION_SERVER_INTROSPECTION_ENDPOINT:http://localhost:9999/oauth2/introspect}
 
   # Admin-only actuator endpoints (everything except health): bearer tokens are introspected at

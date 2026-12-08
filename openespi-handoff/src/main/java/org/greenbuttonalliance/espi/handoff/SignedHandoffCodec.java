@@ -18,6 +18,7 @@ package org.greenbuttonalliance.espi.handoff;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -59,9 +60,19 @@ public class SignedHandoffCodec {
 	private final byte[] signingKey;
 	private final Clock clock;
 
+	/**
+	 * The key has no default (GHSA-4h4v-hh24-64hj): outside the dev profiles it must be set, at least 32
+	 * characters, and not a value published in this repository ({@link ConfiguredSecretGuard}).
+	 */
 	@Autowired
-	public SignedHandoffCodec(@Value("${espi.handoff.signing-key:dev-only-handoff-signing-key-change-me}") String signingKey) {
-		this(signingKey, Clock.systemUTC());
+	public SignedHandoffCodec(@Value("${espi.handoff.signing-key:}") String signingKey, Environment environment) {
+		this(guarded(signingKey, environment), Clock.systemUTC());
+	}
+
+	private static String guarded(String signingKey, Environment environment) {
+		ConfiguredSecretGuard.require("espi.handoff.signing-key", "ESPI_HANDOFF_SIGNING_KEY", signingKey,
+				ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS, environment.getActiveProfiles());
+		return signingKey;
 	}
 
 	/** Test-friendly constructor. */

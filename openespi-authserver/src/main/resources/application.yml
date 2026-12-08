@@ -126,18 +126,20 @@ espi:
   # Shared HMAC key for the AS↔DC signed-handoff (user-flow redirect parameter).
   # MUST be at least 32 chars of high-entropy material AND identical to the value configured on
   # the Data Custodian (the AS produces signatures the DC verifies, and vice versa). Set via
-  # ESPI_HANDOFF_SIGNING_KEY env var in production.
+  # ESPI_HANDOFF_SIGNING_KEY. No default (GHSA-4h4v-hh24-64hj): the dev value is only in the dev
+  # profile files, and outside them the AS refuses to start without a strong, unpublished key.
   handoff:
-    signing-key: ${ESPI_HANDOFF_SIGNING_KEY:dev-only-handoff-signing-key-change-me}
+    signing-key: ${ESPI_HANDOFF_SIGNING_KEY:}
 
   # AS→DC back-channel (server-to-server) used at /oauth2/token mint time to provision the
   # Authorization aggregate + Subscriptions and retrieve canonical resource URIs. Credentials
   # MUST match the values DC's BackchannelSecurityConfiguration expects on espi.backchannel.*.
-  # Endpoint MUST be reachable from the AS server (not necessarily from the browser).
+  # Endpoint MUST be reachable from the AS server (not necessarily from the browser). The secret has
+  # no default (GHSA-4h4v-hh24-64hj), like the handoff signing key above.
   backchannel:
     endpoint: ${DATACUSTODIAN_BACKCHANNEL_ENDPOINT:http://localhost:8081/DataCustodian}
     client-id: ${ESPI_BACKCHANNEL_CLIENT_ID:as-backchannel}
-    client-secret: ${ESPI_BACKCHANNEL_CLIENT_SECRET:change-me-in-production}
+    client-secret: ${ESPI_BACKCHANNEL_CLIENT_SECRET:}
 
   authserver:
     # Scheduled purge of fully-expired oauth2_authorization rows, with one AUTHORIZATION_PURGED

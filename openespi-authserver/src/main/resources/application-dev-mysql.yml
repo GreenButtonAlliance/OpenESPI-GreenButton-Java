@@ -89,3 +89,8 @@ espi:
 
 # Seed the demo OAuth clients (well-known secrets; never in production).
 espi.authserver.seed.demo-clients: true
+
+# Committed dev values of the AS<->DC shared secrets (GHSA-4h4v-hh24-64hj), the same as on the DC's dev
+# profiles. They have no default in application.yml, and outside the dev profiles the AS refuses them.
+espi.handoff.signing-key: ${ESPI_HANDOFF_SIGNING_KEY:dev-only-handoff-signing-key-not-for-deployment}
+espi.backchannel.client-secret: ${ESPI_BACKCHANNEL_CLIENT_SECRET:dev-only-backchannel-secret-not-for-deployment}

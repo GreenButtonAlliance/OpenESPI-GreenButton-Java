@@ -22,12 +22,14 @@ package org.greenbuttonalliance.espi.datacustodian.config;
 import org.greenbuttonalliance.espi.common.scope.EspiResource;
 import org.greenbuttonalliance.espi.common.scope.ResourceFbPolicy;
 import org.greenbuttonalliance.espi.datacustodian.security.EspiBearerChallenge;
+import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.springframework.boot.security.autoconfigure.web.servlet.PathRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -82,8 +84,15 @@ public class SecurityConfiguration {
     @Value("${espi.authorization-server.client-id:datacustodian}")
     private String clientId;
     
-    @Value("${espi.authorization-server.client-secret:datacustodian-secret}")
+    /**
+     * No default (GHSA-4h4v-hh24-64hj): outside the dev profiles it must be set, at least 32 characters, and not
+     * a value published in this repository ({@link ConfiguredSecretGuard}).
+     */
+    @Value("${espi.authorization-server.client-secret:}")
     private String clientSecret;
+
+    /** The introspection client's former default and the committed dev values. */
+    static final Set<String> PUBLISHED_INTROSPECTION_SECRETS = Set.of("datacustodian-secret", "dc-secret");
 
     /**
      * Exclude the portal's static web assets (CSS/JS/images/webjars/favicon) from the security
@@ -367,7 +376,9 @@ public class SecurityConfiguration {
      * (see {@link EspiScopeOpaqueTokenIntrospector}).
      */
     @Bean
-    public OpaqueTokenIntrospector introspector() {
+    public OpaqueTokenIntrospector introspector(Environment environment) {
+        ConfiguredSecretGuard.require("espi.authorization-server.client-secret", "AUTHORIZATION_SERVER_CLIENT_SECRET",
+                clientSecret, PUBLISHED_INTROSPECTION_SECRETS, environment.getActiveProfiles());
         OpaqueTokenIntrospector delegate = SpringOpaqueTokenIntrospector.withIntrospectionUri(introspectionUri)
                 .clientId(clientId)
                 .clientSecret(clientSecret)

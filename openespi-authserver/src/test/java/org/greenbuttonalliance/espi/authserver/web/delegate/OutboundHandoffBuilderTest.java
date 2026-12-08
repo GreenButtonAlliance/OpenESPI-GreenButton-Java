@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
@@ -46,7 +47,7 @@ class OutboundHandoffBuilderTest {
 
 	@BeforeEach
 	void setUp() {
-		codec = new SignedHandoffCodec(SIGNING_KEY);
+		codec = new SignedHandoffCodec(SIGNING_KEY, new MockEnvironment());
 		builder = new OutboundHandoffBuilder(codec, nonceService);
 		ReflectionTestUtils.setField(builder, "issuerUri", "https://as.example");
 	}

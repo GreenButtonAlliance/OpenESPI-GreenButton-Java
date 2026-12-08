@@ -17,8 +17,10 @@
 package org.greenbuttonalliance.espi.authserver.backchannel;
 
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -66,12 +68,23 @@ public class DataCustodianBackchannelClient {
 
 	private final RestClient restClient;
 
+	/**
+	 * The secret has no default (GHSA-4h4v-hh24-64hj): outside the dev profiles it must be set, at least 32
+	 * characters, and not a value published in this repository ({@link ConfiguredSecretGuard}).
+	 */
 	@Autowired
 	public DataCustodianBackchannelClient(
 			@Value("${espi.backchannel.endpoint:http://localhost:8081/DataCustodian}") String endpoint,
 			@Value("${espi.backchannel.client-id:as-backchannel}") String clientId,
-			@Value("${espi.backchannel.client-secret:change-me-in-production}") String clientSecret) {
-		this(buildDefaultRestClient(endpoint, clientId, clientSecret));
+			@Value("${espi.backchannel.client-secret:}") String clientSecret,
+			Environment environment) {
+		this(buildDefaultRestClient(endpoint, clientId, guarded(clientSecret, environment)));
+	}
+
+	private static String guarded(String clientSecret, Environment environment) {
+		ConfiguredSecretGuard.require("espi.backchannel.client-secret", "ESPI_BACKCHANNEL_CLIENT_SECRET",
+				clientSecret, ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS, environment.getActiveProfiles());
+		return clientSecret;
 	}
 
 	/** Package-private constructor for tests that need to inject a stubbed RestClient. */

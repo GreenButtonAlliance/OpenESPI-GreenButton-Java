@@ -47,3 +47,10 @@ espi:
   authorization-server:
     issuer-uri: http://localhost:8080
     jwk-set-uri: http://localhost:8080/.well-known/jwks.json
+    # Committed dev values (GHSA-4h4v-hh24-64hj): application.yml has no default for these secrets,
+    # and outside the dev profiles the DC refuses them. The last two match the AS's dev profiles.
+    client-secret: ${AUTHORIZATION_SERVER_CLIENT_SECRET:datacustodian-secret}
+  backchannel:
+    client-secret: ${BACKCHANNEL_CLIENT_SECRET:dev-only-backchannel-secret-not-for-deployment}
+  handoff:
+    signing-key: ${ESPI_HANDOFF_SIGNING_KEY:dev-only-handoff-signing-key-not-for-deployment}

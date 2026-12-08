@@ -52,3 +52,9 @@ espi:
     # Must match the AS's seeded dev client (AuthorizationServerConfig: {noop}dc-secret), or every
     # token introspection - ESPI API and actuator - fails with 401 from the AS.
     client-secret: dc-secret
+  # Committed dev values of the AS<->DC shared secrets (GHSA-4h4v-hh24-64hj), the same as on the AS's dev
+  # profiles. They have no default in application.yml, and outside the dev profiles the DC refuses them.
+  backchannel:
+    client-secret: ${BACKCHANNEL_CLIENT_SECRET:dev-only-backchannel-secret-not-for-deployment}
+  handoff:
+    signing-key: ${ESPI_HANDOFF_SIGNING_KEY:dev-only-handoff-signing-key-not-for-deployment}

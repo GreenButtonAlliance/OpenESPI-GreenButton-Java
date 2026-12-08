@@ -28,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -109,7 +110,7 @@ class AuthorizeContinueControllerTest {
 
 	@BeforeEach
 	void setUp() {
-		codec = new SignedHandoffCodec(SIGNING_KEY);
+		codec = new SignedHandoffCodec(SIGNING_KEY, new MockEnvironment());
 		delegationStateService = new DelegationStateService();
 		grantContextSessionStore = new GrantContextSessionStore();
 		session = new MockHttpSession();

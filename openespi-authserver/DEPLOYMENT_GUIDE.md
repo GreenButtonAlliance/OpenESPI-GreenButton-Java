@@ -174,6 +174,12 @@ export ESPI_DATACUSTODIAN_ADMIN_CLIENT_SECRET="secure_dc_admin_secret"
 # secrets are published in the source. With it off, any demo row left from an earlier release
 # has its published secret replaced with a random one at startup.
 
+# AS<->DC shared secrets (GHSA-4h4v-hh24-64hj). Required, with no default: outside the local/dev/test
+# profiles the AS (and the DC) refuse to start when one is missing, shorter than 32 characters, or a
+# value published in the source. Each must be identical on the AS and the DC.
+export ESPI_HANDOFF_SIGNING_KEY="$(openssl rand -base64 48)"       # espi.handoff.signing-key (DC: same variable)
+export ESPI_BACKCHANNEL_CLIENT_SECRET="$(openssl rand -base64 48)" # espi.backchannel.client-secret (DC: BACKCHANNEL_CLIENT_SECRET)
+
 # SSL Configuration
 export KEYSTORE_PATH="/etc/ssl/private/authserver.p12"
 export KEYSTORE_PASSWORD="secure_keystore_password"
