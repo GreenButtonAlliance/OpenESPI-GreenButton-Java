@@ -70,6 +70,23 @@ class ConfiguredSecretGuardTest {
 				.hasMessageNotContaining(published);
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"dev-only-backchannel-secret-not-for-deployment\n",
+			" dev-only-backchannel-secret-not-for-deployment ", "\tchange-me-in-production\r\n"})
+	void aPublishedSecretWithSurroundingWhitespaceIsStillRefused(String padded) {
+		assertThatThrownBy(() -> require(padded, PROD))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("published in the source repository");
+	}
+
+	@Test
+	void surroundingWhitespaceDoesNotCountTowardsTheMinimumLength() {
+		String padded = "x".repeat(ConfiguredSecretGuard.MIN_LENGTH - 1) + "\n";
+		assertThatThrownBy(() -> require(padded, PROD))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("at least " + ConfiguredSecretGuard.MIN_LENGTH + " characters");
+	}
+
 	@Test
 	void aShortSecretIsRefusedOutsideTheDevProfilesAndTheMessageNeverHoldsIt() {
 		String shortSecret = "x".repeat(ConfiguredSecretGuard.MIN_LENGTH - 1);

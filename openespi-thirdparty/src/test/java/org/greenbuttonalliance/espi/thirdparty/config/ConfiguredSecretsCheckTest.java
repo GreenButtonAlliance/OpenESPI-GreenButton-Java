@@ -59,9 +59,38 @@ class ConfiguredSecretsCheckTest {
 		assertThat(registrations(environment).getRegistration()).isNotEmpty().allSatisfy((id, registration) ->
 				assertThatIllegalStateException()
 						.isThrownBy(() -> ConfiguredSecretsCheck.require("spring.security.oauth2.client.registration."
-								+ id + ".client-secret", "OAUTH2_CLIENT_SECRET", registration.getClientSecret(),
+								+ id + ".client-secret", ConfiguredSecretsCheck.REGISTRATION_SECRET_SOURCES, registration.getClientSecret(),
 								environment.getActiveProfiles()))
 						.withMessageContaining("is required"));
+	}
+
+	/** A registration's secret can be set three ways; the message names each, not only OAUTH2_CLIENT_SECRET. */
+	@Test
+	void aRefusedRegistrationSecretNamesEveryWayToSetIt() {
+		StandardEnvironment prod = new StandardEnvironment();
+		prod.setActiveProfiles(PROD);
+		OAuth2ClientProperties properties = new OAuth2ClientProperties();
+		OAuth2ClientProperties.Registration registration = new OAuth2ClientProperties.Registration();
+		registration.setClientSecret("tp-secret");
+		properties.getRegistration().put("datacustodian-daily", registration);
+		StaticListableBeanFactory beans = new StaticListableBeanFactory();
+		beans.addBean("oauth2ClientProperties", properties);
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> new ConfiguredSecretsCheck(prod,
+						"the-secret-the-authorization-server-issued-0123456789",
+						beans.getBeanProvider(OAuth2ClientProperties.class)))
+				.withMessageStartingWith("spring.security.oauth2.client.registration.datacustodian-daily.client-secret")
+				.withMessageContaining("published in the source repository")
+				.withMessageContaining("set the property, OAUTH2_CLIENT_SECRET or AUTHORIZATION_SERVER_CLIENT_SECRET");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"tp-secret\n", " test-secret ", "\tsecret\r\n"})
+	void aPublishedSecretWithSurroundingWhitespaceIsStillRefused(String padded) {
+		assertThatIllegalStateException()
+				.isThrownBy(() -> ConfiguredSecretsCheck.require(PROPERTY, ENV_VAR, padded, PROD))
+				.withMessageContaining("published in the source repository");
 	}
 
 	/** The Third Party's own profile files: each sets the dev value every registration then uses. */

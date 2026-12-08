@@ -19,7 +19,9 @@
 
 package org.greenbuttonalliance.espi.authserver.config;
 
+import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.actuate.autoconfigure.endpoint.PropertiesEndpointAccessResolver;
@@ -44,6 +46,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Every AS profile's configuration loads the way Spring Boot loads it at startup (#271). Each of these stops the AS
@@ -89,6 +92,37 @@ class ProfileConfigLoadsTest {
 		configuredEndpoints(environment).forEach(id -> access.accessFor(EndpointId.of(id), Access.UNRESTRICTED));
 
 		assertThat(environment.getActiveProfiles()).containsExactly(profile);
+	}
+
+	/**
+	 * GHSA-4h4v-hh24-64hj: the base configuration turns on no profile, so a packaged jar started without
+	 * SPRING_PROFILES_ACTIVE is held to the deployment rule: no default secret, and the dev values refused.
+	 */
+	@Test
+	@DisplayName("a jar started without a profile has no active profile and refuses the published secrets")
+	void noProfileIsADeployment() {
+		StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().addFirst(new MapPropertySource("no profile", Map.of(
+				"spring.config.location", "file:src/main/resources/")));
+		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
+				new DefaultBootstrapContext());
+		String[] activeProfiles = environment.getActiveProfiles();
+
+		assertThat(activeProfiles).isEmpty();
+		assertThat(environment.getProperty("espi.handoff.signing-key", ""))
+				.isNotIn(ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS);
+		assertThat(environment.getProperty("espi.backchannel.client-secret", ""))
+				.isNotIn(ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS);
+		assertThatThrownBy(() -> ConfiguredSecretGuard.require("espi.handoff.signing-key", "ESPI_HANDOFF_SIGNING_KEY",
+				"dev-only-handoff-signing-key-not-for-deployment",
+				ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS, activeProfiles))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("published in the source repository");
+		assertThatThrownBy(() -> ConfiguredSecretGuard.require("espi.backchannel.client-secret",
+				"ESPI_BACKCHANNEL_CLIENT_SECRET", "dev-only-backchannel-secret-not-for-deployment",
+				ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS, activeProfiles))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("published in the source repository");
 	}
 
 	private static List<String> profilesIn(Path directory) throws IOException {

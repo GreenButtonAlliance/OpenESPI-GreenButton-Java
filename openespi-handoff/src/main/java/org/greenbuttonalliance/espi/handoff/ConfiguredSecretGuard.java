@@ -77,13 +77,14 @@ public final class ConfiguredSecretGuard {
 			return;
 		}
 		// A jar started without SPRING_PROFILES_ACTIVE has no active profile, and a mixed set such as prod,local
-		// is still a deployment: both are held to the deployment rule.
-		if (published.contains(value)) {
+		// is still a deployment: both are held to the deployment rule. Compared without surrounding whitespace, so a
+		// published value read from a secret file with a trailing newline is still refused.
+		if (published.contains(value.strip())) {
 			throw new IllegalStateException(property + " is a value published in the source repository, which is"
 					+ " allowed only when every active profile is one of " + DEV_PROFILES + "; set " + envVar
 					+ " to a strong random value");
 		}
-		if (value.length() < MIN_LENGTH) {
+		if (value.strip().length() < MIN_LENGTH) {
 			throw new IllegalStateException(property + " must be at least " + MIN_LENGTH
 					+ " characters outside the dev profiles; set " + envVar + " to a strong random value");
 		}

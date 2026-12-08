@@ -48,6 +48,13 @@ public class ConfiguredSecretsCheck {
 	/** The client secret's former default and the committed dev and test values. */
 	static final Set<String> PUBLISHED_CLIENT_SECRETS = Set.of("secret", "tp-secret", "test-secret");
 
+	/**
+	 * How a registration's secret is set, highest precedence first: the property itself (in a profile file or its
+	 * relaxed environment variable), else {@code OAUTH2_CLIENT_SECRET}, else the introspection client secret.
+	 */
+	static final String REGISTRATION_SECRET_SOURCES =
+			"the property, OAUTH2_CLIENT_SECRET or AUTHORIZATION_SERVER_CLIENT_SECRET";
+
 	public ConfiguredSecretsCheck(Environment environment,
 			@Value("${espi.authorization-server.client-secret:}") String introspectionClientSecret,
 			ObjectProvider<OAuth2ClientProperties> clientProperties) {
@@ -55,14 +62,15 @@ public class ConfiguredSecretsCheck {
 		require("espi.authorization-server.client-secret", "AUTHORIZATION_SERVER_CLIENT_SECRET",
 				introspectionClientSecret, activeProfiles);
 		clientProperties.ifAvailable(properties -> properties.getRegistration().forEach((id, registration) ->
-				require("spring.security.oauth2.client.registration." + id + ".client-secret", "OAUTH2_CLIENT_SECRET",
-						registration.getClientSecret(), activeProfiles)));
+				require("spring.security.oauth2.client.registration." + id + ".client-secret",
+						REGISTRATION_SECRET_SOURCES, registration.getClientSecret(), activeProfiles)));
 	}
 
 	/**
 	 * Refuses an unsafe secret.
 	 *
-	 * @throws IllegalStateException naming the property and its environment variable, never the value
+	 * @param envVar how the secret is set (its environment variable or variables), for the message
+	 * @throws IllegalStateException naming the property and how to set it, never the value
 	 */
 	static void require(String property, String envVar, String value, String[] activeProfiles) {
 		if (value == null || value.isBlank()) {
@@ -73,12 +81,15 @@ public class ConfiguredSecretsCheck {
 		if (activeProfiles.length > 0 && Arrays.stream(activeProfiles).allMatch(EspiIdProperties.DEV_PROFILES::contains)) {
 			return;
 		}
-		if (PUBLISHED_CLIENT_SECRETS.contains(value)) {
+		// Compared without surrounding whitespace, so a published value read from a secret file with a trailing
+		// newline is still refused.
+		String stripped = value.strip();
+		if (PUBLISHED_CLIENT_SECRETS.contains(stripped)) {
 			throw new IllegalStateException(property + " is a value published in the source repository, which is"
 					+ " allowed only when every active profile is one of " + EspiIdProperties.DEV_PROFILES + "; set "
 					+ envVar + " to the secret the Authorization Server issued");
 		}
-		if (value.length() < MIN_LENGTH) {
+		if (stripped.length() < MIN_LENGTH) {
 			throw new IllegalStateException(property + " must be at least " + MIN_LENGTH
 					+ " characters outside the dev profiles; set " + envVar + " to the secret the Authorization"
 					+ " Server issued");

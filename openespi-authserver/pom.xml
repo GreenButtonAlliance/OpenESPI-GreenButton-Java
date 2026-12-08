@@ -232,12 +232,26 @@
     </build>
 
     <profiles>
-        <!-- Development MySQL Profile -->
+        <!-- The Spring profile `mvn spring-boot:run` uses when neither SPRING_PROFILES_ACTIVE nor
+             -Dspring-boot.run.profiles=<name> chooses one, as in the DC. Only spring-boot:run reads it: a packaged jar
+             has no default profile (GHSA-4h4v-hh24-64hj). Active only while SPRING_PROFILES_ACTIVE is unset, because
+             the plugin passes the profile as a command-line argument, which would outrank the variable. -->
+        <profile>
+            <id>spring-boot-run-default-profile</id>
+            <activation>
+                <property>
+                    <name>!env.SPRING_PROFILES_ACTIVE</name>
+                </property>
+            </activation>
+            <properties>
+                <spring-boot.run.profiles>dev-mysql</spring-boot.run.profiles>
+            </properties>
+        </profile>
+
+        <!-- Development MySQL Profile. Not active by default: the Spring profile comes from the profile above, and the
+             properties here are read by nothing. -->
         <profile>
             <id>dev-mysql</id>
-            <activation>
-                <activeByDefault>true</activeByDefault>
-            </activation>
             <properties>
                 <spring.profiles.active>dev-mysql</spring.profiles.active>
                 <authserver.base.url>http://localhost:9999</authserver.base.url>

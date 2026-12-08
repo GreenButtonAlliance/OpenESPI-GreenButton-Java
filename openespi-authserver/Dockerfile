@@ -79,7 +79,8 @@ ENV JAVA_OPTS="-server \
     -Djava.security.egd=file:/dev/./urandom \
     -Dspring.jmx.enabled=false"
 
-# Default environment variables
+# Default environment variables. ESPI_HANDOFF_SIGNING_KEY and ESPI_BACKCHANNEL_CLIENT_SECRET are required at run
+# time (GHSA-4h4v-hh24-64hj) and are never set in the image: pass them with `docker run -e` or compose.
 ENV SPRING_PROFILES_ACTIVE=docker
 ENV ESPI_TOKEN_FORMAT=opaque
 ENV SERVER_PORT=9999

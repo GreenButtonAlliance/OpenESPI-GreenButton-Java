@@ -54,7 +54,13 @@ services:
       # DataCustodian Integration
       ESPI_DATACUSTODIAN_BASE_URL: ${DATACUSTODIAN_URL}
       ESPI_DATACUSTODIAN_ADMIN_CLIENT_SECRET: ${DATACUSTODIAN_CLIENT_SECRET}
-      
+
+      # Secrets shared with the Data Custodian (GHSA-4h4v-hh24-64hj): no default; the AS refuses to start without
+      # them, or with one shorter than 32 characters or published in the source repository. The DC must be given
+      # the same values (it reads the back-channel secret from BACKCHANNEL_CLIENT_SECRET).
+      ESPI_HANDOFF_SIGNING_KEY: ${ESPI_HANDOFF_SIGNING_KEY:?set ESPI_HANDOFF_SIGNING_KEY (openssl rand -base64 48)}
+      ESPI_BACKCHANNEL_CLIENT_SECRET: ${ESPI_BACKCHANNEL_CLIENT_SECRET:?set ESPI_BACKCHANNEL_CLIENT_SECRET (openssl rand -base64 48)}
+
       # Logging Configuration
       LOGGING_LEVEL_ORG_GREENBUTTONALLIANCE: INFO
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: WARN

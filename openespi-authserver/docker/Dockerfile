@@ -76,7 +76,8 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
 # Default JVM options for production
 ENV JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
 
-# Application configuration
+# Application configuration. ESPI_HANDOFF_SIGNING_KEY and ESPI_BACKCHANNEL_CLIENT_SECRET are required at run time
+# (GHSA-4h4v-hh24-64hj) and are never set in the image: pass them with `docker run -e` or compose (see .env.example).
 ENV SPRING_PROFILES_ACTIVE=docker
 ENV MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,metrics,prometheus
 ENV MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS=when-authorized

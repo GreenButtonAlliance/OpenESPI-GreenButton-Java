@@ -25,8 +25,8 @@ spring:
     exclude:
       - org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration
 
-  profiles:
-    active: dev-mysql
+  # No default profile (GHSA-4h4v-hh24-64hj): a packaged jar started without SPRING_PROFILES_ACTIVE is outside the
+  # dev profiles, so it refuses the published dev secrets. `mvn spring-boot:run` defaults to dev-mysql (see the pom).
 
   # Security Configuration
   security:
