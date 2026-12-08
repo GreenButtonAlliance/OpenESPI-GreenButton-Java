@@ -56,7 +56,7 @@ class ApplicationInformationRepositoryTest extends BaseRepositoryTest {
         ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
         app.setDescription("Test Application Information");
         app.setClientId(faker.internet().uuid().substring(0, 32)); // Valid length
-        app.setClientSecret(faker.internet().password());
+        app.setClientSecret(faker.credentials().password());
         app.setDataCustodianId("test-datacustodian-" + faker.number().digits(8));
         app.setThirdPartyApplicationStatus("ACTIVE");
         app.setDataCustodianApplicationStatus("APPROVED");

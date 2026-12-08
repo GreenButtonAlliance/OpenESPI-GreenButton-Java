@@ -27,9 +27,11 @@ import org.greenbuttonalliance.espi.common.domain.customer.enums.CustomerKind;
 import org.greenbuttonalliance.espi.common.domain.usage.*;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -78,8 +80,7 @@ public class TestDataBuilders {
         StatementEntity statement = new StatementEntity();
         statement.setId(TestIds.unique("Statement"));
         statement.setDescription(faker.lorem().sentence(3, 8));
-        statement.setIssueDateTime(OffsetDateTime.from(faker.timeAndDate().
-                past(30, java.util.concurrent.TimeUnit.DAYS).atOffset(ZoneOffset.UTC)));
+        statement.setIssueDateTime(randomPastInstant(30, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC));
         return statement;
     }
 
@@ -138,7 +139,7 @@ public class TestDataBuilders {
         // Add basic DateTimeInterval
         DateTimeInterval interval = new DateTimeInterval();
         interval.setDuration(3600L); // 1 hour
-        interval.setStart(faker.timeAndDate().past(7, java.util.concurrent.TimeUnit.DAYS).getEpochSecond());
+        interval.setStart(randomPastInstant(7, ChronoUnit.DAYS).getEpochSecond());
         intervalBlock.setInterval(interval);
         
         return intervalBlock;
@@ -164,7 +165,7 @@ public class TestDataBuilders {
         // Add basic DateTimeInterval for time period
         DateTimeInterval timePeriod = new DateTimeInterval();
         timePeriod.setDuration(900L); // 15 minutes
-        timePeriod.setStart(faker.timeAndDate().past(1, java.util.concurrent.TimeUnit.DAYS).getEpochSecond());
+        timePeriod.setStart(randomPastInstant(1, ChronoUnit.DAYS).getEpochSecond());
         intervalReading.setTimePeriod(timePeriod);
         
         return intervalReading;
@@ -336,16 +337,35 @@ public class TestDataBuilders {
      * Creates a random OffsetDateTime for testing.
      */
     public static OffsetDateTime randomOffsetDateTime() {
-        return faker.timeAndDate().past(365, java.util.concurrent.TimeUnit.DAYS)
-                .atOffset(java.time.ZoneOffset.UTC);
+        return randomPastInstant(365, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC);
     }
 
     /**
-     * Creates a random LocalDateTime for testing.
+     * Creates a random LocalDateTime for testing, in UTC.
      */
     public static LocalDateTime randomLocalDateTime() {
-        return faker.timeAndDate().past(365, java.util.concurrent.TimeUnit.DAYS)
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime();
+        return LocalDateTime.ofInstant(randomPastInstant(365, ChronoUnit.DAYS), ZoneOffset.UTC);
+    }
+
+    /**
+     * A random instant within the given period before now, truncated to whole seconds (#392). Every random test
+     * time the builders here and in {@link BaseRepositoryTest} generate goes through this method, so that data is the
+     * same on every database and machine (test times taken from {@code now()} elsewhere are not covered yet: #394):
+     * <ul>
+     *   <li>Datafaker returns times with a millisecond fraction, but each database keeps a column's fraction to its
+     *   own precision: a MySQL {@code TIMESTAMP} or {@code DATETIME} declared without fractional digits rounds to
+     *   whole seconds, while PostgreSQL and H2 keep microseconds. A time with a fraction then reads back differently
+     *   depending on the database, so such a test can pass on one and fail on another. Whole seconds also match
+     *   ESPI {@code TimeType} (epoch seconds).</li>
+     *   <li>Local date-times are taken in UTC, never the JVM's default zone, which differs by machine.</li>
+     * </ul>
+     *
+     * @param amount how far back at most
+     * @param unit   the unit of {@code amount}
+     * @return a past instant with no fractional second
+     */
+    public static Instant randomPastInstant(long amount, ChronoUnit unit) {
+        return faker.timeAndDate().past(amount, unit).truncatedTo(ChronoUnit.SECONDS);
     }
 
     /**
@@ -385,7 +405,7 @@ public class TestDataBuilders {
         agreement.setId(TestIds.unique("CustomerAgreement"));
         agreement.setDescription(faker.lorem().sentence(4, 8));
         agreement.setType("Service Agreement");
-        agreement.setSignDate(OffsetDateTime.now().minusDays(faker.number().numberBetween(1, 365)));
+        agreement.setSignDate(randomOffsetDateTime());
         agreement.setIsPrePay(false);
         agreement.setCurrency("USD");
         agreement.setAgreementId("AGR-" + faker.number().digits(10));

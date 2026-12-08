@@ -77,8 +77,8 @@ class CustomerAgreementRepositoryTest extends BaseRepositoryTest {
         electronicAddress.setEmail2(faker.internet().emailAddress());
         electronicAddress.setWeb(faker.internet().url());
         electronicAddress.setRadio("RADIO-" + faker.number().digits(6));
-        electronicAddress.setUserID(faker.name().username());
-        electronicAddress.setPassword(faker.internet().password());
+        electronicAddress.setUserID(faker.credentials().username());
+        electronicAddress.setPassword(faker.credentials().password());
         agreement.setElectronicAddress(electronicAddress);
 
         agreement.setSubject("Service Agreement");
