@@ -66,6 +66,7 @@ public class BatchListEntity {
     /**
      * List of resource URIs for batch processing.
      * Each URI points to an ESPI resource that can be retrieved or processed.
+     * The constraints apply to each URI; the list itself may hold any number of them.
      */
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
@@ -77,9 +78,9 @@ public class BatchListEntity {
         }
     )
     @Column(name = "resource_uri", length = 512, nullable = false)
-    @Size(max = 512, message = "Resource URI cannot exceed 512 characters")
-    @NotNull(message = "Resource URI cannot be null")
-    private List<String> resources = new ArrayList<>();
+    @NotNull
+    private List<@NotNull(message = "Resource URI cannot be null")
+                 @Size(max = 512, message = "Resource URI cannot exceed 512 characters") String> resources = new ArrayList<>();
 
     /**
      * Cached count of resources for performance.

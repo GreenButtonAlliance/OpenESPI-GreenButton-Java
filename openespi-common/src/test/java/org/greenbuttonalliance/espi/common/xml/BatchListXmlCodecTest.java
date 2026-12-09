@@ -94,8 +94,66 @@ class BatchListXmlCodecTest {
 	void rejectsNull() {
 		assertThatThrownBy(() -> BatchListXmlCodec.marshal(null))
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> BatchListXmlCodec.unmarshal(null))
+		assertThatThrownBy(() -> BatchListXmlCodec.unmarshal((String) null))
 				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> BatchListXmlCodec.unmarshal((byte[]) null))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("refuses a document with a DOCTYPE, so no entity is ever expanded or fetched (GHSA-4jh5)")
+	void refusesADoctype() throws Exception {
+		Path secret = Files.createTempFile("batchlist-xxe", ".txt");
+		Files.writeString(secret, "LEAKED-FILE-CONTENT");
+		String external = """
+				<?xml version="1.0"?>
+				<!DOCTYPE BatchList [<!ENTITY xxe SYSTEM "%s">]>
+				<BatchList xmlns="http://naesb.org/espi"><resources>&xxe;</resources></BatchList>
+				""".formatted(secret.toUri());
+		String internal = """
+				<?xml version="1.0"?>
+				<!DOCTYPE BatchList [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>
+				<BatchList xmlns="http://naesb.org/espi"><resources>&b;</resources></BatchList>
+				""";
+		String bare = """
+				<?xml version="1.0"?>
+				<!DOCTYPE BatchList>
+				<BatchList xmlns="http://naesb.org/espi"><resources>https://dc.example/x</resources></BatchList>
+				""";
+		try {
+			for (String xml : List.of(external, internal, bare)) {
+				assertThatThrownBy(() -> BatchListXmlCodec.unmarshal(xml))
+						.isInstanceOf(IllegalStateException.class)
+						.hasMessageNotContaining("LEAKED");
+				assertThatThrownBy(() -> BatchListXmlCodec.unmarshal(xml.getBytes(StandardCharsets.UTF_8)))
+						.isInstanceOf(IllegalStateException.class)
+						.hasMessageNotContaining("LEAKED");
+			}
+		} finally {
+			Files.deleteIfExists(secret);
+		}
+	}
+
+	@Test
+	@DisplayName("refuses a root element other than espi:BatchList")
+	void refusesAnotherRoot() {
+		for (String xml : List.of(
+				"<BatchList><resources>https://dc.example/x</resources></BatchList>",
+				"<BatchList xmlns=\"urn:other\"><resources>https://dc.example/x</resources></BatchList>",
+				"<feed xmlns=\"http://naesb.org/espi\"><resources>https://dc.example/x</resources></feed>")) {
+			assertThatThrownBy(() -> BatchListXmlCodec.unmarshal(xml))
+					.isInstanceOf(IllegalStateException.class);
+		}
+	}
+
+	@Test
+	@DisplayName("parses the contract fixture from bytes as well as from a string")
+	void parsesBytes() throws Exception {
+		byte[] xml = Files.readAllBytes(locateContractsDir().resolve("notification-batchlist.xml"));
+
+		assertThat(BatchListXmlCodec.unmarshal(xml).getResources())
+				.singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
+				.contains("/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93");
 	}
 
 	/** Resolve repo-root {@code contracts/} whether tests run from the module dir or the repo root. */
