@@ -21,129 +21,131 @@ package org.greenbuttonalliance.espi.thirdparty.web;
 
 import org.greenbuttonalliance.espi.common.domain.usage.BatchListEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.BatchListDto;
-import org.greenbuttonalliance.espi.common.service.*;
+import org.greenbuttonalliance.espi.common.service.BatchListService;
 import org.greenbuttonalliance.espi.common.xml.BatchListXmlCodec;
-import org.greenbuttonalliance.espi.thirdparty.service.WebClientService;
+import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTarget;
+import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTargets;
+import org.greenbuttonalliance.espi.thirdparty.subscription.SubscriptionFetchService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.*;
-import org.springframework.stereotype.Controller;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.bind.annotation.RestController;
 
-@Controller
-public class NotificationController extends BaseController {
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
-	@Autowired
-	private BatchListService batchListService;
+/**
+ * Receives a Data Custodian's ESPI notification: a {@code BatchList} of resource URIs with new data.
+ *
+ * <p>ESPI defines no credential for this POST (it is protected by TLS only), so whoever sends it is not known, and
+ * nothing in it is trusted (GHSA-4jh5-c6xr-c68p):</p>
+ * <ul>
+ *   <li>the body is capped at {@value #MAX_BODY_BYTES} bytes and parsed with no DTD and no external entity, and
+ *       must be an {@code espi:BatchList} ({@link BatchListXmlCodec});</li>
+ *   <li>it may name at most {@value #MAX_RESOURCES} distinct URIs;</li>
+ *   <li>a URI is acted on only when it is exactly a URI the Third Party stored ({@link NotificationTargets}); any
+ *       other is ignored, and the answer is the same 200, so it does not say which URIs are stored;</li>
+ *   <li>only a customer Authorization's {@code Batch/Subscription} is fetched now, through
+ *       {@link SubscriptionFetchService} with that Authorization's own token (the configured Data Custodian only,
+ *       https, TLS 1.3, size cap); the other kinds a Data Custodian can notify (customer {@code Batch/RetailCustomer},
+ *       Bulk, Authorization, ApplicationInformation) are recorded but not fetched yet;</li>
+ *   <li>nothing from the body is logged, only counts.</li>
+ * </ul>
+ */
+@RestController
+public class NotificationController {
 
-	// @Autowired
-	// private ResourceService resourceService;
-
-	// @Autowired
-	// private UsagePointService usagePointService;
-
-	// @Autowired
-	// private ImportService importService;
-
-	@Autowired
-	private WebClientService webClientService;
-
-	@Autowired
-	private WebClient webClient;
-
+	static final int MAX_BODY_BYTES = 64 * 1024;
+	static final int MAX_RESOURCES = 100;
 	private static final Logger logger = LoggerFactory.getLogger(NotificationController.class);
 
-	@Autowired
-	private AuthorizationService authorizationService;
+	private final BatchListService batchListService;
+	private final NotificationTargets targets;
+	private final SubscriptionFetchService fetchService;
+
+	public NotificationController(BatchListService batchListService, NotificationTargets targets,
+								  SubscriptionFetchService fetchService) {
+		this.batchListService = batchListService;
+		this.targets = targets;
+		this.fetchService = fetchService;
+	}
 
 	@PostMapping("/espi/1_1/Notification") // TODO: Use Routes.THIRD_PARTY_NOTIFICATION when available
-	public ResponseEntity<Void> notification(@RequestBody String xmlPayload) {
+	public ResponseEntity<Void> notification(InputStream body) throws IOException {
+		byte[] xml = body.readNBytes(MAX_BODY_BYTES + 1);
+		if (xml.length > MAX_BODY_BYTES) {
+			logger.warn("Notification: refused a body over {} bytes", MAX_BODY_BYTES);
+			return ResponseEntity.status(413).build();
+		}
 
 		BatchListDto batchList;
 		try {
-			// Parse the ESPI BatchList through the single canonical codec (#158) — the wire type is
-			// the JAXB DTO, not the JPA entity (per the project's strict JAXB/JPA separation rule).
-			batchList = BatchListXmlCodec.unmarshal(xmlPayload);
-		} catch (Exception e) {
-			// A payload we cannot parse is a bad request, not a server fault.
-			logger.warn("Notification: unparseable BatchList payload", e);
+			batchList = BatchListXmlCodec.unmarshal(xml);
+		} catch (RuntimeException e) {
+			// the class only: a parser message can quote the document
+			logger.warn("Notification: refused a body that is not an ESPI BatchList ({})", e.getClass().getSimpleName());
 			return ResponseEntity.badRequest().build();
 		}
 
-		try {
-			batchListService.save(new BatchListEntity(batchList.getResources()));
-
-			for (String resourceUri : batchList.getResources()) {
-				importResource(resourceUri);
+		Set<String> notified = new LinkedHashSet<>();
+		for (String resource : batchList.getResources()) {
+			if (resource != null && !resource.isBlank()) {
+				notified.add(resource.strip());
 			}
-
-			logger.info("Successfully processed notification with {} resources", batchList.getResources().size());
-			return ResponseEntity.ok().build();
-		} catch (Exception e) {
-			logger.error("Error processing notification", e);
-			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
 		}
+		if (notified.size() > MAX_RESOURCES) {
+			logger.warn("Notification: refused a BatchList of {} resources (at most {})", notified.size(), MAX_RESOURCES);
+			return ResponseEntity.badRequest().build();
+		}
+
+		Map<String, NotificationTarget> accepted = new LinkedHashMap<>();
+		for (String uri : notified) {
+			targets.match(uri).ifPresent(target -> accepted.putIfAbsent(target.uri(), target));
+		}
+		if (!accepted.isEmpty()) {
+			batchListService.save(new BatchListEntity(new ArrayList<>(accepted.keySet())));
+		}
+
+		int fetched = 0;
+		Set<UUID> done = new LinkedHashSet<>();
+		for (NotificationTarget target : accepted.values()) {
+			if (target instanceof NotificationTarget.CustomerSubscription subscription
+					&& done.add(subscription.authorizationId()) && fetch(subscription)) {
+				fetched++;
+			}
+		}
+
+		logger.info("Notification: {} resource(s), {} recognised, {} fetched", notified.size(), accepted.size(), fetched);
+		return ResponseEntity.ok().build();
 	}
 
-	/**
-	 * Pull and import a single source URL advertised in the received BatchList.
-	 *
-	 * <p>ESPI flow: each {@code <resource>} element is a URL; the Third Party — acting as an OAuth
-	 * client — performs an authenticated {@code GET} on that URL to retrieve the resource data from
-	 * the Data Custodian, then persists it. (The inbound notification POST itself is not OAuth-
-	 * protected — it is secured at the transport layer, TLS; the access token is required only on
-	 * this outbound fetch.)</p>
-	 *
-	 * <p>The GET is issued through the OAuth2-enabled {@link WebClient}, which attaches the access
-	 * token of the authorized client. Two pieces complete a fully-functional fetch: selecting the
-	 * correct OAuth token for the resource's Authorization (the unattended-notification token source,
-	 * #146) and unmarshalling/persisting the returned ESPI payload (the import pipeline, #89). A fetch
-	 * failure for one resource is logged and does not abort the others.</p>
-	 *
-	 * <p>(The legacy {@code sftp://} delivery branch has been removed: the current ESPI standard no
-	 * longer permits SFTP notification delivery.)</p>
-	 */
-	protected void importResource(String resourceUri) {
+	/** Fetches the Subscription as its customer: the token is the one stored for that customer's Authorization. */
+	private boolean fetch(NotificationTarget.CustomerSubscription subscription) {
 		try {
-			// As an OAuth client, GET the source URL with an access token (attached by the
-			// OAuth2-enabled WebClient) to obtain the resource data.
-			String payload = webClient.get()
-					.uri(resourceUri)
-					.retrieve()
-					.bodyToMono(String.class)
-					.block();
-
-			// TODO(#89): unmarshal the returned ESPI Atom payload and persist the resources.
-			logger.info("Notification: fetched resource {} ({} bytes) for import",
-					resourceUri, payload == null ? 0 : payload.length());
+			var customer = UsernamePasswordAuthenticationToken.authenticated(
+					Objects.requireNonNull(subscription.username()), null, AuthorityUtils.NO_AUTHORITIES);
+			var outcome = fetchService.fetch(subscription.authorizationId(), customer, null, null);
+			if (!(outcome instanceof SubscriptionFetchService.FetchOutcome.Saved)) {
+				logger.warn("Notification: the fetch for authorization {} ended {}", subscription.authorizationId(),
+						outcome.getClass().getSimpleName());
+				return false;
+			}
+			return true;
+		} catch (RuntimeException e) {
+			logger.warn("Notification: the fetch for authorization {} failed ({})", subscription.authorizationId(),
+					e.getClass().getSimpleName());
+			return false;
 		}
-		catch (Exception e) {
-			// e.g. no OAuth token resolvable for this resource yet (#146), or the DC returns 401/4xx.
-			logger.warn("Notification: could not fetch resource {} for import: {}",
-					resourceUri, e.getMessage());
-		}
-	}
-
-	public void setBatchListService(BatchListService batchListService) {
-		this.batchListService = batchListService;
-	}
-
-	// public void setImportService(ImportService importService) {
-	// 	this.importService = importService;
-	// }
-
-	// public void setResourceService(ResourceService resourceService) {
-	// 	this.resourceService = resourceService;
-	// }
-
-	// public void setUsagePointService(UsagePointService usagePointService) {
-	// 	this.usagePointService = usagePointService;
-	// }
-
-	public WebClient getWebClient() {
-		return webClient;
 	}
 }

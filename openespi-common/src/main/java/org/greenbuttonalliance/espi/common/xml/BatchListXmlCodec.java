@@ -24,7 +24,11 @@ import jakarta.xml.bind.Marshaller;
 import jakarta.xml.bind.Unmarshaller;
 import org.greenbuttonalliance.espi.common.dto.usage.BatchListDto;
 
-import javax.xml.transform.stream.StreamSource;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import java.io.ByteArrayInputStream;
 import java.io.StringReader;
 import java.io.StringWriter;
 
@@ -92,21 +96,77 @@ public final class BatchListXmlCodec {
     /**
      * Unmarshals an ESPI {@code BatchList} XML string to a {@link BatchListDto}.
      *
+     * <p>The document comes from outside (the Third Party's notification endpoint takes it unauthenticated,
+     * GHSA-4jh5-c6xr-c68p), so it is parsed with DTDs and external entities switched off, a document with a
+     * DOCTYPE is refused outright, and the root element must be {@code espi:BatchList}.</p>
+     *
      * @param xml the XML document (must not be {@code null})
      * @return the parsed batch list
      * @throws IllegalArgumentException if {@code xml} is {@code null}
-     * @throws IllegalStateException    if unmarshalling fails
+     * @throws IllegalStateException    if the document has a DOCTYPE, another root element, or does not parse
      */
     public static BatchListDto unmarshal(String xml) {
         if (xml == null) {
             throw new IllegalArgumentException("xml must not be null");
         }
-        try {
-            Unmarshaller unmarshaller = CONTEXT.createUnmarshaller();
-            return unmarshaller.unmarshal(
-                    new StreamSource(new StringReader(xml)), BatchListDto.class).getValue();
-        } catch (JAXBException e) {
-            throw new IllegalStateException("Failed to unmarshal BatchList", e);
+        return unmarshal(factory -> factory.createXMLStreamReader(new StringReader(xml)));
+    }
+
+    /**
+     * As {@link #unmarshal(String)}, from the document's bytes (the parser reads the encoding from the XML
+     * declaration).
+     */
+    public static BatchListDto unmarshal(byte[] xml) {
+        if (xml == null) {
+            throw new IllegalArgumentException("xml must not be null");
         }
+        return unmarshal(factory -> factory.createXMLStreamReader(new ByteArrayInputStream(xml)));
+    }
+
+    private interface ReaderOpener {
+        XMLStreamReader open(XMLInputFactory factory) throws XMLStreamException;
+    }
+
+    private static BatchListDto unmarshal(ReaderOpener opener) {
+        XMLStreamReader reader = null;
+        try {
+            reader = opener.open(secureFactory());
+            // Up to the root element: anything but a DTD (comments, processing instructions, whitespace) is allowed.
+            while (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
+                if (reader.getEventType() == XMLStreamConstants.DTD) {
+                    throw new IllegalStateException("Failed to unmarshal BatchList: a DOCTYPE is not allowed");
+                }
+                if (!reader.hasNext()) {
+                    throw new IllegalStateException("Failed to unmarshal BatchList: no root element");
+                }
+                reader.next();
+            }
+            if (!ROOT_ELEMENT.equals(reader.getLocalName()) || !ESPI_NAMESPACE.equals(reader.getNamespaceURI())) {
+                throw new IllegalStateException("Failed to unmarshal BatchList: the root element is not espi:BatchList");
+            }
+            Unmarshaller unmarshaller = CONTEXT.createUnmarshaller();
+            return unmarshaller.unmarshal(reader, BatchListDto.class).getValue();
+        } catch (JAXBException | XMLStreamException e) {
+            throw new IllegalStateException("Failed to unmarshal BatchList", e);
+        } finally {
+            if (reader != null) {
+                try {
+                    reader.close();
+                } catch (XMLStreamException ignored) {
+                    // nothing more to read
+                }
+            }
+        }
+    }
+
+    /**
+     * The JDK's own StAX parser (not whichever one the classpath offers), with DTD support and external
+     * entities off. Factories are not documented as thread-safe to configure, so each call makes its own.
+     */
+    private static XMLInputFactory secureFactory() {
+        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        return factory;
     }
 }
