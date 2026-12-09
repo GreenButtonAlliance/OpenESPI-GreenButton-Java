@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-OpenESPI-GreenButton-Java is a monorepo implementation of the NAESB REQ.21 Energy Services Provider Interface (ESPI) specification for Green Button energy data standards, targeting REQ.21 version 4.1 (whose official schemas are content-identical to 4.0 — see "ESPI Compliance" below). The project has been migrated to Java 25, Jakarta EE 10+, and Spring Boot 4.0.
+OpenESPI-GreenButton-Java is a monorepo implementation of the NAESB REQ.21 Energy Services Provider Interface (ESPI) specification for Green Button energy data standards, targeting REQ.21 version 4.1 (whose official schemas are content-identical to 4.0 — see "ESPI Compliance" below). The project runs on Java 25, Jakarta EE 11 and Spring Boot 4.2 (versions under "Key Technologies").
 
 ## Build and Test Commands
 
@@ -211,28 +211,15 @@ IMPORTANT: When adding/modifying entities, ensure Flyway migration scripts are u
 
 ## Key Technologies
 
-### Spring Boot 4.0 Stack
-- **Spring Boot**: 4.0.1
-- **Spring Security**: 7.x (OAuth2 Resource Server and Client)
-- **Spring Data JPA**: 4.x with Hibernate 7.x
-- **Spring Authorization Server**: ships inside Spring Security 7 (for openespi-authserver only)
+The one list of versions (as resolved on `main`, 2026-12-09). Spring Boot's parent pom manages everything except MapStruct and Lombok; Dependabot raises them, so check `pom.xml` before relying on a patch version.
 
-### Persistence
-- **JPA/Hibernate**: 7.x with Jakarta Persistence API 3.2
-- **UUID Primary Keys**: All entities use UUID Version 5 instead of Long IDs
-- **Flyway**: Database migration management
-- **HikariCP**: Connection pooling
-
-### Testing
-- **JUnit 5**: Test framework
-- **Mockito**: Mocking framework
-- **TestContainers**: Docker-based integration testing for MySQL and PostgreSQL
-- **Spring Boot Test**: Auto-configuration for testing
-
-### Build Tools
-- **Maven**: 3.9+
-- **MapStruct**: 1.6.3 for DTO mapping
-- **Lombok**: 1.18.42 for reducing boilerplate
+- **Java** 25; **Jakarta EE** 11 (Servlet 6.1, Persistence 3.2)
+- **Spring Boot** 4.2.0: **Spring Framework** 7.1, **Spring Security** 7.2 (OAuth2 resource server and client; Spring Authorization Server ships inside it, used by openespi-authserver only), **Spring Data** 2026.1
+- **Hibernate ORM** 7.4, **Flyway** 12.11, **HikariCP** 7.1, **Jackson** 3.1 (the AS's OAuth2 JSON only)
+- **Tests:** JUnit Jupiter 6.1, Mockito 5.24, Testcontainers 2.0 (MySQL and PostgreSQL)
+- **Build:** Maven 3.9+, MapStruct 1.6.3, Lombok 1.18.48
+- **UUID primary keys:** every entity uses UUID version 5, never `Long` ids
+- **Spring Framework 7.1 deprecations to avoid in new code:** `RestTemplate` / `TestRestTemplate` (use `RestClient` / `RestTestClient`); `server.forward-headers-strategy` (use `server.request.header.forwarded.strategy`, #298)
 
 ## ESPI Compliance (REQ.21 v4.1)
 
@@ -387,13 +374,10 @@ This practice prevents issues like missing imports, broken references, and compi
 
 ## Migration Status
 
-The codebase has been migrated to Spring Boot 4.0.1 and Java 25. Key migration achievements:
-- Java 25 upgrade complete across all modules
-- Jakarta EE 10+ migration complete (javax → jakarta namespace)
-- Spring Boot 4.0.1 migration complete for all modules
-- UUID Version 5 primary keys migrated from Long IDs, RetailCustomer included (#368): see "RetailCustomer ids" under ESPI Compliance
-- OAuth2 modernized with Spring Security 7.x patterns: opaque reference tokens + introspection (#122, #160); customer login/consent delegated from the AS to the DC via openespi-handoff; OIDC removed (#134)
-- Spring Data JPA 4.x with Hibernate 7.x
+Done (versions under "Key Technologies"):
+- Java 25, Jakarta EE (javax → jakarta) and Spring Boot 4.2 (4.0 migration, then #303 / PR #337) in every module
+- UUID Version 5 primary keys migrated from Long IDs, RetailCustomer included (#368): see "Resource ids" under ESPI Compliance
+- OAuth2 on Spring Security 7: opaque reference tokens + introspection (#122, #160); customer login/consent delegated from the AS to the DC via openespi-handoff; OIDC removed (#134)
 - Schema-compliance Phases 1-26 (entities, DTOs, mappers, Flyway for usage and customer domains) merged Dec 2025-Feb 2026
 
 Still in progress (logic migration from the original OpenESPI code):
@@ -409,16 +393,6 @@ The source of truth for status and priorities is the #255 roadmap ("Roadmap: ope
 Known rule violations / defects to be aware of:
 - `MeterMapper` ignores meter multipliers (silently dropped on export/import)
 - Five orphaned `*_related_links` tables are still created in the vendor V2 scripts
-
-## Current Technology Stack
-
-Current versions:
-- **Java**: 25
-- **Spring Boot**: 4.0.1
-- **Spring Security**: 7.x
-- **Spring Data JPA**: 4.x
-- **Hibernate**: 7.x
-- **Jakarta EE**: 10+
 
 ## OAuth2 Security
 
