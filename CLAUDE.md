@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-OpenESPI-GreenButton-Java is a monorepo implementation of the NAESB REQ.21 Energy Services Provider Interface (ESPI) specification for Green Button energy data standards, targeting REQ.21 version 4.1 (whose official schemas are content-identical to 4.0 — see "ESPI Compliance" below). The project has been migrated to Java 25, Jakarta EE 10+, and Spring Boot 4.0.
+OpenESPI-GreenButton-Java is a monorepo implementation of the NAESB REQ.21 Energy Services Provider Interface (ESPI) specification for Green Button energy data standards, targeting REQ.21 version 4.1 (whose official schemas are content-identical to 4.0 — see "ESPI Compliance" below). The project runs on Java 25, Jakarta EE 11 and Spring Boot 4.2 (versions under "Key Technologies").
 
 ## Build and Test Commands
 
@@ -64,14 +64,12 @@ cd openespi-thirdparty && mvn spring-boot:run
 
 ### Run Single Test
 ```bash
-# Run specific test class
-mvn test -Dtest=UsagePointRepositoryTest
-
-# Run specific test method
-mvn test -Dtest=UsagePointRepositoryTest#testFindById
-
-# Run test in specific module
+# Always name the module with -pl: run from the root without it, -Dtest fails in every module that lacks the class
 mvn test -pl openespi-common -Dtest=UsagePointRepositoryTest
+
+# One method: most test classes group their methods in @Nested classes, addressed as Outer$Nested
+# (quote it in bash; in PowerShell put --% before -Dtest)
+mvn test -pl openespi-common -Dtest='UsagePointRepositoryTest$CrudOperationsTest#shouldSaveAndRetrieveUsagePointSuccessfully'
 ```
 
 ## Architecture
@@ -185,21 +183,19 @@ DTOs mirror ESPI XML schema structure and are used exclusively for XML represent
 ### Supported Databases
 - **MySQL 8.0+** (primary development database)
 - **PostgreSQL 15+** (production recommended)
-- **H2** (testing only via TestContainers)
+- **H2** in memory: the `local` profiles and the `test` test profiles only (Testcontainers run MySQL and PostgreSQL, never H2)
 
 ### Spring Profiles
-Application behavior is controlled via Spring profiles:
-- `dev-mysql` - MySQL development (the DC's and the AS's `mvn spring-boot:run` default; a packaged jar has no default profile, #368)
-- `dev-postgresql` - PostgreSQL development
-- `local` - Local development settings
-- `docker` - Docker container deployment
-- `prod` - Production settings
-- `test` - Test configuration with H2
-- `testcontainers` - Integration tests with TestContainers
+Application profiles (`src/main/resources`):
+- DC, TP and AS: `local` (H2; the TP's `mvn spring-boot:run` default), `dev-mysql` (the DC's and the AS's `mvn spring-boot:run` default), `dev-postgresql`. A packaged jar has no default profile (#368).
+- AS only: `prod` (TLS 1.3, every secret from the environment) and `espi40`; its Docker image adds `docker` from `openespi-authserver/docker/config/application-docker.yml`.
+- openespi-common's jar still ships `docker`, `prod`, `aws-sandbox` and `local` files that leak into the DC and TP (#273); #374 reduces every app to `local`, `dev-mysql`, `dev-postgresql` and `prod`.
+
+Test profiles (`src/test/resources`): `test` (H2; common, DC, TP), `test-mysql` and `test-postgresql` (common's Testcontainers bases), `testcontainers` (AS).
 
 ### Database Migrations
-Flyway manages database schema migrations:
-- **Shared scripts**: `openespi-common/src/main/resources/db/migration/` - `V1__Create_Base_Tables.sql`, `V3__Create_additiional_Base_Tables.sql`
+Flyway manages database schema migrations. The DC and TP share one version sequence: V1 and V3 (common), V2 (common, per vendor), V4 (handoff nonces, DC only), V5 and V6 (common), V7 (TP only).
+- **Shared scripts**: `openespi-common/src/main/resources/db/migration/` - `V1__Create_Base_Tables.sql`, `V3__Create_additiional_Base_Tables.sql`, `V5__Add_authorization_correlation_id.sql`, `V6__Add_authorization_client_registration_id.sql`
 - **Vendor-specific scripts**: `openespi-common/src/main/resources/db/vendor/{mysql,postgres,h2}/V2__*_Specific_Tables.sql`
 - **Third Party**: `openespi-thirdparty/src/main/resources/db/thirdparty/{mysql,postgres,h2}/V7__Create_subscription_feed_fetches.sql` (#89) runs after the common scripts; V7 is reserved for it in the shared version sequence (V4 is the handoff nonces, used by the DC only)
 - **Authorization Server**: has its own Flyway scripts under `openespi-authserver/src/main/resources/db/vendor/`; these currently diverge by vendor (MySQL V4–V6 are `.disabled` and there is no MySQL V3; see #145). The PostgreSQL set applies in full on a fresh database and `PostgreSqlTestcontainersIntegrationTest` runs it (#152)
@@ -211,28 +207,15 @@ IMPORTANT: When adding/modifying entities, ensure Flyway migration scripts are u
 
 ## Key Technologies
 
-### Spring Boot 4.0 Stack
-- **Spring Boot**: 4.0.1
-- **Spring Security**: 7.x (OAuth2 Resource Server and Client)
-- **Spring Data JPA**: 4.x with Hibernate 7.x
-- **Spring Authorization Server**: ships inside Spring Security 7 (for openespi-authserver only)
+The one list of versions (as resolved on `main`, 2026-12-09). Spring Boot's parent pom manages everything except MapStruct and Lombok; Dependabot raises them, so check `pom.xml` before relying on a patch version.
 
-### Persistence
-- **JPA/Hibernate**: 7.x with Jakarta Persistence API 3.2
-- **UUID Primary Keys**: All entities use UUID Version 5 instead of Long IDs
-- **Flyway**: Database migration management
-- **HikariCP**: Connection pooling
-
-### Testing
-- **JUnit 5**: Test framework
-- **Mockito**: Mocking framework
-- **TestContainers**: Docker-based integration testing for MySQL and PostgreSQL
-- **Spring Boot Test**: Auto-configuration for testing
-
-### Build Tools
-- **Maven**: 3.9+
-- **MapStruct**: 1.6.3 for DTO mapping
-- **Lombok**: 1.18.42 for reducing boilerplate
+- **Java** 25; **Jakarta EE** 11 (Servlet 6.1, Persistence 3.2)
+- **Spring Boot** 4.2.0: **Spring Framework** 7.1, **Spring Security** 7.2 (OAuth2 resource server and client; Spring Authorization Server ships inside it, used by openespi-authserver only), **Spring Data** 2026.1
+- **Hibernate ORM** 7.4, **Flyway** 12.11, **HikariCP** 7.1, **Jackson** 3.1 (the AS's OAuth2 JSON only)
+- **Tests:** JUnit Jupiter 6.1, Mockito 5.24, Testcontainers 2.0 (MySQL and PostgreSQL)
+- **Build:** Maven 3.9+, MapStruct 1.6.3, Lombok 1.18.48
+- **UUID primary keys:** every entity uses UUID version 5, never `Long` ids
+- **Spring Framework 7.1 deprecations to avoid in new code:** `RestTemplate` / `TestRestTemplate` (use `RestClient` / `RestTestClient`); `server.forward-headers-strategy` (use `server.request.header.forwarded.strategy`, #298)
 
 ## ESPI Compliance (REQ.21 v4.1)
 
@@ -387,20 +370,17 @@ This practice prevents issues like missing imports, broken references, and compi
 
 ## Migration Status
 
-The codebase has been migrated to Spring Boot 4.0.1 and Java 25. Key migration achievements:
-- Java 25 upgrade complete across all modules
-- Jakarta EE 10+ migration complete (javax → jakarta namespace)
-- Spring Boot 4.0.1 migration complete for all modules
-- UUID Version 5 primary keys migrated from Long IDs, RetailCustomer included (#368): see "RetailCustomer ids" under ESPI Compliance
-- OAuth2 modernized with Spring Security 7.x patterns: opaque reference tokens + introspection (#122, #160); customer login/consent delegated from the AS to the DC via openespi-handoff; OIDC removed (#134)
-- Spring Data JPA 4.x with Hibernate 7.x
+Done (versions under "Key Technologies"):
+- Java 25, Jakarta EE (javax → jakarta) and Spring Boot 4.2 (4.0 migration, then #303 / PR #337) in every module
+- UUID Version 5 primary keys migrated from Long IDs, RetailCustomer included (#368): see "Resource ids" under ESPI Compliance
+- OAuth2 on Spring Security 7: opaque reference tokens + introspection (#122, #160); customer login/consent delegated from the AS to the DC via openespi-handoff; OIDC removed (#134)
 - Schema-compliance Phases 1-26 (entities, DTOs, mappers, Flyway for usage and customer domains) merged Dec 2025-Feb 2026
 
 Still in progress (logic migration from the original OpenESPI code):
 - ESPI REST API completion (see "REST API Structure" above)
 - openespi-thirdparty: the notification receiver (`/espi/1_1/Notification`, unauthenticated as ESPI requires) acts only on URIs the TP stored itself (`notification/NotificationTargets`: an active Authorization's resource, customer resource or Authorization URI, or an ApplicationInformation's registration client URI, compared without the query, confirmed with `String.equals` because MySQL's collation ignores case), records them (every kind: customer `Batch/Subscription` and `Batch/RetailCustomer`, Bulk decided by the stored grant type, Authorization, ApplicationInformation) and answers 200 (GHSA-4jh5-c6xr-c68p). Nothing is fetched on a notification yet: #400 designs that (merge repeated notifications instead of dropping them, a token lock shared with the token store so a parallel refresh with a rotated refresh token cannot revoke or overwrite a grant, a total time limit per fetch, a stated single-instance limit), and each URI is to be read with its own token (owner ruling): a customer Authorization's resource URIs, its access token; a Bulk Authorization's resource URIs and every Authorization URI, the client access token; the registration client URI, the registration access token. The TP fetches the customer's `Batch/Subscription` feed, validates it against the ESPI XSDs (`espi.thirdparty.xml-validation` off/report/enforce, default report), saves every fetch in the TP-only `subscription_feed_fetches` table and shows it on `/subscription/{authorizationId}`; importing the feed into the usage tables is the remainder of #89. Most portal controllers are original legacy code whose views have no templates
 - HTTPS with TLS 1.3 only on every AS/DC/TP interface is required before deployment (#298): the TP's `SubscriptionClient` already uses TLS 1.3 only and requires an https `espi.datacustodian.base-url` outside the local/dev profiles; the rest of #298 is open
-- `RestTemplate` still used in 6 main-code files (e.g. `NotificationServiceImpl`, AS `DataCustodianIntegrationService`); migrate to `RestClient`/`WebClient`
+- `RestTemplate` is deprecated since Spring Framework 7.1 (removal planned for 8.0, not yet scheduled). It is left only in the AS `DataCustodianIntegrationService` / `DataCustodianIntegrationConfig` (which call DC `/api/v1` endpoints that do not exist) and the TP's unused `SecurityConfiguration.restTemplate()` bean; #407 deletes them. New clients use `RestClient` (or `WebClient`), never `RestTemplate` or `TestRestTemplate` (use `RestTestClient` in tests)
 - Entity field type/length verification against the XSDs (#101 Phases 2-3)
 
 ### Known Issues
@@ -409,16 +389,6 @@ The source of truth for status and priorities is the #255 roadmap ("Roadmap: ope
 Known rule violations / defects to be aware of:
 - `MeterMapper` ignores meter multipliers (silently dropped on export/import)
 - Five orphaned `*_related_links` tables are still created in the vendor V2 scripts
-
-## Current Technology Stack
-
-Current versions:
-- **Java**: 25
-- **Spring Boot**: 4.0.1
-- **Spring Security**: 7.x
-- **Spring Data JPA**: 4.x
-- **Hibernate**: 7.x
-- **Jakarta EE**: 10+
 
 ## OAuth2 Security
 
