@@ -20,7 +20,6 @@ package org.greenbuttonalliance.espi.thirdparty.notification;
 
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
-import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
@@ -62,12 +61,10 @@ class NotificationTargetsTest {
 	private final ApplicationInformationRepository applications = mock(ApplicationInformationRepository.class);
 	private final NotificationTargets targets = new NotificationTargets(authorizations, applications);
 
+	/** No retail customer set: the kind comes from the grant type alone, and the customer is never loaded. */
 	private static AuthorizationEntity customerAuthorization() {
-		RetailCustomerEntity customer = new RetailCustomerEntity();
-		customer.setUsername("notified-customer");
 		AuthorizationEntity authorization = new AuthorizationEntity();
 		authorization.setId(CUSTOMER_AUTH);
-		authorization.setRetailCustomer(customer);
 		authorization.setGrantType(GrantType.AUTHORIZATION_CODE);
 		authorization.setResourceURI(SUBSCRIPTION);
 		authorization.setCustomerResourceURI(RETAIL_CUSTOMER);
@@ -92,7 +89,7 @@ class NotificationTargetsTest {
 	}
 
 	@Test
-	@DisplayName("each stored URI is the target of its kind, carrying the stored URI, in the order notified")
+	@DisplayName("each stored URI is the target of its kind (from the grant type, with or without a retail customer), carrying the stored URI, in the order notified")
 	void classifiesEveryKind() {
 		storedRowsMatchAnyCase();
 

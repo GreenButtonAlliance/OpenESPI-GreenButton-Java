@@ -21,6 +21,7 @@ package org.greenbuttonalliance.espi.common.repositories.usage;
 import jakarta.validation.ConstraintViolation;
 import org.greenbuttonalliance.espi.common.domain.usage.BatchListEntity;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -159,33 +160,33 @@ class BatchListRepositoryTest extends BaseRepositoryTest {
     class ValidationTest {
 
         @Test
-        @DisplayName("Should validate resource URI constraints")
-        void shouldValidateResourceUriConstraints() {
-            // Arrange
+        @DisplayName("A URI over 512 characters is refused")
+        void refusesAUriOver512Characters() {
             BatchListEntity batchList = new BatchListEntity();
+            batchList.addResource("/espi/1_1/resource/UsagePoint/" + "x".repeat(600));
 
-            // Create a URI that definitely exceeds 512 characters
-            String baseUri = "/espi/1_1/resource/UsagePoint/";
-            String longSuffix = "x".repeat(600); // Create a very long suffix
-            String longUri = baseUri + longSuffix; // This will be > 512 chars
-
-            // Verify the URI is actually longer than 512 characters
-            assertThat(longUri.length()).isGreaterThan(512);
-
-            batchList.addResource(longUri);
-
-            // Act & Assert
             Set<ConstraintViolation<BatchListEntity>> violations = validator.validate(batchList);
 
-            // If validation on collection elements doesn't work, test with a simpler approach
-            if (violations.isEmpty()) {
-                // Alternative: test that the entity can be created but might fail on persistence
-                assertThat(batchList.getResources()).hasSize(1);
-                assertThat(batchList.getResources().get(0).length()).isGreaterThan(512);
-            } else {
-                assertThat(violations).isNotEmpty();
-                assertThat(violations).anyMatch(v -> v.getMessage().contains("Resource URI cannot exceed 512 characters"));
-            }
+            assertThat(violations).singleElement()
+                .extracting(ConstraintViolation::getMessage)
+                .isEqualTo("Resource URI cannot exceed 512 characters");
+        }
+
+        @Test
+        @DisplayName("More than 512 URIs, each within 512 characters, are valid and saved (the limit is per URI)")
+        void savesMoreThan512Uris() {
+            List<String> resources = java.util.stream.IntStream.range(0, 600)
+                .mapToObj(i -> "/espi/1_1/resource/Batch/Subscription/" + TestIds.unique("Subscription"))
+                .toList();
+            BatchListEntity batchList = new BatchListEntity(resources);
+
+            assertThat(validator.validate(batchList)).isEmpty();
+
+            BatchListEntity saved = batchListRepository.save(batchList);
+            flushAndClear();
+
+            assertThat(batchListRepository.findById(saved.getId())).hasValueSatisfying(retrieved ->
+                assertThat(retrieved.getResources()).hasSize(600).containsExactlyInAnyOrderElementsOf(resources));
         }
 
         @Test

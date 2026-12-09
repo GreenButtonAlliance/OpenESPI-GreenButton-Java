@@ -28,6 +28,7 @@ import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepos
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.service.BatchListService;
 import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
+import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTargets;
 import org.greenbuttonalliance.espi.thirdparty.subscription.SubscriptionClient;
 import org.greenbuttonalliance.espi.thirdparty.subscription.SubscriptionFetchService;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -72,6 +76,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class NotificationControllerTest {
 
 	private static final String R = "https://dc.example/DataCustodian/espi/1_1/resource";
+	private static final String LONG_HOST = "https://greenbutton.utility.example/DataCustodian/espi/1_1/resource";
 	private static final String CUSTOMER = "notified-customer";
 	private static final String WINDOW = "?published-min=2025-01-01T00:00:00Z&published-max=2025-02-01T00:00:00Z";
 	private static final UUID CUSTOMER_AUTH = UUID.fromString("6f1d0a52-3b7e-5c49-9a2d-4e8f7b1c0d63");
@@ -256,11 +261,13 @@ class NotificationControllerTest {
 		notify(batchList(tooMany)).andExpect(status().isBadRequest());
 		verifyNoInteractions(batchListService);
 
-		// the most a notification may name, each with a query, the stored Subscription last: every query batch is looked up
-		String[] full = Arrays.stream(tooMany, 0, NotificationController.MAX_RESOURCES).map(uri -> uri + WINDOW)
+		// the most a notification may name, each on a longer (realistic) host with a query, the stored Subscription
+		// last: more than 1 MiB, within the cap, and every query batch is looked up
+		String[] full = IntStream.range(0, NotificationController.MAX_RESOURCES)
+				.mapToObj(i -> LONG_HOST + "/Batch/Subscription/" + TestAccounts.IDS.authorizationId("notification-full-" + i) + WINDOW)
 				.toArray(String[]::new);
 		full[full.length - 1] = SUBSCRIPTION + WINDOW;
-		assertThat(batchList(full).length()).isLessThan(NotificationController.MAX_BODY_BYTES);
+		assertThat(batchList(full).length()).isGreaterThan(1024 * 1024).isLessThan(NotificationController.MAX_BODY_BYTES);
 		notify(batchList(full)).andExpect(status().isOk());
 		assertThat(savedBatchList()).containsExactly(SUBSCRIPTION);
 
@@ -271,5 +278,16 @@ class NotificationControllerTest {
 		notify(batchList(repeats)).andExpect(status().isOk());
 		assertThat(savedBatchList()).containsExactly(SUBSCRIPTION);
 		verifyNoInteractions(fetchService, subscriptionClient);
+	}
+
+	@Test
+	@DisplayName("the endpoint can only parse, match and record: its only collaborators are the BatchList store and the stored-URI matcher, so no HTTP client can reach it")
+	void hasNoWayToFetch() {
+		assertThat(NotificationController.class.getDeclaredConstructors()).singleElement()
+				.extracting(Constructor::getParameterTypes)
+				.isEqualTo(new Class<?>[]{BatchListService.class, NotificationTargets.class});
+		assertThat(Arrays.stream(NotificationController.class.getDeclaredFields())
+				.filter(field -> !Modifier.isStatic(field.getModifiers())).map(Field::getType))
+				.containsExactlyInAnyOrder(BatchListService.class, NotificationTargets.class);
 	}
 }

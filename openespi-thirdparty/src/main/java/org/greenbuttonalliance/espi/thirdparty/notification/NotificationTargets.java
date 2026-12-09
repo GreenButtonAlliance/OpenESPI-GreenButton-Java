@@ -123,8 +123,7 @@ public class NotificationTargets {
 					targets.add(new NotificationTarget.Bulk(uri, authorization.getId()));
 				}
 			}
-		} else if (authorization.getGrantType() == GrantType.AUTHORIZATION_CODE && authorization.getRetailCustomer() != null) {
-			// a null check on the reference only: the retail customer is not loaded
+		} else if (authorization.getGrantType() == GrantType.AUTHORIZATION_CODE) {
 			if (authorization.getResourceURI() != null) {
 				targets.add(new NotificationTarget.CustomerSubscription(authorization.getResourceURI(), authorization.getId()));
 			}
