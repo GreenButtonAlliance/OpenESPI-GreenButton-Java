@@ -19,7 +19,8 @@
 
 package org.greenbuttonalliance.espi.authserver.config;
 
-import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -66,7 +67,9 @@ class ProfileConfigLoadsTest {
 	private static final Path RESOURCES = Path.of("src", "main", "resources");
 	private static final Path DOCKER_CONFIG = Path.of("docker", "config");
 	private static final Pattern PROFILE_FILE = Pattern.compile("application-(.+)\\.(ya?ml|properties)");
-	private static final Pattern ENDPOINT_KEY = Pattern.compile("management\\.endpoint\\.([a-z0-9-]+)\\..+");
+	private static final String HANDOFF_KEY = "espi.handoff.signing-key";
+	private static final String BACKCHANNEL_SECRET = "espi.backchannel.client-secret";
+	private static final Pattern ENDPOINT_KEY =Pattern.compile("management\\.endpoint\\.([a-z0-9-]+)\\..+");
 
 	static List<String> profiles() throws IOException {
 		List<String> profiles = Stream.concat(profilesIn(RESOURCES).stream(), profilesIn(DOCKER_CONFIG).stream())
@@ -99,30 +102,26 @@ class ProfileConfigLoadsTest {
 	 * SPRING_PROFILES_ACTIVE is held to the deployment rule: no default secret, and the dev values refused.
 	 */
 	@Test
-	@DisplayName("a jar started without a profile has no active profile and refuses the published secrets")
+	@DisplayName("a jar started without a profile has no active profile and no default secret")
 	void noProfileIsADeployment() {
 		StandardEnvironment environment = new StandardEnvironment();
+		// Only the jar's own configuration: not the developer's shell (SPRING_PROFILES_ACTIVE, a secret) or -D flags.
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
 		environment.getPropertySources().addFirst(new MapPropertySource("no profile", Map.of(
 				"spring.config.location", "file:src/main/resources/")));
 		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
 				new DefaultBootstrapContext());
-		String[] activeProfiles = environment.getActiveProfiles();
 
-		assertThat(activeProfiles).isEmpty();
-		assertThat(environment.getProperty("espi.handoff.signing-key", ""))
-				.isNotIn(ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS);
-		assertThat(environment.getProperty("espi.backchannel.client-secret", ""))
-				.isNotIn(ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS);
-		assertThatThrownBy(() -> ConfiguredSecretGuard.require("espi.handoff.signing-key", "ESPI_HANDOFF_SIGNING_KEY",
-				"dev-only-handoff-signing-key-not-for-deployment",
-				ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS, activeProfiles))
+		assertThat(environment.getActiveProfiles()).isEmpty();
+		// The values the base configuration resolves to, given to the beans that check them: any default at all fails.
+		assertThatThrownBy(() -> new SignedHandoffCodec(environment.getProperty(HANDOFF_KEY, ""), environment))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("published in the source repository");
-		assertThatThrownBy(() -> ConfiguredSecretGuard.require("espi.backchannel.client-secret",
-				"ESPI_BACKCHANNEL_CLIENT_SECRET", "dev-only-backchannel-secret-not-for-deployment",
-				ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS, activeProfiles))
+				.hasMessage(HANDOFF_KEY + " is required (set ESPI_HANDOFF_SIGNING_KEY)");
+		assertThatThrownBy(() -> new DataCustodianBackchannelClient("http://dc.example", "as-backchannel",
+				environment.getProperty(BACKCHANNEL_SECRET, ""), environment))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("published in the source repository");
+				.hasMessage(BACKCHANNEL_SECRET + " is required (set ESPI_BACKCHANNEL_CLIENT_SECRET)");
 	}
 
 	private static List<String> profilesIn(Path directory) throws IOException {

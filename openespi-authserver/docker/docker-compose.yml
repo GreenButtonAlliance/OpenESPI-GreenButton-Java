@@ -216,7 +216,8 @@ services:
       SPRING_DATASOURCE_USERNAME: espi_user
       SPRING_DATASOURCE_PASSWORD: espi_password
       # The same values as the authorization server's (GHSA-4h4v-hh24-64hj); the DC reads the back-channel
-      # secret from BACKCHANNEL_CLIENT_SECRET.
+      # secret from BACKCHANNEL_CLIENT_SECRET. Not yet enough for the DC to start: it also needs
+      # AUTHORIZATION_SERVER_CLIENT_SECRET and ESPI_IDS_CUSTODIAN_DOMAIN / ESPI_IDS_NAME_SECRET (#328).
       ESPI_HANDOFF_SIGNING_KEY: ${ESPI_HANDOFF_SIGNING_KEY:?set ESPI_HANDOFF_SIGNING_KEY in .env (openssl rand -base64 48)}
       BACKCHANNEL_CLIENT_SECRET: ${ESPI_BACKCHANNEL_CLIENT_SECRET:?set ESPI_BACKCHANNEL_CLIENT_SECRET in .env (openssl rand -base64 48)}
     depends_on:

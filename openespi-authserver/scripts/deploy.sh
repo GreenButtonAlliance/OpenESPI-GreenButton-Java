@@ -185,7 +185,32 @@ check_prerequisites() {
         fi
     fi
     
+    check_shared_secrets
+
     log_success "Prerequisites check completed."
+}
+
+# The compose files require these secrets (GHSA-4h4v-hh24-64hj) for every command, `down` included, and this
+# script hides compose's output, so name a missing one here before calling compose.
+check_shared_secrets() {
+    local missing=()
+    local name value
+    for name in ESPI_HANDOFF_SIGNING_KEY ESPI_BACKCHANNEL_CLIENT_SECRET; do
+        value="${!name:-}"
+        if [[ -z $value && -f "$DOCKER_DIR/.env" ]]; then
+            # `|| true`: no matching line is not an error under set -euo pipefail.
+            value="$({ grep -E "^${name}=" "$DOCKER_DIR/.env" || true; } | tail -n 1 | cut -d= -f2- | tr -d '\r')"
+        fi
+        if [[ -z $value ]]; then
+            missing+=("$name")
+        fi
+    done
+    if (( ${#missing[@]} > 0 )); then
+        log_error "Not set: ${missing[*]}. Export them or set them in $DOCKER_DIR/.env (generate each with: openssl rand -base64 48)."
+        if [[ $DRY_RUN == false ]]; then
+            exit 1
+        fi
+    fi
 }
 
 # Build Docker image

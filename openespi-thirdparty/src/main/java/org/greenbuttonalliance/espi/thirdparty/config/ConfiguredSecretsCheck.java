@@ -53,7 +53,7 @@ public class ConfiguredSecretsCheck {
 	 * relaxed environment variable), else {@code OAUTH2_CLIENT_SECRET}, else the introspection client secret.
 	 */
 	static final String REGISTRATION_SECRET_SOURCES =
-			"the property, OAUTH2_CLIENT_SECRET or AUTHORIZATION_SERVER_CLIENT_SECRET";
+			"the property, else OAUTH2_CLIENT_SECRET, else AUTHORIZATION_SERVER_CLIENT_SECRET";
 
 	public ConfiguredSecretsCheck(Environment environment,
 			@Value("${espi.authorization-server.client-secret:}") String introspectionClientSecret,

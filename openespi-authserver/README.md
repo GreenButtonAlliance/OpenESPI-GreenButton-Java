@@ -136,7 +136,9 @@ cd OpenESPI-GreenButton-Java
 mvn clean install
 
 # Run the AuthServer module with local H2 profile
-cd openespi-authserver && mvn spring-boot:run -P local
+# (the Spring profile is chosen with -Dspring-boot.run.profiles or SPRING_PROFILES_ACTIVE, never with -P;
+# without either, spring-boot:run uses dev-mysql, and a packaged jar has no default profile)
+cd openespi-authserver && mvn spring-boot:run -Dspring-boot.run.profiles=local
 
 # No H2 console (#271): the AS database holds client secrets and tokens. To inspect data,
 # run the dev-mysql or dev-postgresql profile and use a database client.
@@ -152,7 +154,7 @@ CREATE USER 'openespi_user'@'localhost' IDENTIFIED BY 'openespi_password';
 GRANT ALL PRIVILEGES ON oauth2_authserver.* TO 'openespi_user'@'localhost';
 
 # Run the AuthServer module with MySQL profile
-cd openespi-authserver && mvn spring-boot:run -P dev-mysql
+cd openespi-authserver && mvn spring-boot:run -Dspring-boot.run.profiles=dev-mysql
 ```
 
 ## Configuration
