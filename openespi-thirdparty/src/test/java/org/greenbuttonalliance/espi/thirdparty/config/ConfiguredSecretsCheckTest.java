@@ -82,7 +82,8 @@ class ConfiguredSecretsCheckTest {
 						beans.getBeanProvider(OAuth2ClientProperties.class)))
 				.withMessageStartingWith("spring.security.oauth2.client.registration.datacustodian-daily.client-secret")
 				.withMessageContaining("published in the source repository")
-				.withMessageContaining("set the property, else OAUTH2_CLIENT_SECRET, else AUTHORIZATION_SERVER_CLIENT_SECRET");
+				.withMessageContaining("set the property (in a profile file, -D or SPRING_APPLICATION_JSON), else"
+						+ " OAUTH2_CLIENT_SECRET, else AUTHORIZATION_SERVER_CLIENT_SECRET");
 	}
 
 	@ParameterizedTest

@@ -49,11 +49,13 @@ public class ConfiguredSecretsCheck {
 	static final Set<String> PUBLISHED_CLIENT_SECRETS = Set.of("secret", "tp-secret", "test-secret");
 
 	/**
-	 * How a registration's secret is set, highest precedence first: the property itself (in a profile file or its
-	 * relaxed environment variable), else {@code OAUTH2_CLIENT_SECRET}, else the introspection client secret.
+	 * How a registration's secret is set, highest precedence first: the property itself, else
+	 * {@code OAUTH2_CLIENT_SECRET}, else the introspection client secret. The property is set in a profile file,
+	 * with {@code -D} or in {@code SPRING_APPLICATION_JSON}, not with an environment variable of its own: the
+	 * registration ids contain dashes, which a relaxed environment variable name cannot express in a map key.
 	 */
-	static final String REGISTRATION_SECRET_SOURCES =
-			"the property, else OAUTH2_CLIENT_SECRET, else AUTHORIZATION_SERVER_CLIENT_SECRET";
+	static final String REGISTRATION_SECRET_SOURCES = "the property (in a profile file, -D or SPRING_APPLICATION_JSON),"
+			+ " else OAUTH2_CLIENT_SECRET, else AUTHORIZATION_SERVER_CLIENT_SECRET";
 
 	public ConfiguredSecretsCheck(Environment environment,
 			@Value("${espi.authorization-server.client-secret:}") String introspectionClientSecret,

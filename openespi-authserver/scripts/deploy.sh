@@ -185,32 +185,7 @@ check_prerequisites() {
         fi
     fi
     
-    check_shared_secrets
-
     log_success "Prerequisites check completed."
-}
-
-# The compose files require these secrets (GHSA-4h4v-hh24-64hj) for every command, `down` included, and this
-# script hides compose's output, so name a missing one here before calling compose.
-check_shared_secrets() {
-    local missing=()
-    local name value
-    for name in ESPI_HANDOFF_SIGNING_KEY ESPI_BACKCHANNEL_CLIENT_SECRET; do
-        value="${!name:-}"
-        if [[ -z $value && -f "$DOCKER_DIR/.env" ]]; then
-            # `|| true`: no matching line is not an error under set -euo pipefail.
-            value="$({ grep -E "^${name}=" "$DOCKER_DIR/.env" || true; } | tail -n 1 | cut -d= -f2- | tr -d '\r')"
-        fi
-        if [[ -z $value ]]; then
-            missing+=("$name")
-        fi
-    done
-    if (( ${#missing[@]} > 0 )); then
-        log_error "Not set: ${missing[*]}. Export them or set them in $DOCKER_DIR/.env (generate each with: openssl rand -base64 48)."
-        if [[ $DRY_RUN == false ]]; then
-            exit 1
-        fi
-    fi
 }
 
 # Build Docker image
@@ -279,6 +254,18 @@ deploy_services() {
         done
     fi
     
+    # Let compose check its own configuration first, with its output shown: the compose files require
+    # ESPI_HANDOFF_SIGNING_KEY and ESPI_BACKCHANNEL_CLIENT_SECRET (GHSA-4h4v-hh24-64hj) for every command, and
+    # execute_command hides compose's output, so a missing one would otherwise end the script without a message.
+    # Read-only, so it runs in a dry run too.
+    log_info "Checking the compose configuration..."
+    if ! $compose_cmd $compose_files config -q; then
+        log_error "The compose configuration is incomplete (see above). Set the missing variables in your shell or in $DOCKER_DIR/.env; generate each secret with: openssl rand -base64 48"
+        if [[ $DRY_RUN == false ]]; then
+            exit 1
+        fi
+    fi
+
     # Stop existing services
     execute_command "$compose_cmd $compose_files down" "Stopping existing services"
     

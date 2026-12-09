@@ -69,7 +69,7 @@ class ProfileConfigLoadsTest {
 	private static final Pattern PROFILE_FILE = Pattern.compile("application-(.+)\\.(ya?ml|properties)");
 	private static final String HANDOFF_KEY = "espi.handoff.signing-key";
 	private static final String BACKCHANNEL_SECRET = "espi.backchannel.client-secret";
-	private static final Pattern ENDPOINT_KEY =Pattern.compile("management\\.endpoint\\.([a-z0-9-]+)\\..+");
+	private static final Pattern ENDPOINT_KEY = Pattern.compile("management\\.endpoint\\.([a-z0-9-]+)\\..+");
 
 	static List<String> profiles() throws IOException {
 		List<String> profiles = Stream.concat(profilesIn(RESOURCES).stream(), profilesIn(DOCKER_CONFIG).stream())
