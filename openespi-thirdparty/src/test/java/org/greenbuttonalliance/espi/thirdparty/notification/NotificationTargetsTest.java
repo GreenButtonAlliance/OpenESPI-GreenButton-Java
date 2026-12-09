@@ -100,7 +100,7 @@ class NotificationTargetsTest {
 				RETAIL_CUSTOMER, AUTHORIZATION, BULK_AUTHORIZATION)))
 				.containsExactly(
 						new NotificationTarget.Bulk(BULK, BULK_AUTH),
-						new NotificationTarget.CustomerSubscription(SUBSCRIPTION, CUSTOMER_AUTH, "notified-customer"),
+						new NotificationTarget.CustomerSubscription(SUBSCRIPTION, CUSTOMER_AUTH),
 						new NotificationTarget.ApplicationInformation(REGISTRATION),
 						new NotificationTarget.CustomerResource(RETAIL_CUSTOMER, CUSTOMER_AUTH),
 						new NotificationTarget.AuthorizationResource(AUTHORIZATION, CUSTOMER_AUTH),

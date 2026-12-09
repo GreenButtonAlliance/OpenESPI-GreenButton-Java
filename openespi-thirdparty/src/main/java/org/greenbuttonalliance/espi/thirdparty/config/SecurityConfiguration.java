@@ -38,9 +38,6 @@ import org.greenbuttonalliance.espi.thirdparty.security.ReturnToAuthenticationSu
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
-import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
-import org.greenbuttonalliance.espi.thirdparty.subscription.SubscriptionFetchService;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
@@ -229,7 +226,6 @@ public class SecurityConfiguration {
      * its refresh token) and the TP's client access token (client_credentials).
      */
     @Bean
-    @Primary
     public OAuth2AuthorizedClientManager authorizedClientManager(
             ClientRegistrationRepository clientRegistrationRepository,
             OAuth2AuthorizedClientRepository authorizedClientRepository,
@@ -250,24 +246,6 @@ public class SecurityConfiguration {
         authorizedClientManager.setAuthorizedClientProvider(authorizedClientProvider);
 
         return authorizedClientManager;
-    }
-
-    /**
-     * Reads and refreshes a customer's stored token when nobody is signed in: a fetch a Data Custodian's
-     * notification starts (GHSA-4jh5-c6xr-c68p). It needs no web request or session, and can only refresh: a
-     * customer who must authorize again does so in the browser.
-     */
-    @Bean(SubscriptionFetchService.UNATTENDED_CLIENT_MANAGER)
-    public OAuth2AuthorizedClientManager unattendedAuthorizedClientManager(
-            ClientRegistrationRepository clientRegistrationRepository,
-            EspiAuthorizationOAuth2AuthorizedClientService authorizedClientService,
-            OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> refreshTokenTokenResponseClient) {
-        AuthorizedClientServiceOAuth2AuthorizedClientManager manager =
-                new AuthorizedClientServiceOAuth2AuthorizedClientManager(clientRegistrationRepository, authorizedClientService);
-        manager.setAuthorizedClientProvider(OAuth2AuthorizedClientProviderBuilder.builder()
-                .refreshToken(refresh -> refresh.accessTokenResponseClient(refreshTokenTokenResponseClient))
-                .build());
-        return manager;
     }
 
     /**

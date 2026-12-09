@@ -21,8 +21,8 @@ package org.greenbuttonalliance.espi.thirdparty.notification;
 import java.util.UUID;
 
 /**
- * A notified URI the Third Party recognised as one it stores (GHSA-4jh5-c6xr-c68p). Each kind is read with its
- * own token: a customer Authorization's resource URIs with that Authorization's access token, a Bulk
+ * A notified URI the Third Party recognised as one it stores (GHSA-4jh5-c6xr-c68p). Every kind is recorded; none is
+ * fetched on a notification yet (#400). Each kind is to be read with its own token: a customer Authorization's resource URIs with that Authorization's access token, a Bulk
  * Authorization's resource URIs and every Authorization URI with the client access token, and an
  * ApplicationInformation's registration client URI with the registration access token.
  *
@@ -33,8 +33,8 @@ public sealed interface NotificationTarget {
 	/** The stored URI the notified URI matched (the notified URI without its query). */
 	String uri();
 
-	/** A customer Authorization's {@code resourceURI} (its {@code Batch/Subscription}): fetched now. */
-	record CustomerSubscription(String uri, UUID authorizationId, String username) implements NotificationTarget {
+	/** A customer Authorization's {@code resourceURI} (its {@code Batch/Subscription}). */
+	record CustomerSubscription(String uri, UUID authorizationId) implements NotificationTarget {
 	}
 
 	/** A customer Authorization's {@code customerResourceURI} (its {@code Batch/RetailCustomer}). */

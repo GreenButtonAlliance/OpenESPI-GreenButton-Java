@@ -23,7 +23,6 @@ import org.greenbuttonalliance.espi.common.domain.usage.BatchListEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.BatchListDto;
 import org.greenbuttonalliance.espi.common.service.BatchListService;
 import org.greenbuttonalliance.espi.common.xml.BatchListXmlCodec;
-import org.greenbuttonalliance.espi.thirdparty.notification.NotificationFetcher;
 import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTarget;
 import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTargets;
 import org.slf4j.Logger;
@@ -50,32 +49,29 @@ import java.util.Set;
  *       this Third Party in one BatchList);</li>
  *   <li>a URI is acted on only when it is exactly a URI the Third Party stored ({@link NotificationTargets}); any
  *       other is ignored;</li>
- *   <li>only a customer Authorization's {@code Batch/Subscription} is fetched, after the answer, by
- *       {@link NotificationFetcher} (bounded, at most once per interval per Authorization), with that
- *       Authorization's own token; the other kinds a Data Custodian can notify (customer
- *       {@code Batch/RetailCustomer}, Bulk, Authorization, ApplicationInformation) are recorded, not fetched yet
- *       (#400);</li>
- *   <li>the answer is 200 for any valid BatchList, matched or not, and is given before any fetch, so neither it nor
- *       its timing says which URIs are stored;</li>
+ *   <li>every kind a Data Custodian can notify (customer {@code Batch/Subscription} and {@code Batch/RetailCustomer},
+ *       Bulk, Authorization, ApplicationInformation) is recorded, as the stored URI; nothing is fetched on a
+ *       notification yet (#400), so the caller never chooses a request the Third Party makes;</li>
+ *   <li>the answer is 200 for any valid BatchList, matched or not, so its status does not say which URIs are stored;
+ *       a match costs one more database write than no match, and rate limiting (#399) is what limits probing by
+ *       timing;</li>
  *   <li>nothing from the body is logged, only counts.</li>
  * </ul>
  */
 @RestController
 public class NotificationController {
 
-	static final int MAX_BODY_BYTES = 1024 * 1024;
+	/** Room for {@value #MAX_RESOURCES} URIs that each carry a {@code published-min}/{@code published-max} query. */
+	static final int MAX_BODY_BYTES = 2 * 1024 * 1024;
 	static final int MAX_RESOURCES = 5000;
 	private static final Logger logger = LoggerFactory.getLogger(NotificationController.class);
 
 	private final BatchListService batchListService;
 	private final NotificationTargets targets;
-	private final NotificationFetcher fetcher;
 
-	public NotificationController(BatchListService batchListService, NotificationTargets targets,
-								  NotificationFetcher fetcher) {
+	public NotificationController(BatchListService batchListService, NotificationTargets targets) {
 		this.batchListService = batchListService;
 		this.targets = targets;
-		this.fetcher = fetcher;
 	}
 
 	@PostMapping("/espi/1_1/Notification") // TODO: Use Routes.THIRD_PARTY_NOTIFICATION when available
@@ -111,20 +107,13 @@ public class NotificationController {
 			try {
 				batchListService.save(new BatchListEntity(accepted.stream().map(NotificationTarget::uri).toList()));
 			} catch (RuntimeException e) {
-				// the class only: the exception's SQL may carry the URIs; the fetches still go ahead
+				// the class only: the exception's SQL may carry the URIs; the answer is still 200
 				logger.warn("Notification: the BatchList of {} recognised resource(s) could not be saved ({})",
 						accepted.size(), e.getClass().getSimpleName());
 			}
 		}
 
-		int queued = 0;
-		for (NotificationTarget target : accepted) {
-			if (target instanceof NotificationTarget.CustomerSubscription subscription && fetcher.submit(subscription)) {
-				queued++;
-			}
-		}
-
-		logger.info("Notification: {} resource(s), {} recognised, {} fetch(es) queued", notified.size(), accepted.size(), queued);
+		logger.info("Notification: {} resource(s), {} recognised", notified.size(), accepted.size());
 		return ResponseEntity.ok().build();
 	}
 }

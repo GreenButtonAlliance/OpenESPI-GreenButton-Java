@@ -124,9 +124,9 @@ public class NotificationTargets {
 				}
 			}
 		} else if (authorization.getGrantType() == GrantType.AUTHORIZATION_CODE && authorization.getRetailCustomer() != null) {
+			// a null check on the reference only: the retail customer is not loaded
 			if (authorization.getResourceURI() != null) {
-				targets.add(new NotificationTarget.CustomerSubscription(authorization.getResourceURI(), authorization.getId(),
-						authorization.getRetailCustomer().getUsername()));
+				targets.add(new NotificationTarget.CustomerSubscription(authorization.getResourceURI(), authorization.getId()));
 			}
 			if (authorization.getCustomerResourceURI() != null) {
 				targets.add(new NotificationTarget.CustomerResource(authorization.getCustomerResourceURI(), authorization.getId()));
