@@ -40,19 +40,22 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * A notification arrives with no signed-in user (GHSA-4jh5-c6xr-c68p): the real fetch path must still send the
- * notified Subscription's own customer's stored token, and save what came back. Only the HTTP call is mocked.
+ * A notification arrives with no signed-in user (GHSA-4jh5-c6xr-c68p): the real fetch path, on the notification
+ * fetcher's own thread with no web request, must still send the notified Subscription's own customer's stored token,
+ * and save what came back. Only the HTTP call is mocked.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -114,8 +117,14 @@ class NotificationFetchTokenTest {
 								+ "</resources></BatchList>"))
 				.andExpect(status().isOk());
 
-		verify(client).get(eq(SUBSCRIPTION), eq(TOKEN), any());
-		assertThat(fetches.findAllByAuthorizationIdOrderByFetchedAtDesc(AUTH_ID)).singleElement()
+		// the fetch runs after the answer, on the notification fetcher's thread
+		verify(client, timeout(5000)).get(eq(SUBSCRIPTION), eq(TOKEN), any());
+		List<SubscriptionFeedFetchRepository.FetchSummary> saved = List.of();
+		for (long deadline = System.nanoTime() + 5_000_000_000L; saved.isEmpty() && System.nanoTime() < deadline; ) {
+			Thread.sleep(50);
+			saved = fetches.findAllByAuthorizationIdOrderByFetchedAtDesc(AUTH_ID);
+		}
+		assertThat(saved).singleElement()
 				.extracting(SubscriptionFeedFetchRepository.FetchSummary::httpStatus).isEqualTo(404);
 	}
 }

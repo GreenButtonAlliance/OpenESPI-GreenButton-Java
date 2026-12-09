@@ -23,27 +23,20 @@ import org.greenbuttonalliance.espi.common.domain.usage.BatchListEntity;
 import org.greenbuttonalliance.espi.common.dto.usage.BatchListDto;
 import org.greenbuttonalliance.espi.common.service.BatchListService;
 import org.greenbuttonalliance.espi.common.xml.BatchListXmlCodec;
+import org.greenbuttonalliance.espi.thirdparty.notification.NotificationFetcher;
 import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTarget;
 import org.greenbuttonalliance.espi.thirdparty.notification.NotificationTargets;
-import org.greenbuttonalliance.espi.thirdparty.subscription.SubscriptionFetchService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Receives a Data Custodian's ESPI notification: a {@code BatchList} of resource URIs with new data.
@@ -53,32 +46,36 @@ import java.util.UUID;
  * <ul>
  *   <li>the body is capped at {@value #MAX_BODY_BYTES} bytes and parsed with no DTD and no external entity, and
  *       must be an {@code espi:BatchList} ({@link BatchListXmlCodec});</li>
- *   <li>it may name at most {@value #MAX_RESOURCES} distinct URIs;</li>
+ *   <li>it may name at most {@value #MAX_RESOURCES} distinct URIs (a Data Custodian lists every Subscription of
+ *       this Third Party in one BatchList);</li>
  *   <li>a URI is acted on only when it is exactly a URI the Third Party stored ({@link NotificationTargets}); any
- *       other is ignored, and the answer is the same 200, so it does not say which URIs are stored;</li>
- *   <li>only a customer Authorization's {@code Batch/Subscription} is fetched now, through
- *       {@link SubscriptionFetchService} with that Authorization's own token (the configured Data Custodian only,
- *       https, TLS 1.3, size cap); the other kinds a Data Custodian can notify (customer {@code Batch/RetailCustomer},
- *       Bulk, Authorization, ApplicationInformation) are recorded but not fetched yet;</li>
+ *       other is ignored;</li>
+ *   <li>only a customer Authorization's {@code Batch/Subscription} is fetched, after the answer, by
+ *       {@link NotificationFetcher} (bounded, at most once per interval per Authorization), with that
+ *       Authorization's own token; the other kinds a Data Custodian can notify (customer
+ *       {@code Batch/RetailCustomer}, Bulk, Authorization, ApplicationInformation) are recorded, not fetched yet
+ *       (#400);</li>
+ *   <li>the answer is 200 for any valid BatchList, matched or not, and is given before any fetch, so neither it nor
+ *       its timing says which URIs are stored;</li>
  *   <li>nothing from the body is logged, only counts.</li>
  * </ul>
  */
 @RestController
 public class NotificationController {
 
-	static final int MAX_BODY_BYTES = 64 * 1024;
-	static final int MAX_RESOURCES = 100;
+	static final int MAX_BODY_BYTES = 1024 * 1024;
+	static final int MAX_RESOURCES = 5000;
 	private static final Logger logger = LoggerFactory.getLogger(NotificationController.class);
 
 	private final BatchListService batchListService;
 	private final NotificationTargets targets;
-	private final SubscriptionFetchService fetchService;
+	private final NotificationFetcher fetcher;
 
 	public NotificationController(BatchListService batchListService, NotificationTargets targets,
-								  SubscriptionFetchService fetchService) {
+								  NotificationFetcher fetcher) {
 		this.batchListService = batchListService;
 		this.targets = targets;
-		this.fetchService = fetchService;
+		this.fetcher = fetcher;
 	}
 
 	@PostMapping("/espi/1_1/Notification") // TODO: Use Routes.THIRD_PARTY_NOTIFICATION when available
@@ -109,43 +106,25 @@ public class NotificationController {
 			return ResponseEntity.badRequest().build();
 		}
 
-		Map<String, NotificationTarget> accepted = new LinkedHashMap<>();
-		for (String uri : notified) {
-			targets.match(uri).ifPresent(target -> accepted.putIfAbsent(target.uri(), target));
-		}
+		List<NotificationTarget> accepted = targets.matchAll(notified);
 		if (!accepted.isEmpty()) {
-			batchListService.save(new BatchListEntity(new ArrayList<>(accepted.keySet())));
-		}
-
-		int fetched = 0;
-		Set<UUID> done = new LinkedHashSet<>();
-		for (NotificationTarget target : accepted.values()) {
-			if (target instanceof NotificationTarget.CustomerSubscription subscription
-					&& done.add(subscription.authorizationId()) && fetch(subscription)) {
-				fetched++;
+			try {
+				batchListService.save(new BatchListEntity(accepted.stream().map(NotificationTarget::uri).toList()));
+			} catch (RuntimeException e) {
+				// the class only: the exception's SQL may carry the URIs; the fetches still go ahead
+				logger.warn("Notification: the BatchList of {} recognised resource(s) could not be saved ({})",
+						accepted.size(), e.getClass().getSimpleName());
 			}
 		}
 
-		logger.info("Notification: {} resource(s), {} recognised, {} fetched", notified.size(), accepted.size(), fetched);
+		int queued = 0;
+		for (NotificationTarget target : accepted) {
+			if (target instanceof NotificationTarget.CustomerSubscription subscription && fetcher.submit(subscription)) {
+				queued++;
+			}
+		}
+
+		logger.info("Notification: {} resource(s), {} recognised, {} fetch(es) queued", notified.size(), accepted.size(), queued);
 		return ResponseEntity.ok().build();
-	}
-
-	/** Fetches the Subscription as its customer: the token is the one stored for that customer's Authorization. */
-	private boolean fetch(NotificationTarget.CustomerSubscription subscription) {
-		try {
-			var customer = UsernamePasswordAuthenticationToken.authenticated(
-					Objects.requireNonNull(subscription.username()), null, AuthorityUtils.NO_AUTHORITIES);
-			var outcome = fetchService.fetch(subscription.authorizationId(), customer, null, null);
-			if (!(outcome instanceof SubscriptionFetchService.FetchOutcome.Saved)) {
-				logger.warn("Notification: the fetch for authorization {} ended {}", subscription.authorizationId(),
-						outcome.getClass().getSimpleName());
-				return false;
-			}
-			return true;
-		} catch (RuntimeException e) {
-			logger.warn("Notification: the fetch for authorization {} failed ({})", subscription.authorizationId(),
-					e.getClass().getSimpleName());
-			return false;
-		}
 	}
 }

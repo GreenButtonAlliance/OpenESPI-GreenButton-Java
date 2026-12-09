@@ -5,6 +5,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.thirdparty.subscription.SubscriptionFetchService.FetchOutcome;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -110,6 +112,58 @@ class SubscriptionFetchServiceTest {
 		row.setResourceURI(null);
 
 		assertThatThrownBy(() -> service.ownedAuthorization(id, "alice")).isInstanceOf(AuthorizationNotFoundException.class);
+	}
+
+	@Test
+	@DisplayName("a notified fetch uses the unattended client manager, as the Authorization's customer, and saves the answer")
+	void fetchIfIdleUsesTheUnattendedManager() {
+		OAuth2AuthorizedClientManager unattended = mock(OAuth2AuthorizedClientManager.class);
+		SubscriptionFetchService withUnattended = new SubscriptionFetchService(authorizations, manager, unattended, client,
+				validator, fetches, capture, TransactionOperations.withoutTransaction(), CLOCK);
+		OAuth2AuthorizedClient granted = grantToken();
+		when(unattended.authorize(any(OAuth2AuthorizeRequest.class))).thenReturn(granted);
+		when(client.get(eq(URI), eq("tok"), any(FetchRange.class)))
+				.thenReturn(new SubscriptionClient.Response(404, "none".getBytes(StandardCharsets.UTF_8)));
+
+		assertThat(withUnattended.fetchIfIdle(id, "alice")).contains(new FetchOutcome.Saved(FETCH_ID));
+
+		org.mockito.ArgumentCaptor<OAuth2AuthorizeRequest> request = org.mockito.ArgumentCaptor.forClass(OAuth2AuthorizeRequest.class);
+		verify(unattended).authorize(request.capture());
+		assertThat(request.getValue().getPrincipal().getName()).isEqualTo("alice");
+		verify(manager, never()).authorize(any());
+	}
+
+	@Test
+	@DisplayName("a notified fetch is skipped, not queued behind, while a fetch of the same Authorization runs")
+	void fetchIfIdleSkipsWhileAFetchRuns() throws Exception {
+		java.util.concurrent.CountDownLatch inside = new java.util.concurrent.CountDownLatch(1);
+		java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+		OAuth2AuthorizedClient granted = grantToken();
+		when(manager.authorize(any(OAuth2AuthorizeRequest.class))).thenAnswer(call -> {
+			inside.countDown();
+			release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+			return granted;
+		});
+		when(client.get(any(), any(), any(FetchRange.class)))
+				.thenReturn(new SubscriptionClient.Response(404, "none".getBytes(StandardCharsets.UTF_8)));
+
+		Thread customer = new Thread(() -> service.fetch(id, user, null, null));
+		customer.start();
+		try {
+			assertThat(inside.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+			assertThat(service.fetchIfIdle(id, "alice")).isEmpty();
+		} finally {
+			release.countDown();
+			customer.join(5000);
+		}
+		verify(manager, times(1)).authorize(any(OAuth2AuthorizeRequest.class));
+	}
+
+	@Test
+	@DisplayName("a notified fetch is refused for an Authorization that is not the named customer's")
+	void fetchIfIdleChecksTheOwner() {
+		assertThatThrownBy(() -> service.fetchIfIdle(id, "mallory")).isInstanceOf(AuthorizationNotFoundException.class);
+		verifyNoInteractions(client);
 	}
 
 	@Test

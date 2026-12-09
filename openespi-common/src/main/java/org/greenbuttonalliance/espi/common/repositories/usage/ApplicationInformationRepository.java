@@ -49,11 +49,12 @@ public interface ApplicationInformationRepository extends JpaRepository<Applicat
     Optional<ApplicationInformationEntity> findByDataCustodianId(@Param("dataCustodianId") String dataCustodianId);
 
     /**
-     * Third Party notifications (GHSA-4jh5-c6xr-c68p): whether an ApplicationInformation's registration client URI
-     * is exactly {@code uri} (string equality, no pattern).
+     * Third Party notifications (GHSA-4jh5-c6xr-c68p): the registration client URIs, as stored, that are one of
+     * {@code uris}. The database's collation decides equality (on MySQL it ignores case and accents), so a caller
+     * that needs exact equality checks each value again.
      */
-    @Query("SELECT COUNT(ai) > 0 FROM ApplicationInformationEntity ai WHERE ai.registrationClientUri = :uri")
-    boolean existsByRegistrationClientUri(@Param("uri") String uri);
+    @Query("SELECT ai.registrationClientUri FROM ApplicationInformationEntity ai WHERE ai.registrationClientUri IN :uris")
+    List<String> findRegistrationClientUrisIn(@Param("uris") java.util.Collection<String> uris);
 
     /**
      * Find all application information IDs.

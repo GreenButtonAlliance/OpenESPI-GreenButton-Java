@@ -65,11 +65,13 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 
 	/**
 	 * Third Party notifications (GHSA-4jh5-c6xr-c68p): the Authorizations with this status whose resource,
-	 * customer resource or Authorization URI is exactly {@code uri} (string equality, no pattern).
+	 * customer resource or Authorization URI is one of {@code uris}. The database's collation decides equality (on
+	 * MySQL it ignores case and accents), so a caller that needs exact equality checks each row again.
 	 */
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.status = :status"
-			+ " AND (a.resourceURI = :uri OR a.customerResourceURI = :uri OR a.authorizationURI = :uri)")
-	List<AuthorizationEntity> findAllByStatusAndAnyUri(@Param("status") String status, @Param("uri") String uri);
+			+ " AND (a.resourceURI IN :uris OR a.customerResourceURI IN :uris OR a.authorizationURI IN :uris)")
+	List<AuthorizationEntity> findAllByStatusAndAnyUriIn(@Param("status") String status,
+														 @Param("uris") java.util.Collection<String> uris);
 
 	/** Third Party token store (#146): every Authorization a TP customer obtained, newest first. */
 	List<AuthorizationEntity> findAllByRetailCustomer_UsernameAndClientRegistrationIdIsNotNullOrderByUpdatedDesc(

@@ -39,23 +39,23 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.Authentication;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -64,10 +64,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The Third Party's notification endpoint (GHSA-4jh5-c6xr-c68p): unauthenticated, as ESPI requires, it acts only on
- * URIs the Third Party stored itself and fetches only a customer's Batch/Subscription, with that customer's token.
- * The stored rows are real (H2); the fetch and the BatchList store are mocked.
+ * URIs the Third Party stored itself and fetches only a customer's Batch/Subscription, with that customer's token,
+ * after answering. The stored rows are real (H2); the fetch and the BatchList store are mocked. The minimum interval
+ * between notified fetches is off here, so each test's fetch runs ({@code NotificationFetcherTest} covers it).
  */
-@SpringBootTest
+@SpringBootTest(properties = "espi.thirdparty.notification.min-interval=0s")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @DisplayName("Third Party notification endpoint (GHSA-4jh5-c6xr-c68p)")
@@ -79,6 +80,7 @@ class NotificationControllerTest {
 	private static final UUID BULK_AUTH = UUID.fromString("7a2e1b63-4c8f-5d5a-8b3e-5f907c2d1e74");
 	private static final UUID REVOKED_AUTH = UUID.fromString("8b3f2c74-5d90-5e6b-9c4f-60a18d3e2f85");
 	private static final UUID APPLICATION = UUID.fromString("9c4031a5-6ea1-5f7c-8d50-71b29e4f3096");
+	private static final UUID FETCH_ID = UUID.fromString("a1b2c3d4-e5f6-5718-8a9b-0c1d2e3f4a5b");
 
 	private static final String SUBSCRIPTION = R + "/Batch/Subscription/1d6e5f37-8a9b-5c0d-9e1f-2a3b4c5d6e7f";
 	private static final String RETAIL_CUSTOMER = R + "/Batch/RetailCustomer/2e7f6048-9bac-5d1e-8f20-3b4c5d6e7f80";
@@ -122,7 +124,7 @@ class NotificationControllerTest {
 		application.setClientId("notification-test-client");
 		application.setRegistrationClientUri(REGISTRATION);
 		applications.save(application);
-		when(fetchService.fetch(any(), any(), any(), any())).thenReturn(new FetchOutcome.Saved(UUID.randomUUID()));
+		when(fetchService.fetchIfIdle(any(), any())).thenReturn(Optional.of(new FetchOutcome.Saved(FETCH_ID)));
 	}
 
 	@AfterEach
@@ -177,9 +179,7 @@ class NotificationControllerTest {
 				.andExpect(status().isOk());
 
 		assertThat(savedBatchList()).containsExactly(SUBSCRIPTION);
-		ArgumentCaptor<Authentication> as = ArgumentCaptor.forClass(Authentication.class);
-		verify(fetchService).fetch(eq(CUSTOMER_AUTH), as.capture(), isNull(), isNull());
-		assertThat(as.getValue().getName()).isEqualTo(CUSTOMER);
+		verify(fetchService, timeout(5000)).fetchIfIdle(CUSTOMER_AUTH, CUSTOMER);
 	}
 
 	@Test
@@ -190,8 +190,29 @@ class NotificationControllerTest {
 
 		assertThat(savedBatchList()).containsExactly(REGISTRATION, AUTHORIZATION, SUBSCRIPTION, RETAIL_CUSTOMER, BULK,
 				BULK_CUSTOMER, BULK_AUTHORIZATION);
-		verify(fetchService, times(1)).fetch(any(), any(), any(), any());
-		verify(fetchService).fetch(eq(CUSTOMER_AUTH), any(), isNull(), isNull());
+		verify(fetchService, timeout(5000)).fetchIfIdle(CUSTOMER_AUTH, CUSTOMER);
+		verify(fetchService, after(300)).fetchIfIdle(any(), any());
+	}
+
+	@Test
+	@DisplayName("a stored URI in another case is not the stored URI: an exact comparison, whatever the database's collation")
+	void anotherCaseIsNotAMatch() throws Exception {
+		notify(batchList(SUBSCRIPTION.replace("/Batch/Subscription/", "/BATCH/SUBSCRIPTION/"), BULK.toUpperCase(),
+				REGISTRATION.replace("ApplicationInformation", "applicationinformation")))
+				.andExpect(status().isOk());
+
+		verify(fetchService, after(300).never()).fetchIfIdle(any(), any());
+		verifyNoInteractions(batchListService);
+	}
+
+	@Test
+	@DisplayName("a BatchList that cannot be saved is logged, and the Subscription is still fetched")
+	void aFailedSaveStillFetches() throws Exception {
+		when(batchListService.save(any())).thenThrow(new DataAccessResourceFailureException("no connection"));
+
+		notify(batchList(SUBSCRIPTION)).andExpect(status().isOk());
+
+		verify(fetchService, timeout(5000)).fetchIfIdle(CUSTOMER_AUTH, CUSTOMER);
 	}
 
 	@Test
@@ -204,7 +225,8 @@ class NotificationControllerTest {
 				REVOKED_SUBSCRIPTION))
 				.andExpect(status().isOk());
 
-		verifyNoInteractions(fetchService, batchListService);
+		verify(fetchService, after(300).never()).fetchIfIdle(any(), any());
+		verifyNoInteractions(batchListService);
 	}
 
 	@Test
@@ -213,7 +235,7 @@ class NotificationControllerTest {
 		notify(batchList(BULK)).andExpect(status().isOk());
 
 		assertThat(savedBatchList()).containsExactly(BULK);
-		verify(fetchService, never()).fetch(any(), any(), any(), any());
+		verify(fetchService, after(300).never()).fetchIfIdle(any(), any());
 	}
 
 	@Test
@@ -230,7 +252,7 @@ class NotificationControllerTest {
 	}
 
 	@Test
-	@DisplayName("a body over 64 KiB is refused with 413")
+	@DisplayName("a body over 1 MiB is refused with 413")
 	void refusesALargeBody() throws Exception {
 		notify(batchList(SUBSCRIPTION) + " ".repeat(NotificationController.MAX_BODY_BYTES))
 				.andExpect(status().is(413));
@@ -239,26 +261,37 @@ class NotificationControllerTest {
 	}
 
 	@Test
-	@DisplayName("more than 100 distinct URIs are refused; repeats count once and are fetched once")
+	@DisplayName("more than 5000 distinct URIs are refused; up to 5000 are matched; repeats count once and are fetched once")
 	void capsTheUrisPerNotification() throws Exception {
 		String[] tooMany = IntStream.rangeClosed(0, NotificationController.MAX_RESOURCES)
-				.mapToObj(i -> R + "/Batch/Subscription/" + i).toArray(String[]::new);
+				.mapToObj(i -> R + "/Batch/Subscription/" + TestAccounts.IDS.authorizationId("notification-cap-" + i))
+				.toArray(String[]::new);
 		notify(batchList(tooMany)).andExpect(status().isBadRequest());
 		verifyNoInteractions(fetchService, batchListService);
 
-		String[] repeats = IntStream.range(0, NotificationController.MAX_RESOURCES + 50)
+		// the most a notification may name, with the stored Subscription last: every query batch is looked up
+		String[] full = java.util.Arrays.copyOf(tooMany, NotificationController.MAX_RESOURCES);
+		full[full.length - 1] = SUBSCRIPTION;
+		notify(batchList(full)).andExpect(status().isOk());
+		assertThat(savedBatchList()).containsExactly(SUBSCRIPTION);
+		verify(fetchService, timeout(5000)).fetchIfIdle(CUSTOMER_AUTH, CUSTOMER);
+
+		org.mockito.Mockito.clearInvocations(fetchService, batchListService);
+		String[] repeats = IntStream.range(0, 150)
 				.mapToObj(i -> i % 2 == 0 ? SUBSCRIPTION : " " + SUBSCRIPTION + "?published-min=2025-01-01T00:00:00Z")
 				.toArray(String[]::new);
 		notify(batchList(repeats)).andExpect(status().isOk());
 		assertThat(savedBatchList()).containsExactly(SUBSCRIPTION);
-		verify(fetchService, times(1)).fetch(any(), any(), any(), any());
+		verify(fetchService, timeout(5000)).fetchIfIdle(CUSTOMER_AUTH, CUSTOMER);
+		verify(fetchService, after(300)).fetchIfIdle(any(), any());
 	}
 
 	@Test
 	@DisplayName("a fetch that fails does not change the answer")
 	void aFailedFetchStillAnswers200() throws Exception {
-		when(fetchService.fetch(any(), any(), any(), any())).thenThrow(new IllegalStateException("boom"));
+		when(fetchService.fetchIfIdle(any(), any())).thenThrow(new IllegalStateException("boom"));
 
 		notify(batchList(SUBSCRIPTION)).andExpect(status().isOk());
+		verify(fetchService, timeout(5000)).fetchIfIdle(CUSTOMER_AUTH, CUSTOMER);
 	}
 }
