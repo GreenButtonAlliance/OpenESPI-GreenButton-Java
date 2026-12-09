@@ -64,14 +64,12 @@ cd openespi-thirdparty && mvn spring-boot:run
 
 ### Run Single Test
 ```bash
-# Run specific test class
-mvn test -Dtest=UsagePointRepositoryTest
-
-# Run specific test method
-mvn test -Dtest=UsagePointRepositoryTest#testFindById
-
-# Run test in specific module
+# Always name the module with -pl: run from the root without it, -Dtest fails in every module that lacks the class
 mvn test -pl openespi-common -Dtest=UsagePointRepositoryTest
+
+# One method: most test classes group their methods in @Nested classes, addressed as Outer$Nested
+# (quote it in bash; in PowerShell put --% before -Dtest)
+mvn test -pl openespi-common -Dtest='UsagePointRepositoryTest$CrudOperationsTest#shouldSaveAndRetrieveUsagePointSuccessfully'
 ```
 
 ## Architecture
@@ -185,21 +183,19 @@ DTOs mirror ESPI XML schema structure and are used exclusively for XML represent
 ### Supported Databases
 - **MySQL 8.0+** (primary development database)
 - **PostgreSQL 15+** (production recommended)
-- **H2** (testing only via TestContainers)
+- **H2** in memory: the `local` profiles and the `test` test profiles only (Testcontainers run MySQL and PostgreSQL, never H2)
 
 ### Spring Profiles
-Application behavior is controlled via Spring profiles:
-- `dev-mysql` - MySQL development (the DC's and the AS's `mvn spring-boot:run` default; a packaged jar has no default profile, #368)
-- `dev-postgresql` - PostgreSQL development
-- `local` - Local development settings
-- `docker` - Docker container deployment
-- `prod` - Production settings
-- `test` - Test configuration with H2
-- `testcontainers` - Integration tests with TestContainers
+Application profiles (`src/main/resources`):
+- DC, TP and AS: `local` (H2; the TP's `mvn spring-boot:run` default), `dev-mysql` (the DC's and the AS's `mvn spring-boot:run` default), `dev-postgresql`. A packaged jar has no default profile (#368).
+- AS only: `prod` (TLS 1.3, every secret from the environment) and `espi40`; its Docker image adds `docker` from `openespi-authserver/docker/config/application-docker.yml`.
+- openespi-common's jar still ships `docker`, `prod`, `aws-sandbox` and `local` files that leak into the DC and TP (#273); #374 reduces every app to `local`, `dev-mysql`, `dev-postgresql` and `prod`.
+
+Test profiles (`src/test/resources`): `test` (H2; common, DC, TP), `test-mysql` and `test-postgresql` (common's Testcontainers bases), `testcontainers` (AS).
 
 ### Database Migrations
-Flyway manages database schema migrations:
-- **Shared scripts**: `openespi-common/src/main/resources/db/migration/` - `V1__Create_Base_Tables.sql`, `V3__Create_additiional_Base_Tables.sql`
+Flyway manages database schema migrations. The DC and TP share one version sequence: V1 and V3 (common), V2 (common, per vendor), V4 (handoff nonces, DC only), V5 and V6 (common), V7 (TP only).
+- **Shared scripts**: `openespi-common/src/main/resources/db/migration/` - `V1__Create_Base_Tables.sql`, `V3__Create_additiional_Base_Tables.sql`, `V5__Add_authorization_correlation_id.sql`, `V6__Add_authorization_client_registration_id.sql`
 - **Vendor-specific scripts**: `openespi-common/src/main/resources/db/vendor/{mysql,postgres,h2}/V2__*_Specific_Tables.sql`
 - **Third Party**: `openespi-thirdparty/src/main/resources/db/thirdparty/{mysql,postgres,h2}/V7__Create_subscription_feed_fetches.sql` (#89) runs after the common scripts; V7 is reserved for it in the shared version sequence (V4 is the handoff nonces, used by the DC only)
 - **Authorization Server**: has its own Flyway scripts under `openespi-authserver/src/main/resources/db/vendor/`; these currently diverge by vendor (MySQL V4–V6 are `.disabled` and there is no MySQL V3; see #145). The PostgreSQL set applies in full on a fresh database and `PostgreSqlTestcontainersIntegrationTest` runs it (#152)
