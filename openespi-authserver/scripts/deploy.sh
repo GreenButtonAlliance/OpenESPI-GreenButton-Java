@@ -254,6 +254,18 @@ deploy_services() {
         done
     fi
     
+    # Let compose check its own configuration first, with its output shown: the compose files require
+    # ESPI_HANDOFF_SIGNING_KEY and ESPI_BACKCHANNEL_CLIENT_SECRET (GHSA-4h4v-hh24-64hj) for every command, and
+    # execute_command hides compose's output, so a missing one would otherwise end the script without a message.
+    # Read-only, so it runs in a dry run too.
+    log_info "Checking the compose configuration..."
+    if ! $compose_cmd $compose_files config -q; then
+        log_error "The compose configuration is incomplete (see above). Set the missing variables in your shell or in $DOCKER_DIR/.env; generate each secret with: openssl rand -base64 48"
+        if [[ $DRY_RUN == false ]]; then
+            exit 1
+        fi
+    fi
+
     # Stop existing services
     execute_command "$compose_cmd $compose_files down" "Stopping existing services"
     

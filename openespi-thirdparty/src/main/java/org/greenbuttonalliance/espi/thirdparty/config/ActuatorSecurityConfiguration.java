@@ -52,7 +52,8 @@ public class ActuatorSecurityConfiguration {
 	@Value("${espi.authorization-server.client-id:third_party}")
 	private String clientId;
 
-	@Value("${espi.authorization-server.client-secret:secret}")
+	/** No default (GHSA-4h4v-hh24-64hj); {@link ConfiguredSecretsCheck} refuses an unsafe value at startup. */
+	@Value("${espi.authorization-server.client-secret:}")
 	private String clientSecret;
 
 	@Value("${espi.actuator.admin-scope:ThirdParty_Admin_Access}")

@@ -84,12 +84,13 @@ The `approved_scope` field carries the customer's **effective** scope after thei
 - **Direction tag** — every payload carries `dir` ("outbound" or "return"). Decoders verify direction matches the called method (`decodeOutbound` rejects a `return`-direction payload, and vice versa). Prevents replaying a token from one direction as the other.
 - **Versioning** — every payload carries `v`. Additive changes don't bump the version; the codec rejects unknown versions with `InvalidHandoffException`.
 - **Signing-key strength** — the codec rejects keys shorter than 32 characters at construction time. Production deployments MUST supply a high-entropy value via `ESPI_HANDOFF_SIGNING_KEY` environment variable.
+- **No published key (GHSA-4h4v-hh24-64hj)** — the key has no default. `ConfiguredSecretGuard` refuses to start without it, and outside the dev profiles (`ConfiguredSecretGuard.DEV_PROFILES`: local, dev-mysql, dev-postgresql, the test profiles and testcontainers) also when it is a value published in this repository. The AS and the DC apply the same guard to the back-channel secret, and the DC to its introspection client secret.
 
 ## Configuration
 
 | Property | Default | Description |
 |---|---|---|
-| `espi.handoff.signing-key` | `dev-only-handoff-signing-key-change-me` (≥32 chars) | HMAC-SHA256 signing key. **Must be identical on the AS and DC sides** — they are independent processes that must produce verifiable signatures over the same payload. Override via `ESPI_HANDOFF_SIGNING_KEY` env var in production. |
+| `espi.handoff.signing-key` | *none, required* (≥32 chars); dev profiles: `dev-only-handoff-signing-key-not-for-deployment` | HMAC-SHA256 signing key. **Must be identical on the AS and DC sides** — they are independent processes that must produce verifiable signatures over the same payload. Set via the `ESPI_HANDOFF_SIGNING_KEY` env var. |
 
 | `espi.handoff.nonce-sweep.enabled` | `true` | Register `HandoffNonceSweeper`. |
 | `espi.handoff.nonce-sweep.interval` | `15m` | Delay between sweeps (fixed delay). |

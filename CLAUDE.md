@@ -46,10 +46,11 @@ mvn install -DskipTests -pl <module> -am && mvn verify -pl <module>
 
 ### Run Applications
 ```bash
-# Data Custodian (spring-boot:run defaults to dev-mysql via the pom's spring-boot.run.profiles, the TP's to local;
-# the default applies only while SPRING_PROFILES_ACTIVE is unset, so the variable still chooses the profile)
+# Data Custodian (spring-boot:run defaults to dev-mysql via the pom's spring-boot.run.profiles, as does the AS's,
+# the TP's to local; the default applies only while SPRING_PROFILES_ACTIVE is unset, so the variable still chooses)
 cd openespi-datacustodian && mvn spring-boot:run
-# A packaged DC or TP jar has no default profile (#368): set SPRING_PROFILES_ACTIVE, or it refuses to start
+# A packaged DC, TP or AS jar has no default profile (#368, GHSA-4h4v-hh24-64hj): set SPRING_PROFILES_ACTIVE, or it
+# refuses to start (no profile is held to the deployment rule for configured secrets)
 
 # With specific profile
 cd openespi-datacustodian && mvn spring-boot:run -Dspring-boot.run.profiles=dev-postgresql
@@ -188,7 +189,7 @@ DTOs mirror ESPI XML schema structure and are used exclusively for XML represent
 
 ### Spring Profiles
 Application behavior is controlled via Spring profiles:
-- `dev-mysql` - MySQL development (the DC's `mvn spring-boot:run` default; a packaged jar has no default profile, #368)
+- `dev-mysql` - MySQL development (the DC's and the AS's `mvn spring-boot:run` default; a packaged jar has no default profile, #368)
 - `dev-postgresql` - PostgreSQL development
 - `local` - Local development settings
 - `docker` - Docker container deployment
@@ -433,6 +434,10 @@ The system implements OAuth2 authorization code flow:
 - **Authorization Server**: `openespi-authserver` - Spring Authorization Server (depends only on openespi-handoff)
 - **Resource Server**: `openespi-datacustodian` - Validates opaque tokens via introspection; enforces FB scopes in `SecurityConfiguration` with the rules of `ResourceFbPolicy` (#187; customer resources need FB_51 and their own FB)
 - **OAuth2 Client**: `openespi-thirdparty` - Third-party application using WebClient with OAuth2
+
+### Configured secrets (GHSA-4h4v-hh24-64hj)
+- **No credential falls back to a value written in this repository.** A secret has no default in code (`@Value("${...:}")`) or in a base `application.yml`; its dev value lives only in the dev profile files (local, dev-mysql, dev-postgresql, test*, and the AS's testcontainers).
+- At startup, outside those profiles (no profile, or any non-dev profile in the set), the app refuses a secret that is missing, shorter than 32 characters, or a published value. AS and DC use `openespi-handoff`'s `ConfiguredSecretGuard` (handoff signing key, back-channel secret, and the DC's introspection client secret); the TP uses its own `ConfiguredSecretsCheck` with common's `EspiIdProperties.DEV_PROFILES` (its client secrets). A new secret gets the same treatment, and its committed dev values go in the guard's published list. Messages name the property and its environment variable, never the value.
 
 ## Troubleshooting
 

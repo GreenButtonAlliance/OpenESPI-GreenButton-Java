@@ -49,3 +49,7 @@ espi:
     issuer-uri: http://localhost:9999
     authorization-endpoint: http://localhost:9999/oauth2/authorize
     token-endpoint: http://localhost:9999/oauth2/token
+    # Committed dev value (GHSA-4h4v-hh24-64hj), the AS's seeded dev client's ({noop}tp-secret); the OAuth
+    # client registrations use it too. application.yml has no default, and outside the dev profiles the
+    # Third Party refuses it.
+    client-secret: ${AUTHORIZATION_SERVER_CLIENT_SECRET:tp-secret}

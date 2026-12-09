@@ -60,3 +60,5 @@ espi:
     issuer-uri: http://localhost:9999
     authorization-endpoint: http://localhost:9999/oauth2/authorize
     token-endpoint: http://localhost:9999/oauth2/token
+    # Committed test value (GHSA-4h4v-hh24-64hj): application.yml has no default.
+    client-secret: test-secret

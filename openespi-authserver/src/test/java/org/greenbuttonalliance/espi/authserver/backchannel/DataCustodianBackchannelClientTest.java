@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -63,6 +64,29 @@ class DataCustodianBackchannelClientTest {
 		builder = RestClient.builder().baseUrl("http://dc.example");
 		server = MockRestServiceServer.bindTo(builder).build();
 		client = new DataCustodianBackchannelClient(builder.build());
+	}
+
+	@Test
+	@DisplayName("refuses a missing or published secret outside the dev profiles (GHSA-4h4v-hh24-64hj)")
+	void refusesAnUnsafeSecretOutsideTheDevProfiles() {
+		MockEnvironment prod = new MockEnvironment();
+		prod.setActiveProfiles("prod");
+		assertThatThrownBy(() -> new DataCustodianBackchannelClient("http://dc.example", "as-backchannel", "", prod))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("espi.backchannel.client-secret is required (set ESPI_BACKCHANNEL_CLIENT_SECRET)");
+		assertThatThrownBy(() -> new DataCustodianBackchannelClient("http://dc.example", "as-backchannel",
+				"change-me-in-production", prod))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("published in the source repository");
+	}
+
+	@Test
+	@DisplayName("accepts the dev secret in a dev profile")
+	void acceptsTheDevSecretInADevProfile() {
+		MockEnvironment local = new MockEnvironment();
+		local.setActiveProfiles("local");
+		assertThat(new DataCustodianBackchannelClient("http://dc.example", "as-backchannel",
+				"dev-only-backchannel-secret-not-for-deployment", local)).isNotNull();
 	}
 
 	@Test

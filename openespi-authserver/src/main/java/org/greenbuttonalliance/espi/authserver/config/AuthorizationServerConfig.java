@@ -225,15 +225,6 @@ public class AuthorizationServerConfig {
                 : configured;
     }
 
-    @Value("${espi.authorization-server.introspection-endpoint:http://localhost:8080/oauth2/introspect}")
-    private String introspectionUri;
-
-    @Value("${espi.authorization-server.client-id:datacustodian}")
-    private String clientId;
-
-    @Value("${espi.authorization-server.client-secret:datacustodian-secret}")
-    private String clientSecret;
-
     /**
      * Raw secret of the {@code espi_registrar} client (env {@code ESPI_REGISTRAR_CLIENT_SECRET}). Encoded with
      * the {@link PasswordEncoder} before it is stored. When blank, the registrar is not seeded and no initial
@@ -817,9 +808,10 @@ public class AuthorizationServerConfig {
 
         // DataCustodian resource-server introspection client. The DC resource server calls
         // POST /oauth2/introspect with these credentials (client_secret_basic) to validate opaque
-        // tokens; any registered confidential client may introspect. Matches DC's default
+        // tokens; any registered confidential client may introspect. Matches the DC's dev-profile
         // espi.authorization-server.client-id / client-secret (datacustodian / datacustodian-secret),
-        // so the local sandbox introspects out of the box.
+        // so the dev sandbox introspects out of the box. The DC has no default for the secret
+        // (GHSA-4h4v-hh24-64hj).
         RegisteredClient dataCustodianIntrospection = RegisteredClient.withId(UUID.randomUUID().toString())
                 .clientId("datacustodian")
                 .clientName("DataCustodian Introspection")

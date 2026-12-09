@@ -19,7 +19,10 @@
 
 package org.greenbuttonalliance.espi.authserver.config;
 
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.actuate.autoconfigure.endpoint.PropertiesEndpointAccessResolver;
@@ -44,6 +47,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Every AS profile's configuration loads the way Spring Boot loads it at startup (#271). Each of these stops the AS
@@ -63,6 +67,8 @@ class ProfileConfigLoadsTest {
 	private static final Path RESOURCES = Path.of("src", "main", "resources");
 	private static final Path DOCKER_CONFIG = Path.of("docker", "config");
 	private static final Pattern PROFILE_FILE = Pattern.compile("application-(.+)\\.(ya?ml|properties)");
+	private static final String HANDOFF_KEY = "espi.handoff.signing-key";
+	private static final String BACKCHANNEL_SECRET = "espi.backchannel.client-secret";
 	private static final Pattern ENDPOINT_KEY = Pattern.compile("management\\.endpoint\\.([a-z0-9-]+)\\..+");
 
 	static List<String> profiles() throws IOException {
@@ -89,6 +95,33 @@ class ProfileConfigLoadsTest {
 		configuredEndpoints(environment).forEach(id -> access.accessFor(EndpointId.of(id), Access.UNRESTRICTED));
 
 		assertThat(environment.getActiveProfiles()).containsExactly(profile);
+	}
+
+	/**
+	 * GHSA-4h4v-hh24-64hj: the base configuration turns on no profile, so a packaged jar started without
+	 * SPRING_PROFILES_ACTIVE is held to the deployment rule: no default secret, and the dev values refused.
+	 */
+	@Test
+	@DisplayName("a jar started without a profile has no active profile and no default secret")
+	void noProfileIsADeployment() {
+		StandardEnvironment environment = new StandardEnvironment();
+		// Only the jar's own configuration: not the developer's shell (SPRING_PROFILES_ACTIVE, a secret) or -D flags.
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+		environment.getPropertySources().addFirst(new MapPropertySource("no profile", Map.of(
+				"spring.config.location", "file:src/main/resources/")));
+		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
+				new DefaultBootstrapContext());
+
+		assertThat(environment.getActiveProfiles()).isEmpty();
+		// The values the base configuration resolves to, given to the beans that check them: any default at all fails.
+		assertThatThrownBy(() -> new SignedHandoffCodec(environment.getProperty(HANDOFF_KEY, ""), environment))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage(HANDOFF_KEY + " is required (set ESPI_HANDOFF_SIGNING_KEY)");
+		assertThatThrownBy(() -> new DataCustodianBackchannelClient("http://dc.example", "as-backchannel",
+				environment.getProperty(BACKCHANNEL_SECRET, ""), environment))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage(BACKCHANNEL_SECRET + " is required (set ESPI_BACKCHANNEL_CLIENT_SECRET)");
 	}
 
 	private static List<String> profilesIn(Path directory) throws IOException {

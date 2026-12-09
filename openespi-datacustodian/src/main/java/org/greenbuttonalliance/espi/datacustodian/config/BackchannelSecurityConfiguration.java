@@ -16,11 +16,13 @@
 
 package org.greenbuttonalliance.espi.datacustodian.config;
 
+import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -55,11 +57,24 @@ public class BackchannelSecurityConfiguration {
 
 	private static final String BACKCHANNEL_ROLE = "BACKCHANNEL";
 
-	@Value("${espi.backchannel.client-id:as-backchannel}")
-	private String backchannelClientId;
+	private final String backchannelClientId;
 
-	@Value("${espi.backchannel.client-secret:change-me-in-production}")
-	private String backchannelClientSecret;
+	private final String backchannelClientSecret;
+
+	/**
+	 * The secret has no default (GHSA-4h4v-hh24-64hj): outside the dev profiles it must be set, at least 32
+	 * characters, and not a value published in this repository ({@link ConfiguredSecretGuard}).
+	 */
+	public BackchannelSecurityConfiguration(
+			@Value("${espi.backchannel.client-id:as-backchannel}") String backchannelClientId,
+			@Value("${espi.backchannel.client-secret:}") String backchannelClientSecret,
+			Environment environment) {
+		ConfiguredSecretGuard.require("espi.backchannel.client-secret", "BACKCHANNEL_CLIENT_SECRET",
+				backchannelClientSecret, ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS,
+				environment.getActiveProfiles());
+		this.backchannelClientId = backchannelClientId;
+		this.backchannelClientSecret = backchannelClientSecret;
+	}
 
 	@Bean
 	@Order(Ordered.HIGHEST_PRECEDENCE)

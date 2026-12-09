@@ -55,7 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SubscriptionProvisioningControllerTest {
 
 	private static final String CLIENT_ID = "as-backchannel";
-	private static final String CLIENT_SECRET = "change-me-in-production";
+	private static final String CLIENT_SECRET = "dev-only-backchannel-secret-not-for-deployment";
 	/** The DC dev id of billing party id 4800000000001 (#368). */
 	private static final UUID RETAIL_CUSTOMER_ID = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
 
