@@ -1,15 +1,15 @@
 # OpenESPI-AuthServer
 
-[![CI/CD Pipeline](https://github.com/GreenButtonAlliance/OpenESPI-AuthorizationServer-java/actions/workflows/ci.yml/badge.svg)](https://github.com/GreenButtonAlliance/OpenESPI-AuthorizationServer-java/actions/workflows/ci.yml)
-[![Java Version](https://img.shields.io/badge/Java-21-orange.svg)](https://www.oracle.com/java/technologies/javase/jdk21-archive-downloads.html)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.0-brightgreen.svg)](https://spring.io/projects/spring-boot)
+[![CI/CD Pipeline](https://github.com/GreenButtonAlliance/OpenESPI-GreenButton-Java/actions/workflows/ci.yml/badge.svg)](https://github.com/GreenButtonAlliance/OpenESPI-GreenButton-Java/actions/workflows/ci.yml)
+[![Java Version](https://img.shields.io/badge/Java-25-orange.svg)](https://www.oracle.com/java/technologies/javase/jdk25-archive-downloads.html)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![OAuth2](https://img.shields.io/badge/OAuth2-Authorization%20Server-blue.svg)](https://spring.io/projects/spring-authorization-server)
 [![NAESB ESPI](https://img.shields.io/badge/NAESB-ESPI%204.0-green.svg)](https://www.naesb.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
-This is the AuthServer module of the OpenESPI GreenButton Java monorepo. It is a modern Spring Boot 3.5 OAuth2 Authorization Server built with Spring Authorization Server 1.3+, providing secure authentication and authorization services for the Green Button ecosystem.
+This is the AuthServer module of the OpenESPI GreenButton Java monorepo. It is a modern Spring Boot 4.2 OAuth2 Authorization Server built with Spring Authorization Server 7.2 (Spring Security 7.2), providing secure authentication and authorization services for the Green Button ecosystem.
 
-> **🚀 Migration Complete**: This module has been fully migrated to Spring Boot 3.5 with Java 21, featuring enterprise-grade OAuth2 flows, comprehensive testing suite, and NAESB ESPI 4.0 compliance with TLS 1.3 enforcement.
+> **🚀 Migration Complete**: This module has been fully migrated to Spring Boot 4.2 with Java 25, featuring enterprise-grade OAuth2 flows, comprehensive testing suite, and NAESB ESPI 4.0 compliance with TLS 1.3 enforcement.
 
 ## Overview
 
@@ -21,14 +21,14 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 
 | Build Stage | Status | Details |
 |------------|--------|---------|
-| **Build & Test** | [![CI/CD Pipeline](https://github.com/GreenButtonAlliance/OpenESPI-AuthorizationServer-java/actions/workflows/ci.yml/badge.svg)](https://github.com/GreenButtonAlliance/OpenESPI-AuthorizationServer-java/actions/workflows/ci.yml) | Java 21, Maven 3.8+, Spring Boot 3.5 |
+| **Build & Test** | [![CI/CD Pipeline](https://github.com/GreenButtonAlliance/OpenESPI-GreenButton-Java/actions/workflows/ci.yml/badge.svg)](https://github.com/GreenButtonAlliance/OpenESPI-GreenButton-Java/actions/workflows/ci.yml) | Java 25, Maven 3.9+, Spring Boot 4.2 |
 | **Code Quality** | ![SonarCloud](https://img.shields.io/badge/SonarCloud-Configured-brightgreen.svg) | Code quality analysis on main branch |
 | **Security Scan** | ![Security](https://img.shields.io/badge/Security-Trivy%20%2B%20OWASP-blue.svg) | OWASP dependency check, Trivy container scan |
 | **Docker Build** | ![Docker](https://img.shields.io/badge/Docker-Multi--stage-blue.svg) | Automated container builds on main |
 | **Integration Tests** | ![Tests](https://img.shields.io/badge/Tests-OAuth2%20Flows-green.svg) | End-to-end OAuth2 authorization testing |
 
 ### Pipeline Features
-- ✅ **Java 21** with Maven 3.8+ compilation
+- ✅ **Java 25** with Maven 3.9+ compilation
 - ✅ **Unit & Integration Tests** with JaCoCo coverage reporting
 - ✅ **Security Scanning** with OWASP dependency check and Trivy
 - ✅ **Code Quality** analysis with SonarCloud integration
@@ -40,7 +40,7 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 ### Key Features
 
 #### 🚀 **Core OAuth2/OIDC Features**
-- **Spring Authorization Server 1.3+**: Modern OAuth2/OIDC implementation with Java 21
+- **Spring Authorization Server 7.2**: Modern OAuth2/OIDC implementation with Java 25
 - **NAESB ESPI 4.0 Compliance**: TLS 1.3 ONLY enforcement with approved cipher suites
 - **ESPI Opaque Tokens**: Standard ESPI-compliant opaque access tokens (default)
 - **JWT Support (Experimental)**: Optional JWT tokens for future ESPI versions
@@ -107,7 +107,7 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 | **API Documentation** | ✅ Complete | OpenAPI 3.0, integration guides, Postman collections |
 | **Certificate Authentication** | ✅ Complete | X.509 client certificates with trust store management |
 | **Deployment Infrastructure** | ✅ Complete | Docker, Kubernetes, monitoring, CI/CD pipeline |
-| **Spring Boot 3.5 Migration** | ✅ Complete | API compatibility fixes, Jakarta validation, OAuth2 updates |
+| **Spring Boot 4.2 Migration** | ✅ Complete | API compatibility fixes, Jakarta validation, OAuth2 updates |
 
 ### 📋 **Next Steps (Phase 2)**
 - **Performance Optimization**: Redis caching, query optimization, load testing
@@ -121,8 +121,8 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 
 ### Prerequisites
 
-- Java 21 or higher
-- Maven 3.8+
+- Java 25 or higher
+- Maven 3.9+
 - MySQL 8.0+ or PostgreSQL 13+ (for production)
 
 ### Local Development (H2 Database)
