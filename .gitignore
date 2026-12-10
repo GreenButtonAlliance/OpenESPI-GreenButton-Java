@@ -58,7 +58,9 @@ temp-services/
 
 # Local AI-assistant and browser-automation state - personal, never committed
 # (Claude Code settings, session notes and locks; Playwright MCP snapshots and screenshots)
-.claude/
+# .claude/rules/ is committed: path-scoped project instructions (#409). The rest stays local.
+.claude/*
+!.claude/rules/
 .playwright-mcp/
 
 # npm tooling (not part of Maven build)
