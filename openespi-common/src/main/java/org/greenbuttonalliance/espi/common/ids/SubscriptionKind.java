@@ -23,12 +23,16 @@ import java.util.Locale;
 
 /**
  * Which of an Authorization's Subscriptions an id is for (#372): the energy data subscription, the customer (FB_51)
- * subscription, or the Bulk subscription of a client or registration access token (#202, #251).
+ * subscription, the Bulk subscription of a client or registration access token (#202, #251), or the Retail Customer
+ * Bulk subscription of a client access token (#202).
  */
 public enum SubscriptionKind {
-	ENERGY, CUSTOMER, BULK;
+	ENERGY, CUSTOMER, BULK, CUSTOMER_BULK;
 
-	/** The kind as it appears in the Subscription id's name: {@code energy}, {@code customer} or {@code bulk}. */
+	/**
+	 * The kind as it appears in the Subscription id's name: {@code energy}, {@code customer}, {@code bulk} or
+	 * {@code customer_bulk}.
+	 */
 	public String key() {
 		return name().toLowerCase(Locale.ROOT);
 	}
