@@ -177,12 +177,6 @@ class AuthorizationControllerTest {
 	@DisplayName("a client access token's Authorization (no RetailCustomer, #202)")
 	class ClientAuthorizations {
 
-		private static final String OWN_CLIENT = "authz-client-own";
-		private static final String OTHER_CLIENT = "authz-client-other";
-
-		@Autowired private ApplicationInformationRepository applicationInformationRepository;
-		@Autowired private ClientAuthorizationProvisioningService clientAuthorizations;
-
 		private UUID own;
 		private UUID other;
 
@@ -203,39 +197,79 @@ class AuthorizationControllerTest {
 		}
 
 		@Test
-		@DisplayName("entry: 200 for its own, 404 for another client's; the admin reads both")
-		void entryIsOwnOnly() throws Exception {
+		@DisplayName("entry: 200 for its own; the admin reads both")
+		void entryIsReadable() throws Exception {
 			assertThat(mockMvc.perform(get("/espi/1_1/resource/Authorization/" + own).with(clientAccessToken(OWN_CLIENT)))
 					.andExpect(status().isOk())
 					.andReturn().getResponse().getContentAsString())
 					.contains(own.toString(), "/Batch/Bulk/");
-			mockMvc.perform(get("/espi/1_1/resource/Authorization/" + other).with(clientAccessToken(OWN_CLIENT)))
-					.andExpect(status().isNotFound());
 			for (UUID id : List.of(own, other)) {
 				mockMvc.perform(get("/espi/1_1/resource/Authorization/" + id)
 								.with(opaqueToken().authorities(new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))))
 						.andExpect(status().isOk());
 			}
 		}
+	}
 
-		private UUID provisionFor(String clientId, String grantKey, String scope) {
-			ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
-			application.setClientId(clientId);
-			application.setDataCustodianId("data_custodian");
-			application.setGrantTypes(new HashSet<>(Set.of(GrantType.CLIENT_CREDENTIALS)));
-			applicationInformationRepository.saveAndFlush(application);
-			return clientAuthorizations.provision(new ClientAuthorizationCommand(grantKey, clientId, scope,
-					Instant.now().plusSeconds(3_600))).authorizationId();
+	/**
+	 * Another Third Party's client Authorization (#202). Neither request exports an Authorization, so these run
+	 * despite the AuthorizationMapper bug that disables {@link ClientAuthorizations}: the entry is refused before
+	 * the mapper, and the calling client has no Authorization of its own, so its feed is empty.
+	 */
+	@Nested
+	@Transactional
+	@DisplayName("another Third Party's client Authorization (#202)")
+	class ForeignClientAuthorization {
+
+		private UUID other;
+
+		@BeforeEach
+		void provision() {
+			other = provisionFor(OTHER_CLIENT, "9e0f1a2b-3c4d-5e5f-8a6b-7c8d9e0f1a2b", "FB=66_67");
 		}
 
-		private static RequestPostProcessor clientAccessToken(String clientId) {
-			return opaqueToken()
-					.attributes(attributes -> {
-						attributes.put("client_id", clientId);
-						attributes.put("sub", clientId);
-					})
-					.authorities(new SimpleGrantedAuthority(EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN));
+		@Test
+		@DisplayName("entry: 404 for a Third Party's client token, as if it did not exist")
+		void entryIs404() throws Exception {
+			mockMvc.perform(get("/espi/1_1/resource/Authorization/" + other).with(clientAccessToken(OWN_CLIENT)))
+					.andExpect(status().isNotFound());
 		}
+
+		@Test
+		@DisplayName("feed: 200 and it is not listed")
+		void feedDoesNotListIt() throws Exception {
+			assertThat(mockMvc.perform(get("/espi/1_1/resource/Authorization").with(clientAccessToken(OWN_CLIENT)))
+					.andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString())
+					.doesNotContain(other.toString());
+		}
+	}
+
+	private static final String OWN_CLIENT = "authz-client-own";
+	private static final String OTHER_CLIENT = "authz-client-other";
+
+	@Autowired private ApplicationInformationRepository applicationInformationRepository;
+	@Autowired private ClientAuthorizationProvisioningService clientAuthorizations;
+
+	/** A registered Third Party application and one client access token Authorization for it. */
+	private UUID provisionFor(String clientId, String grantKey, String scope) {
+		ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
+		application.setClientId(clientId);
+		application.setDataCustodianId("data_custodian");
+		application.setGrantTypes(new HashSet<>(Set.of(GrantType.CLIENT_CREDENTIALS)));
+		applicationInformationRepository.saveAndFlush(application);
+		return clientAuthorizations.provision(new ClientAuthorizationCommand(grantKey, clientId, scope,
+				Instant.now().plusSeconds(3_600))).authorizationId();
+	}
+
+	/** A Third Party client access token as EspiScopeOpaqueTokenIntrospector maps it. */
+	private static RequestPostProcessor clientAccessToken(String clientId) {
+		return opaqueToken()
+				.attributes(attributes -> {
+					attributes.put("client_id", clientId);
+					attributes.put("sub", clientId);
+				})
+				.authorities(new SimpleGrantedAuthority(EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN));
 	}
 
 	/**

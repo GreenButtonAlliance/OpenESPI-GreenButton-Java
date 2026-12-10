@@ -23,7 +23,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,8 +34,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,6 +77,7 @@ class ClientAuthorizationProvisioningControllerTest {
 	private static final UUID CUSTOMER_BULK_ID = UUID.fromString("2d904e6f-8ba3-5cb5-97e9-fb03b5c7d9eb");
 
 	@Autowired private MockMvc mockMvc;
+	@Autowired private ObjectMapper objectMapper;
 
 	@MockitoBean private ClientAuthorizationProvisioningService provisioningService;
 
@@ -148,15 +153,22 @@ class ClientAuthorizationProvisioningControllerTest {
 		assertThat(response).doesNotContain(GRANT_KEY, "lock", "authorizations");
 	}
 
-	@ParameterizedTest
-	@ValueSource(strings = {"grant_key", "client_id", "scope", "expires_at"})
-	@DisplayName("a missing field is 400 and the service is not called")
-	void aMissingFieldIs400(String field) throws Exception {
-		String body = body(GRANT_KEY, "third_party", "FB=34_35", "2030-01-01T00:00:00Z")
-				.replaceAll("\\s*\"" + field + "\": \"[^\"]*\",?", "")
-				.replace(",\n}", "\n}");
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({"grant_key, grantKey", "client_id, clientId", "scope, scope", "expires_at, expiresAt"})
+	@DisplayName("a missing field fails bean validation on that field (not JSON parsing): 400, the service is not called")
+	void aMissingFieldIs400(String field, String property) throws Exception {
+		Map<String, String> fields = new LinkedHashMap<>(Map.of("grant_key", GRANT_KEY, "client_id", "third_party",
+				"scope", "FB=34_35", "expires_at", "2030-01-01T00:00:00Z"));
+		fields.remove(field);
 
-		mockMvc.perform(request(body)).andExpect(status().isBadRequest());
+		Exception resolved = mockMvc.perform(request(objectMapper.writeValueAsString(fields)))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResolvedException();
+
+		assertThat(resolved).isInstanceOfSatisfying(MethodArgumentNotValidException.class, invalid ->
+				assertThat(invalid.getBindingResult().getFieldErrors())
+						.singleElement()
+						.returns(property, FieldError::getField));
 		verifyNoInteractions(provisioningService);
 	}
 
