@@ -173,7 +173,7 @@ class AuthorizationControllerTest {
 	// Pre-existing defect, not #202's: AuthorizationMapper maps the entity's status "ACTIVE" (a String) into
 	// AuthorizationDto.status (a Short) with Short.parseShort, so exporting any ACTIVE Authorization, a customer's
 	// as well, throws NumberFormatException (500). Enable these tests when that mapping is fixed.
-	@Disabled("AuthorizationMapper cannot export status ACTIVE (NumberFormatException); pre-existing, to be filed")
+	@Disabled("pre-existing AuthorizationMapper status mapping bug (500 on ACTIVE); to be filed")
 	@DisplayName("a client access token's Authorization (no RetailCustomer, #202)")
 	class ClientAuthorizations {
 

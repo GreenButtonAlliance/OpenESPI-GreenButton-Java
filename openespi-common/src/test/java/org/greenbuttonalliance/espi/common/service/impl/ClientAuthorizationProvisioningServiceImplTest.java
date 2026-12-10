@@ -120,7 +120,7 @@ class ClientAuthorizationProvisioningServiceImplTest {
 						a -> a.getAuthorizedPeriod().getStart(), a -> a.getAuthorizedPeriod().getDuration(),
 						AuthorizationEntity::getResourceURI, AuthorizationEntity::getCustomerResourceURI)
 				.containsExactly(authorizationId, null, CLIENT_ID, AuthorizationEntity.STATUS_ACTIVE,
-						GrantType.CLIENT_CREDENTIALS, "FB=34_35", GRANT_KEY, EXPIRES_AT.getEpochSecond(),
+						GrantType.CLIENT_CREDENTIALS, "FB=34_35", GRANT_KEY, EXPIRES_AT.toEpochMilli(),
 						NOW.getEpochSecond(), 3600L, result.resourceUri(), null);
 		assertThat(saved.getSubscriptions()).singleElement().satisfies(s -> assertThat(s)
 				.extracting(SubscriptionEntity::getId, SubscriptionEntity::getRetailCustomer,

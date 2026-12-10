@@ -95,7 +95,9 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
 		authorization.setGrantType(GrantType.CLIENT_CREDENTIALS);
 		authorization.setCorrelationId(command.grantKey());
-		authorization.setExpiresIn(expires);
+		// expiresIn is epoch milliseconds, as AuthorizationEntity.isExpired() reads it; authorizedPeriod is an ESPI
+		// DateTimeInterval, in seconds.
+		authorization.setExpiresIn(command.expiresAt().toEpochMilli());
 		authorization.setAuthorizedPeriod(new DateTimeInterval(expires - now, now));
 
 		String resourceUri = null;

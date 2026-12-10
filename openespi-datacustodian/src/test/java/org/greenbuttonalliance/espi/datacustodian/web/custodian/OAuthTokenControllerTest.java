@@ -18,7 +18,9 @@ package org.greenbuttonalliance.espi.datacustodian.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
+import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
 import org.greenbuttonalliance.espi.datacustodian.TestIds;
@@ -37,6 +39,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -59,17 +62,24 @@ class OAuthTokenControllerTest {
 	@Autowired private MockMvc mockMvc;
 	@Autowired private ApplicationInformationRepository applicationInformationRepository;
 	@Autowired private ClientAuthorizationProvisioningService clientAuthorizations;
+	@Autowired private AuthorizationRepository authorizationRepository;
 
 	@Test
-	@DisplayName("a client access token's Authorization is listed with no customer, and the page renders")
+	@DisplayName("a client access token's Authorization is listed ACTIVE with no customer, and the page renders")
 	void listsAClientAuthorization() throws Exception {
 		ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
 		application.setClientId(CLIENT_ID);
 		application.setDataCustodianId("data_custodian");
 		application.setGrantTypes(new HashSet<>(Set.of(GrantType.CLIENT_CREDENTIALS)));
 		applicationInformationRepository.saveAndFlush(application);
-		clientAuthorizations.provision(new ClientAuthorizationCommand("8d9e0f1a-2b3c-5d4e-9f5a-6b7c8d9e0f1a",
-				CLIENT_ID, "FB=34_35_66_67", Instant.now().plusSeconds(3_600)));
+		UUID authorizationId = clientAuthorizations.provision(new ClientAuthorizationCommand(
+				"8d9e0f1a-2b3c-5d4e-9f5a-6b7c8d9e0f1a", CLIENT_ID, "FB=34_35_66_67",
+				Instant.now().plusSeconds(3_600))).authorizationId();
+
+		// A fresh client Authorization is not expired: its expiresIn is epoch milliseconds, as isExpired() reads it.
+		assertThat(authorizationRepository.findById(authorizationId)).hasValueSatisfying(authorization ->
+				assertThat(authorization).returns(false, AuthorizationEntity::isExpired)
+						.returns(true, AuthorizationEntity::isActive));
 
 		@SuppressWarnings("unchecked")
 		List<TokenView> tokens = (List<TokenView>) mockMvc.perform(get("/custodian/oauth/tokens"))
@@ -80,6 +90,7 @@ class OAuthTokenControllerTest {
 				.singleElement()
 				.returns("—", TokenView::customer)
 				.returns("FB=34_35_66_67", TokenView::scope)
+				.returns("ACTIVE", TokenView::status)
 				.returns("CLIENT_CREDENTIALS", TokenView::grantType);
 	}
 }

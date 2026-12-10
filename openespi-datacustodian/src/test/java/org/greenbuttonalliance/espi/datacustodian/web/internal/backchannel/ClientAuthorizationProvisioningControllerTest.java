@@ -28,6 +28,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -129,6 +130,22 @@ class ClientAuthorizationProvisioningControllerTest {
 				.andReturn().getResponse().getContentAsString();
 
 		assertThat(response).doesNotContain(GRANT_KEY, "Duplicate", "correlation_id");
+	}
+
+	@Test
+	@DisplayName("any other database failure is 500, not 409, with a fixed body and no exception text")
+	void anotherDatabaseFailureIs500() throws Exception {
+		when(provisioningService.provision(any(ClientAuthorizationCommand.class)))
+				.thenThrow(new CannotAcquireLockException("lock wait timeout on authorizations for " + GRANT_KEY));
+
+		String response = mockMvc.perform(request(body(GRANT_KEY, "third_party", "FB=34_35", "2030-01-01T00:00:00Z")))
+				.andExpect(status().isInternalServerError())
+				.andExpect(content().json("""
+						{"error":"server_error","error_description":"the client authorization could not be recorded"}""",
+						true))
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(response).doesNotContain(GRANT_KEY, "lock", "authorizations");
 	}
 
 	@ParameterizedTest
