@@ -44,6 +44,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -61,7 +63,8 @@ class ClientAuthorizationProvisioningServiceImplTest {
 
 	private static final String BASE_URI = "https://dc.example.com/DataCustodian/espi/1_1/resource";
 	private static final String CLIENT_ID = "test-tp";
-	private static final String GRANT_KEY = "grant-123";
+	private static final String GRANT_KEY = "15a4e86f-9f2b-5901-8491-1e7938c074cc";
+	private static final UUID APPLICATION_ID = UUID.fromString("9d8eec59-b2e1-5975-9d1f-7c9564520324");
 	private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
 	private static final Instant EXPIRES_AT = NOW.plusSeconds(3600);
 
@@ -78,7 +81,7 @@ class ClientAuthorizationProvisioningServiceImplTest {
 				applicationInformationRepository, TestIds.GENERATOR, Clock.fixed(NOW, ZoneOffset.UTC));
 		ReflectionTestUtils.setField(service, "resourceBaseUri", BASE_URI);
 		application = new ApplicationInformationEntity();
-		application.setId(UUID.randomUUID());
+		application.setId(APPLICATION_ID);
 		application.setClientId(CLIENT_ID);
 		authorizationId = TestIds.GENERATOR.authorizationId(GRANT_KEY);
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
@@ -124,7 +127,7 @@ class ClientAuthorizationProvisioningServiceImplTest {
 						SubscriptionEntity::getApplicationInformation, SubscriptionEntity::getAuthorization,
 						SubscriptionEntity::getUsagePoints)
 				.containsExactly(subscriptionId(SubscriptionKind.BULK), null, application, saved,
-						java.util.List.of()));
+						List.of()));
 	}
 
 	@Test
@@ -164,7 +167,7 @@ class ClientAuthorizationProvisioningServiceImplTest {
 
 		assertThat(replay).isEqualTo(new ClientAuthorizationResult(authorizationId, stored.getAuthorizationURI(),
 				stored.getResourceURI(), stored.getCustomerResourceURI()));
-		verify(authorizationRepository, org.mockito.Mockito.times(1)).save(any(AuthorizationEntity.class));
+		verify(authorizationRepository, times(1)).save(any(AuthorizationEntity.class));
 	}
 
 	@Test
@@ -177,6 +180,30 @@ class ClientAuthorizationProvisioningServiceImplTest {
 				new ClientAuthorizationCommand(GRANT_KEY, "other-tp", "FB=34_35", EXPIRES_AT)))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessage("grant_key is already bound to another grant");
+		verify(authorizationRepository, times(1)).save(any(AuthorizationEntity.class));
+	}
+
+	@Test
+	void replayWithAnotherScope_isRefused() {
+		service.provision(command("FB=34_35"));
+		AuthorizationEntity stored = saved();
+		when(authorizationRepository.findByCorrelationId(GRANT_KEY)).thenReturn(Optional.of(stored));
+
+		assertThatThrownBy(() -> service.provision(command("FB=34_35_66_67")))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("grant_key is already bound to another grant");
+		verify(authorizationRepository, times(1)).save(any(AuthorizationEntity.class));
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {" "})
+	void aMissingClientId_isRefused(String clientId) {
+		assertThatThrownBy(() -> service.provision(
+				new ClientAuthorizationCommand(GRANT_KEY, clientId, "FB=34_35", EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("client_id is required");
+		verify(authorizationRepository, never()).save(any());
 	}
 
 	@Test
@@ -201,6 +228,7 @@ class ClientAuthorizationProvisioningServiceImplTest {
 				new ClientAuthorizationCommand(GRANT_KEY, "nobody", "FB=34_35", EXPIRES_AT)))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessage("client_id is not registered");
+		verify(authorizationRepository, never()).save(any());
 	}
 
 	@ParameterizedTest
@@ -233,6 +261,7 @@ class ClientAuthorizationProvisioningServiceImplTest {
 				new ClientAuthorizationCommand(tooLong, CLIENT_ID, "FB=34_35", EXPIRES_AT)))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessage("grant_key must be at most 64 characters with no space or control character");
+		verify(authorizationRepository, never()).save(any());
 	}
 
 	@Test

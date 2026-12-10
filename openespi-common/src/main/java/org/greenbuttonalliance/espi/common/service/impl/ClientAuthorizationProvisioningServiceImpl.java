@@ -80,7 +80,7 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 
 		Optional<AuthorizationEntity> existing = authorizationRepository.findByCorrelationId(command.grantKey());
 		if (existing.isPresent()) {
-			return replay(existing.get(), command);
+			return replay(existing.get(), command, scope);
 		}
 
 		ApplicationInformationEntity application = applicationInformationRepository
@@ -116,8 +116,10 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 		return new ClientAuthorizationResult(persisted.getId(), authorizationUri, resourceUri, customerResourceUri);
 	}
 
-	private ClientAuthorizationResult replay(AuthorizationEntity existing, ClientAuthorizationCommand command) {
-		if (existing.getRetailCustomer() != null || !command.clientId().equals(existing.getThirdParty())) {
+	private ClientAuthorizationResult replay(AuthorizationEntity existing, ClientAuthorizationCommand command,
+											 ClientAccessTokenScope scope) {
+		if (existing.getRetailCustomer() != null || !command.clientId().equals(existing.getThirdParty())
+				|| !scope.value().equals(existing.getScope())) {
 			log.warn("Client authorization refused: grant key is already bound to authorization {}", existing.getId());
 			throw new IllegalArgumentException("grant_key is already bound to another grant");
 		}
