@@ -17,6 +17,7 @@
 package org.greenbuttonalliance.espi.authserver.integration;
 
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
 import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +28,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,6 +69,14 @@ class ClientSuspensionMySqlIntegrationTest extends AbstractAuthserverIntegration
 	@Override
 	public RegisteredClientRepository registeredClientRepository() {
 		return registeredClientRepository;
+	}
+
+	@MockitoBean
+	private DataCustodianBackchannelClient backchannelClient;
+
+	@Override
+	public DataCustodianBackchannelClient backchannelClient() {
+		return backchannelClient;
 	}
 
 	@Autowired

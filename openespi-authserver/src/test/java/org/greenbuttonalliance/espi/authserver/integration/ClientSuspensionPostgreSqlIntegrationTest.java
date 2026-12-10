@@ -17,6 +17,7 @@
 package org.greenbuttonalliance.espi.authserver.integration;
 
 import org.greenbuttonalliance.espi.authserver.AuthorizationServerApplication;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
 
@@ -87,6 +89,14 @@ class ClientSuspensionPostgreSqlIntegrationTest implements ClientSuspensionScena
 	@Override
 	public RegisteredClientRepository registeredClientRepository() {
 		return registeredClientRepository;
+	}
+
+	@MockitoBean
+	private DataCustodianBackchannelClient backchannelClient;
+
+	@Override
+	public DataCustodianBackchannelClient backchannelClient() {
+		return backchannelClient;
 	}
 
 	/**

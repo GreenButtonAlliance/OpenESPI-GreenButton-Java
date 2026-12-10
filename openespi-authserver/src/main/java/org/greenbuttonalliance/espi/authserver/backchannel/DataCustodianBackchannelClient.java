@@ -38,7 +38,9 @@ import java.util.Base64;
 /**
  * AS&rarr;DC back-channel client. Calls {@code POST /internal/backchannel/v1/subscriptions} on the
  * Data Custodian with the grant context the AS gathered from the customer's Authorization Screen
- * choices; receives the canonical resource URIs the AS surfaces in the OAuth2 token response.
+ * choices; receives the canonical resource URIs the AS surfaces in the OAuth2 token response. For a
+ * Third Party client access token ({@code client_credentials}, #202) it calls
+ * {@code POST /internal/backchannel/v1/client-authorizations} instead ({@link #provisionClient}).
  *
  * <h2>Transport</h2>
  * <ul>
@@ -65,6 +67,7 @@ public class DataCustodianBackchannelClient {
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 	private static final String SUBSCRIPTIONS_PATH = "/internal/backchannel/v1/subscriptions";
+	private static final String CLIENT_AUTHORIZATIONS_PATH = "/internal/backchannel/v1/client-authorizations";
 
 	private final RestClient restClient;
 
@@ -99,9 +102,33 @@ public class DataCustodianBackchannelClient {
 	 * @throws DataCustodianBackchannelException on any transport or server failure
 	 */
 	public BackchannelResponse provision(BackchannelRequest request) {
+		BackchannelResponse response = post(SUBSCRIPTIONS_PATH, request, BackchannelResponse.class);
+		log.info("DC back-channel ok: client={}, authorization_id={}, resource_uri={}",
+				request.clientId(), response.authorizationId(), response.resourceUri());
+		return response;
+	}
+
+	/**
+	 * Record a Third Party client access token at the DC (#202): its Authorization and Bulk Subscription(s).
+	 * Same authentication, timeouts and error mapping as {@link #provision}. A 400 for a missing or invalid field
+	 * carries Spring Boot's default error body, not the {@code invalid_request} shape, so the body is never parsed.
+	 *
+	 * @throws DataCustodianBackchannelException on any transport or server failure, any non-2xx status
+	 *                                           (400, 409 for a grant key already bound, 500), or an empty body
+	 */
+	public ClientAuthorizationBackchannelResponse provisionClient(ClientAuthorizationBackchannelRequest request) {
+		ClientAuthorizationBackchannelResponse response =
+				post(CLIENT_AUTHORIZATIONS_PATH, request, ClientAuthorizationBackchannelResponse.class);
+		// No URIs and no grant key at INFO: the authorization id is enough to find the record at the DC.
+		log.info("DC back-channel client authorization ok: client={}, scope={}, authorization_id={}",
+				request.clientId(), request.scope(), response.authorizationId());
+		return response;
+	}
+
+	private <T> T post(String path, Object request, Class<T> responseType) {
 		try {
-			BackchannelResponse response = restClient.post()
-					.uri(SUBSCRIPTIONS_PATH)
+			T response = restClient.post()
+					.uri(path)
 					.contentType(MediaType.APPLICATION_JSON)
 					.body(request)
 					.retrieve()
@@ -113,14 +140,12 @@ public class DataCustodianBackchannelClient {
 						throw new DataCustodianBackchannelException(
 								"DC back-channel " + statusLabel + ": " + body);
 					})
-					.body(BackchannelResponse.class);
+					.body(responseType);
 
 			if (response == null) {
 				throw new DataCustodianBackchannelException(
 						"DC back-channel returned empty response body");
 			}
-			log.info("DC back-channel ok: client={}, authorization_id={}, resource_uri={}",
-					request.clientId(), response.authorizationId(), response.resourceUri());
 			return response;
 
 		} catch (ResourceAccessException e) {
@@ -149,14 +174,16 @@ public class DataCustodianBackchannelClient {
 		factory.setConnectTimeout((int) CONNECT_TIMEOUT.toMillis());
 		factory.setReadTimeout((int) READ_TIMEOUT.toMillis());
 
+		return basicAuthenticated(RestClient.builder().baseUrl(endpoint).requestFactory(factory),
+				clientId, clientSecret).build();
+	}
+
+	/** The Basic credentials and Accept header every back-channel call sends (package-private for tests). */
+	static RestClient.Builder basicAuthenticated(RestClient.Builder builder, String clientId, String clientSecret) {
 		String basicAuth = "Basic " + Base64.getEncoder()
 				.encodeToString((clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8));
-
-		return RestClient.builder()
-				.baseUrl(endpoint)
-				.requestFactory(factory)
+		return builder
 				.defaultHeader(HttpHeaders.AUTHORIZATION, basicAuth)
-				.defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
-				.build();
+				.defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE);
 	}
 }

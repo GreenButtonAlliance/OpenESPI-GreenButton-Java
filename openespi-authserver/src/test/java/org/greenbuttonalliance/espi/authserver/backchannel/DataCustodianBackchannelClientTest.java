@@ -13,20 +13,28 @@ package org.greenbuttonalliance.espi.authserver.backchannel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withRawStatus;
@@ -163,6 +171,137 @@ class DataCustodianBackchannelClientTest {
 				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("418");
+	}
+
+	// --- POST /internal/backchannel/v1/client-authorizations (#202) -------------------------------------------
+	// The AS cannot reference the DC's records, so both sides pin the same literal JSON: the DC's
+	// BackchannelWireContractTest holds these two strings too.
+
+	private static final String CLIENT_AUTHORIZATIONS_URL = "http://dc.example/internal/backchannel/v1/client-authorizations";
+
+	private static final String CLIENT_AUTHORIZATION_REQUEST = """
+			{"grant_key":"4d1f6a3c-9b2e-5c7d-8e1f-2a3b4c5d6e7f","client_id":"third_party","scope":"FB=34_35_66_67","expires_at":"2030-01-01T00:00:00Z"}""";
+
+	private static final String CLIENT_AUTHORIZATION_RESPONSE = """
+			{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111","resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/22222222-2222-5222-8222-222222222222","customer_resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/33333333-3333-5333-8333-333333333333"}""";
+
+	private static ClientAuthorizationBackchannelRequest clientAuthorizationRequest() {
+		return new ClientAuthorizationBackchannelRequest("4d1f6a3c-9b2e-5c7d-8e1f-2a3b4c5d6e7f", "third_party",
+				"FB=34_35_66_67", Instant.parse("2030-01-01T00:00:00Z"));
+	}
+
+	@Test
+	@DisplayName("client-authorizations: posts exactly the pinned request JSON and parses the pinned 201 response")
+	void provisionClientWireContract() {
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(CLIENT_AUTHORIZATION_REQUEST, JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.CREATED)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body(CLIENT_AUTHORIZATION_RESPONSE));
+
+		ClientAuthorizationBackchannelResponse response = client.provisionClient(clientAuthorizationRequest());
+
+		assertThat(response).isEqualTo(new ClientAuthorizationBackchannelResponse(AUTH_ID,
+				RESOURCE_BASE + "/Authorization/" + AUTH_ID,
+				RESOURCE_BASE + "/Batch/Bulk/" + RES_SUB_ID,
+				RESOURCE_BASE + "/Batch/Bulk/" + CUST_SUB_ID));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("client-authorizations: a null URI in the response is read as null")
+	void provisionClientReadsNullUri() {
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andRespond(withStatus(HttpStatus.CREATED)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body("""
+								{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://dc.example/Authorization/1","resource_uri":null,"customer_resource_uri":"https://dc.example/Batch/Bulk/3"}"""));
+
+		assertThat(client.provisionClient(clientAuthorizationRequest()))
+				.extracting(ClientAuthorizationBackchannelResponse::authorizationUri,
+						ClientAuthorizationBackchannelResponse::resourceUri,
+						ClientAuthorizationBackchannelResponse::customerResourceUri)
+				.containsExactly("https://dc.example/Authorization/1", null, "https://dc.example/Batch/Bulk/3");
+	}
+
+	@Test
+	@DisplayName("client-authorizations: uses the same Basic credentials as the subscriptions call")
+	void provisionClientSendsBasicAuth() {
+		MockEnvironment local = new MockEnvironment();
+		local.setActiveProfiles("local");
+		RestClient.Builder authBuilder = RestClient.builder().baseUrl("http://dc.example");
+		MockRestServiceServer authServer = MockRestServiceServer.bindTo(authBuilder).build();
+		String expected = "Basic " + Base64.getEncoder().encodeToString(
+				"as-backchannel:dev-only-backchannel-secret-not-for-deployment".getBytes(StandardCharsets.UTF_8));
+		authServer.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andExpect(header(HttpHeaders.AUTHORIZATION, expected))
+				.andRespond(withStatus(HttpStatus.CREATED)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body(CLIENT_AUTHORIZATION_RESPONSE));
+
+		DataCustodianBackchannelClient authClient = new DataCustodianBackchannelClient(
+				DataCustodianBackchannelClient.basicAuthenticated(authBuilder, "as-backchannel",
+						"dev-only-backchannel-secret-not-for-deployment").build());
+		authClient.provisionClient(clientAuthorizationRequest());
+
+		authServer.verify();
+	}
+
+	@Test
+	@DisplayName("client-authorizations: a 400 with Spring Boot's default error body is an exception")
+	void provisionClientBadRequest() {
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andRespond(withStatus(HttpStatus.BAD_REQUEST)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body("{\"timestamp\":\"2026-12-10T00:00:00Z\",\"status\":400,\"error\":\"Bad Request\",\"path\":\"/internal/backchannel/v1/client-authorizations\"}"));
+
+		assertThatThrownBy(() -> client.provisionClient(clientAuthorizationRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class)
+				.hasMessageContaining("400");
+	}
+
+	@Test
+	@DisplayName("client-authorizations: 409 (grant key already bound) and 500 are exceptions")
+	void provisionClientConflictAndServerError() {
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andRespond(withStatus(HttpStatus.CONFLICT));
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body("{\"error\":\"server_error\"}"));
+
+		assertThatThrownBy(() -> client.provisionClient(clientAuthorizationRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class)
+				.hasMessageContaining("409");
+		assertThatThrownBy(() -> client.provisionClient(clientAuthorizationRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class)
+				.hasMessageContaining("500");
+	}
+
+	@Test
+	@DisplayName("client-authorizations: an I/O failure is an exception")
+	void provisionClientTransportFailure() {
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andRespond(request -> {
+					throw new IOException("connection reset");
+				});
+
+		assertThatThrownBy(() -> client.provisionClient(clientAuthorizationRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class)
+				.hasMessageContaining("transport failure");
+	}
+
+	@Test
+	@DisplayName("client-authorizations: a 201 with no body is an exception")
+	void provisionClientEmptyBody() {
+		server.expect(requestTo(CLIENT_AUTHORIZATIONS_URL))
+				.andRespond(withStatus(HttpStatus.CREATED));
+
+		assertThatThrownBy(() -> client.provisionClient(clientAuthorizationRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class)
+				.hasMessageContaining("empty response body");
 	}
 
 	/** Reads a shared wire-contract fixture from the repo-root {@code contracts/} directory. */
