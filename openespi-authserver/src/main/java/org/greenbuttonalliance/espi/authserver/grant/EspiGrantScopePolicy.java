@@ -32,6 +32,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationValidator;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -52,28 +53,34 @@ import java.util.function.Consumer;
  *       ({@code EspiScope}: {@code ;}-separated, trimmed, case-insensitive {@code FB} key, {@code _}-separated
  *       integers), name at least one Function Block and only {@link #CUSTOMER_DATA_FUNCTION_BLOCKS}.</li>
  * </ul>
- * In ESPI practice {@code FB=34_35} and {@code FB=36_40} are unique Function Block combinations that mean
- * "client access token" and "registration access token"; every other {@code FB=} scope is a customer scope.
- * Neither combination can pass the customer rule, because FB 34 and 36 are not customer data Function Blocks.
+ * In ESPI practice {@code FB=34_35}, {@code FB=66_67} and {@code FB=34_35_66_67} are the unique Function Block
+ * combinations that mean "client access token" and {@code FB=36_40} means "registration access token"; every other
+ * {@code FB=} scope is a customer scope. None of the four can pass the customer rule, because FB 34, 36 and 66 are
+ * not customer data Function Blocks. A client_credentials request carries at most one {@code FB=} term.
  * Refresh tokens can only narrow the scopes of the grant they came from, so they need no rule here.
  */
 public final class EspiGrantScopePolicy {
 
+    private static final String ENERGY_BULK = "FB=34_35";
+    private static final String RETAIL_CUSTOMER_BULK = "FB=66_67";
+    private static final String ENERGY_AND_RETAIL_CUSTOMER_BULK = "FB=34_35_66_67";
+
     /**
      * The Third Party's client access token scopes ({@code client_credentials}, #202): energy Bulk
-     * ({@code FB=34_35}), Retail Customer Bulk ({@code FB=66_67}) or both. A request carries exactly one.
-     * The AS keeps its own copy of these strings: it does not depend on openespi-common.
+     * ({@code FB=34_35}), Retail Customer Bulk ({@code FB=66_67}) or both. A request carries at most one
+     * {@code FB=} term. The AS keeps its own copy of these strings: it does not depend on openespi-common.
      */
-    public static final Set<String> CLIENT_ACCESS_TOKEN_SCOPES = Set.of("FB=34_35", "FB=66_67", "FB=34_35_66_67");
+    public static final Set<String> CLIENT_ACCESS_TOKEN_SCOPES =
+            Set.of(ENERGY_BULK, RETAIL_CUSTOMER_BULK, ENERGY_AND_RETAIL_CUSTOMER_BULK);
 
     /** Scope that renews an expired registration access token (ESPI {@code FB=36_40}). */
     public static final String REGISTRATION_RENEWAL_SCOPE = "FB=36_40";
 
     /** The only scopes {@code client_credentials} may yield. Never granted through a customer's consent. */
     public static final Set<String> ADMINISTRATIVE_SCOPES = Set.of(
-            "FB=34_35",
-            "FB=66_67",
-            "FB=34_35_66_67",
+            ENERGY_BULK,
+            RETAIL_CUSTOMER_BULK,
+            ENERGY_AND_RETAIL_CUSTOMER_BULK,
             REGISTRATION_RENEWAL_SCOPE,
             "ThirdParty_Admin_Access",
             "DataCustodian_Admin_Access",
@@ -102,19 +109,24 @@ public final class EspiGrantScopePolicy {
         return ADMINISTRATIVE_SCOPES.contains(scope);
     }
 
-    /** The one client access token scope among {@code scopes}, if any (#202). */
+    /**
+     * The one client access token scope among {@code scopes}, or empty when there is none or more than one
+     * (#202). Callers pass the token's authorized scopes, never the registered client's scopes, which may
+     * hold all three.
+     */
     public static Optional<String> clientAccessTokenScope(Set<String> scopes) {
-        return scopes.stream().filter(CLIENT_ACCESS_TOKEN_SCOPES::contains).findFirst();
+        List<String> found = scopes.stream().filter(CLIENT_ACCESS_TOKEN_SCOPES::contains).toList();
+        return found.size() == 1 ? Optional.of(found.get(0)) : Optional.empty();
     }
 
     /** True when the client access token scope grants energy Bulk (FB_34, FB_35). */
     public static boolean energyBulk(String scope) {
-        return "FB=34_35".equals(scope) || "FB=34_35_66_67".equals(scope);
+        return ENERGY_BULK.equals(scope) || ENERGY_AND_RETAIL_CUSTOMER_BULK.equals(scope);
     }
 
     /** True when the client access token scope grants Retail Customer Bulk (FB_66, FB_67). */
     public static boolean retailCustomerBulk(String scope) {
-        return "FB=66_67".equals(scope) || "FB=34_35_66_67".equals(scope);
+        return RETAIL_CUSTOMER_BULK.equals(scope) || ENERGY_AND_RETAIL_CUSTOMER_BULK.equals(scope);
     }
 
     /** True when customer authorization ({@code authorization_code}) may yield the scope. */

@@ -66,12 +66,21 @@ class EspiGrantScopePolicyTest {
 			.scope(EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE)
 			.build();
 
+	/** A client registered for all three client access token scopes, as the seeded Third Party clients are. */
+	private static final RegisteredClient BULK_CLIENT = RegisteredClient.from(CLIENT)
+			.scopes(s -> s.addAll(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES)).build();
+
 	private static OAuth2ClientCredentialsAuthenticationContext clientCredentials(Set<String> scopes) {
+		return clientCredentials(CLIENT, scopes);
+	}
+
+	private static OAuth2ClientCredentialsAuthenticationContext clientCredentials(
+			RegisteredClient client, Set<String> scopes) {
 		OAuth2ClientAuthenticationToken principal =
-				new OAuth2ClientAuthenticationToken(CLIENT, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, "x");
+				new OAuth2ClientAuthenticationToken(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, "x");
 		return OAuth2ClientCredentialsAuthenticationContext
 				.with(new OAuth2ClientCredentialsAuthenticationToken(principal, scopes, Map.of()))
-				.registeredClient(CLIENT)
+				.registeredClient(client)
 				.build();
 	}
 
@@ -240,7 +249,7 @@ class EspiGrantScopePolicyTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67"})
-	@DisplayName("#202: each client access token scope is a client_credentials scope, never an authorization_code one")
+	@DisplayName("#202: each client access token scope is administrative: client_credentials only, never authorization_code")
 	void clientAccessTokenScopesAreAdministrative(String scope) {
 		assertThat(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES).contains(scope);
 		assertThat(EspiGrantScopePolicy.isClientCredentialsScope(scope)).isTrue();
@@ -259,26 +268,21 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@Test
-	@DisplayName("#202: clientAccessTokenScope returns the one client access token scope among the scopes, or empty")
+	@DisplayName("#202: clientAccessTokenScope returns the one client access token scope among the scopes, empty for none or several")
 	void clientAccessTokenScope() {
 		assertThat(EspiGrantScopePolicy.clientAccessTokenScope(Set.of("FB=66_67", "ThirdParty_Admin_Access")))
 				.contains("FB=66_67");
 		assertThat(EspiGrantScopePolicy.clientAccessTokenScope(Set.of("FB=36_40", "ThirdParty_Admin_Access")))
 				.isEmpty();
+		assertThat(EspiGrantScopePolicy.clientAccessTokenScope(Set.of("FB=34_35", "FB=66_67"))).isEmpty();
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67"})
 	@DisplayName("#202: client_credentials allows each client access token scope, with an administrative scope")
 	void clientCredentialsAllowsEachClientAccessTokenScope(String scope) {
-		RegisteredClient client = RegisteredClient.from(CLIENT)
-				.scopes(s -> s.addAll(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES)).build();
-		OAuth2ClientAuthenticationToken principal =
-				new OAuth2ClientAuthenticationToken(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, "x");
-		OAuth2ClientCredentialsAuthenticationContext context = OAuth2ClientCredentialsAuthenticationContext
-				.with(new OAuth2ClientCredentialsAuthenticationToken(principal,
-						Set.of(scope, "ThirdParty_Admin_Access"), Map.of()))
-				.registeredClient(client).build();
+		OAuth2ClientCredentialsAuthenticationContext context =
+				clientCredentials(BULK_CLIENT, Set.of(scope, "ThirdParty_Admin_Access"));
 		assertThatCode(() -> EspiGrantScopePolicy.clientCredentialsValidator().accept(context))
 				.doesNotThrowAnyException();
 	}
@@ -287,14 +291,7 @@ class EspiGrantScopePolicyTest {
 	@CsvSource({"FB=34_35,FB=66_67", "FB=34_35_66_67,FB=36_40", "FB=34_35,FB=36_40"})
 	@DisplayName("#202: client_credentials with two FB= terms is invalid_scope (one FB= per request)")
 	void clientCredentialsRejectsTwoFbTerms(String first, String second) {
-		RegisteredClient client = RegisteredClient.from(CLIENT)
-				.scopes(s -> s.addAll(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES)).build();
-		OAuth2ClientAuthenticationToken principal =
-				new OAuth2ClientAuthenticationToken(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, "x");
-		Set<String> requested = Set.of(first, second);
-		OAuth2ClientCredentialsAuthenticationContext context = OAuth2ClientCredentialsAuthenticationContext
-				.with(new OAuth2ClientCredentialsAuthenticationToken(principal, requested, Map.of()))
-				.registeredClient(client).build();
+		OAuth2ClientCredentialsAuthenticationContext context = clientCredentials(BULK_CLIENT, Set.of(first, second));
 		assertThatThrownBy(() -> EspiGrantScopePolicy.clientCredentialsValidator().accept(context))
 				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
 						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
