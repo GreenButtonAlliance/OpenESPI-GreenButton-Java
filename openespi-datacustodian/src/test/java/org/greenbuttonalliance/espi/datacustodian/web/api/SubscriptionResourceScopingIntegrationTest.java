@@ -370,6 +370,37 @@ class SubscriptionResourceScopingIntegrationTest {
 		}
 	}
 
+	@Test
+	@DisplayName("a token with a Bulk resourceURI reads no usage row: a client access token, or one with customer FBs (#202)")
+	void bulk_tokens_read_no_usage_rows() throws Exception {
+		String bulk = BASE + "/Batch/Bulk/" + SUBSCRIPTION_A;
+		RequestPostProcessor clientToken = opaqueToken()
+				.attributes(attributes -> {
+					attributes.put("resourceURI", bulk);
+					attributes.put("customerResourceURI", BASE + "/Batch/Bulk/" + SUBSCRIPTION_B);
+					attributes.put("scope", List.of("FB=34_35_66_67"));
+				})
+				.authorities(authorities(EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN));
+		// Not a token the introspector makes; it proves the row check, not only the URL gate, refuses Bulk.
+		RequestPostProcessor bulkWithFbs = opaqueToken()
+				.attributes(attributes -> {
+					attributes.put("resourceURI", bulk);
+					attributes.put("scope", List.of("FB=4_5_16_17;HistoryLength=31536000"));
+				})
+				.authorities(authorities("FB_4", "FB_5", "FB_16", "FB_17"));
+		String upA = "/RetailCustomer/" + retailCustomerA + "/UsagePoint/" + USAGE_POINT_A;
+
+		for (RequestPostProcessor token : List.of(clientToken, bulkWithFbs)) {
+			for (String path : List.of("/UsagePoint", "/UsagePoint/" + USAGE_POINT_A, "/MeterReading",
+					"/MeterReading/" + METER_READING_A, "/IntervalBlock", "/IntervalBlock/" + BLOCK_A, "/ReadingType",
+					"/ReadingType/" + READING_TYPE_A, "/UsageSummary", "/UsageSummary/" + SUMMARY_A,
+					"/ElectricPowerQualitySummary", "/ElectricPowerQualitySummary/" + QUALITY_A,
+					upA + "/MeterReading", upA + "/UsageSummary")) {
+				refused(path, token);
+			}
+		}
+	}
+
 	// --- helpers ------------------------------------------------------------------------------------------
 
 	/**

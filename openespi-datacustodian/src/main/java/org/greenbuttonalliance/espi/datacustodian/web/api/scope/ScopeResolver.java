@@ -19,6 +19,7 @@
 package org.greenbuttonalliance.espi.datacustodian.web.api.scope;
 
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
+import org.greenbuttonalliance.espi.common.scope.ClientAccessTokenScope;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.datacustodian.config.EspiScopeOpaqueTokenIntrospector;
@@ -46,12 +47,14 @@ import java.util.UUID;
  * <p>Resolution order (fail-closed):</p>
  * <ol>
  *   <li>DataCustodian admin authority → {@link ResourceScope#unfiltered()} (unfiltered).</li>
- *   <li>Token {@code resourceURI} = {@code …/Batch/Bulk/{id}} → admin (a Bulk token is a
- *       back-end/admin grant over a defined set; treated as unfiltered for the sandbox).</li>
+ *   <li>Token {@code resourceURI} or {@code customerResourceURI} = {@code …/Batch/Bulk/{id}} → {@link
+ *       ResourceScope#denied()}. A Third Party client access token carries Bulk URIs (#202); what a Bulk token
+ *       reads is defined with #256, and until then it reads no row, so wiring this resolver into a controller can
+ *       never hand a Third Party every customer's data.</li>
  *   <li>Token {@code resourceURI} = {@code …/Batch/Subscription/{id}} → the subscription's granted
  *       UsagePoint ids (energy scope), parsed via {@link EspiBatchUri} and loaded from the DC's own
  *       store ({@link SubscriptionRepository#findUsagePointIdsBySubscriptionId}). Read by
- *       {@link #subscriptionId}, so never for a Third Party client access token ({@code FB=34_35}).</li>
+ *       {@link #subscriptionId}, so never for a Third Party client access token.</li>
  *   <li>Token {@code customerResourceURI} = {@code …/Batch/RetailCustomer/{id}} → the granted
  *       RetailCustomer id (PII scope; a UUID v5, #368).</li>
  *   <li>Otherwise → {@link ResourceScope#denied()} (sees nothing).</li>
@@ -91,9 +94,10 @@ public class ScopeResolver {
         }
 
         String resourceUri = stringAttribute(principal, "resourceURI");
-        // A Bulk token is a back-end/admin grant; treat as unfiltered for the sandbox.
-        if (resourceUri != null && EspiBatchUri.bulkId(resourceUri).isPresent()) {
-            return ResourceScope.unfiltered();
+        String customerResourceUri = stringAttribute(principal, "customerResourceURI");
+        // A Bulk token reads nothing until #256 defines what it may read: fail closed (#202).
+        if (isBulk(resourceUri) || isBulk(customerResourceUri)) {
+            return ResourceScope.denied();
         }
 
         // The same subscription as canReadSubscription: none for a Third Party client access token.
@@ -102,7 +106,6 @@ public class ScopeResolver {
                 usagePointIds.addAll(subscriptionRepository.findUsagePointIdsBySubscriptionId(subscriptionId)));
 
         Set<UUID> retailCustomerIds = new LinkedHashSet<>();
-        String customerResourceUri = stringAttribute(principal, "customerResourceURI");
         if (customerResourceUri != null) {
             EspiBatchUri.retailCustomerId(customerResourceUri)
                     .flatMap(ScopeResolver::parseUuid)
@@ -118,8 +121,8 @@ public class ScopeResolver {
     /**
      * Whether the caller may read {@code Batch/Subscription/{subscriptionId}} (#279): the DataCustodian
      * admin, or a customer access token whose introspected {@code resourceURI} names exactly this
-     * subscription. A Third Party's client access token ({@code FB=34_35}) never may, whatever its URIs: it
-     * is for Authorization and Bulk. Unknown and foreign subscriptions are answered alike, so the caller
+     * subscription. A Third Party's client access token (any {@link ClientAccessTokenScope}) never may, whatever
+     * its URIs: it is for Authorization and Bulk. Unknown and foreign subscriptions are answered alike, so the caller
      * learns nothing about subscriptions it does not hold.
      */
     public boolean canReadSubscription(Authentication authentication, UUID subscriptionId) {
@@ -135,7 +138,7 @@ public class ScopeResolver {
     /**
      * The subscription a customer access token is for, from its introspected {@code resourceURI}
      * ({@code …/Batch/Subscription/{id}}); empty for any other token, including a Third Party's client access
-     * token ({@code FB=34_35}) whatever its URIs.
+     * token whatever its URIs.
      */
     public Optional<UUID> subscriptionId(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()
@@ -150,7 +153,8 @@ public class ScopeResolver {
 
     /**
      * Every ESPI scope of the token (each {@code FB=...} scope string, with its {@code HistoryLength} and other
-     * terms), except the client access token's {@code FB=34_35}; empty for a token without one.
+     * terms), except the client access token scopes ({@link ClientAccessTokenScope}: {@code FB=34_35},
+     * {@code FB=66_67}, {@code FB=34_35_66_67}), which are never customer scopes; empty for a token without one.
      *
      * @throws IllegalArgumentException if an FB scope does not parse: the caller must refuse the request rather
      *                                  than read it as "no limits" (fail closed)
@@ -165,8 +169,7 @@ public class ScopeResolver {
         List<EspiScope> parsed = new ArrayList<>();
         for (Object value : scopes) {
             String text = value == null ? "" : value.toString().trim();
-            if (text.regionMatches(true, 0, "FB=", 0, 3)
-                    && !EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN_SCOPE.equalsIgnoreCase(text)) {
+            if (text.regionMatches(true, 0, "FB=", 0, 3) && ClientAccessTokenScope.of(text).isEmpty()) {
                 parsed.add(EspiScope.parse(text));
             }
         }
@@ -208,6 +211,10 @@ public class ScopeResolver {
 
     private static boolean hasAdminAuthority(Authentication authentication) {
         return hasAuthority(authentication, ADMIN_AUTHORITY);
+    }
+
+    private static boolean isBulk(String uri) {
+        return uri != null && EspiBatchUri.bulkId(uri).isPresent();
     }
 
     private static String stringAttribute(OAuth2AuthenticatedPrincipal principal, String name) {

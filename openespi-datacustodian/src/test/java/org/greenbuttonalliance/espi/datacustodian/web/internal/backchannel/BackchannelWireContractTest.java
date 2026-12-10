@@ -22,6 +22,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationRequest;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationResponse;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -120,6 +123,49 @@ class BackchannelWireContractTest {
 		JsonNode fixtureTree = MAPPER.readTree(readFixture("backchannel-subscription-response.json"));
 
 		assertThat(producedTree).isEqualTo(fixtureTree);
+	}
+
+	// --- POST /internal/backchannel/v1/client-authorizations (#202) -------------------------------------------
+	// The DC cannot reference the AS's records, so both sides pin the same literal JSON: the AS's
+	// DataCustodianBackchannelClient test holds these two strings too.
+
+	private static final String CLIENT_AUTHORIZATION_REQUEST = """
+			{"grant_key":"4d1f6a3c-9b2e-5c7d-8e1f-2a3b4c5d6e7f","client_id":"third_party","scope":"FB=34_35_66_67","expires_at":"2030-01-01T00:00:00Z"}""";
+
+	private static final String CLIENT_AUTHORIZATION_RESPONSE = """
+			{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111","resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/22222222-2222-5222-8222-222222222222","customer_resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/33333333-3333-5333-8333-333333333333"}""";
+
+	@Test
+	@DisplayName("client-authorizations: the DC reads the request's grant_key, client_id, scope and expires_at")
+	void consumesClientAuthorizationRequest() throws Exception {
+		ClientAuthorizationRequest request = MAPPER.readValue(CLIENT_AUTHORIZATION_REQUEST, ClientAuthorizationRequest.class);
+
+		assertThat(request).isEqualTo(new ClientAuthorizationRequest("4d1f6a3c-9b2e-5c7d-8e1f-2a3b4c5d6e7f",
+				"third_party", "FB=34_35_66_67", Instant.parse("2030-01-01T00:00:00Z")));
+		JsonNode written = MAPPER.valueToTree(request);
+		assertThat(written).isEqualTo(MAPPER.readTree(CLIENT_AUTHORIZATION_REQUEST));
+	}
+
+	@Test
+	@DisplayName("client-authorizations: the DC writes authorization_id, authorization_uri, resource_uri and customer_resource_uri")
+	void producesClientAuthorizationResponse() throws Exception {
+		ClientAuthorizationResponse produced = new ClientAuthorizationResponse(AUTH_ID,
+				EspiBatchUri.authorization(RESOURCE_BASE, AUTH_ID),
+				EspiBatchUri.batchBulk(RESOURCE_BASE, RES_SUB_ID),
+				EspiBatchUri.batchBulk(RESOURCE_BASE, CUST_SUB_ID));
+
+		JsonNode written = MAPPER.valueToTree(produced);
+		assertThat(written).isEqualTo(MAPPER.readTree(CLIENT_AUTHORIZATION_RESPONSE));
+	}
+
+	@Test
+	@DisplayName("client-authorizations: a URI the scope does not need is written as null, not left out")
+	void writesAnUnneededUriAsNull() {
+		String json = MAPPER.writeValueAsString(new ClientAuthorizationResponse(AUTH_ID,
+				EspiBatchUri.authorization(RESOURCE_BASE, AUTH_ID), null, EspiBatchUri.batchBulk(RESOURCE_BASE, CUST_SUB_ID)));
+
+		assertThat(json).isEqualTo("""
+				{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111","resource_uri":null,"customer_resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/33333333-3333-5333-8333-333333333333"}""");
 	}
 
 	private static String readFixture(String name) throws Exception {

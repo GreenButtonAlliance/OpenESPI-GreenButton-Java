@@ -149,7 +149,8 @@ public class SubscriptionFeedAssembler {
 	}
 
 	/**
-	 * The subscription's feed, or empty if there is no such subscription.
+	 * The subscription's feed, or empty if there is no such subscription. A Bulk Subscription (no RetailCustomer,
+	 * #202) is not a {@code Batch/Subscription} either: empty, so it is 404 even for the DataCustodian admin.
 	 *
 	 * @param resourceBase the DC's resource base, {@code https://{host}/.../espi/1_1/resource}
 	 * @param feedHref     the request's absolute URL (the feed's self link)
@@ -158,6 +159,7 @@ public class SubscriptionFeedAssembler {
 	public Optional<AtomFeedDto> build(UUID subscriptionId, String resourceBase, String feedHref, Reader reader,
 									   Range range) {
 		return subscriptionRepository.findById(subscriptionId)
+				.filter(subscription -> subscription.getRetailCustomer() != null)
 				.map(subscription -> usageExportService.buildFeedOf(feedHref, "Subscription",
 						"Green Button Subscription Feed", entries(subscription, resourceBase, reader,
 								Selection.of(range, reader.grants(), clock.instant()))));

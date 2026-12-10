@@ -125,7 +125,8 @@ public class SecurityConfiguration {
                 AuthorityAuthorizationManager.hasAnyAuthority(
                         "SCOPE_DataCustodian_Admin_Access", "SCOPE_ThirdParty_Admin_Access");
         // ESPI Authorization (and Bulk) APIs: the DataCustodian admin, or a Third Party's client access token
-        // (FB=34_35, client_credentials). The client access token is the only Third Party token they accept.
+        // (FB=34_35, FB=66_67 or FB=34_35_66_67, client_credentials). The client access token is the only Third
+        // Party token they accept.
         AuthorizationManager<RequestAuthorizationContext> adminOrClientAccessToken =
                 AuthorityAuthorizationManager.hasAnyAuthority(
                         "SCOPE_DataCustodian_Admin_Access", EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN);
