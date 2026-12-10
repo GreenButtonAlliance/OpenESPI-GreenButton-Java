@@ -20,6 +20,7 @@ package org.greenbuttonalliance.espi.datacustodian.sample;
 
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
+import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.IntervalBlockRepository;
 import org.greenbuttonalliance.espi.datacustodian.security.DevSandboxAdminSeedRunner;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -80,6 +81,9 @@ class LocalSampleDataSeedRunnerTest {
     private PasswordEncoder customerPasswordEncoder;
 
     @Autowired
+    private ApplicationInformationRepository applicationInformationRepository;
+
+    @Autowired
     private CustodianIdGenerator ids;
 
     @Autowired
@@ -127,6 +131,16 @@ class LocalSampleDataSeedRunnerTest {
                 "ApplicationInformation", List.of(ids.applicationInformationId(LocalSampleDataSeedRunner.THIRD_PARTY_CLIENT_ID)),
                 "Customer", List.of(ids.customerId("sample-customer-1")),
                 "CustomerAccount", List.of(ids.customerAccountId(supplier, "SAMPLE-ACCT-0001")));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("the sample Third Party application registers the three client access token scopes (#202)")
+    void sampleApplicationRegistersTheClientAccessTokenScopes() {
+        assertThat(applicationInformationRepository.findById(
+                ids.applicationInformationId(LocalSampleDataSeedRunner.THIRD_PARTY_CLIENT_ID)))
+                .hasValueSatisfying(app -> assertThat(app.getScope())
+                        .contains("FB=34_35", "FB=66_67", "FB=34_35_66_67"));
     }
 
     @Test
