@@ -60,17 +60,20 @@ import java.util.function.Consumer;
 public final class EspiGrantScopePolicy {
 
     /**
-     * The Third Party's client access token ({@code client_credentials}): the only token the Data Custodian's
-     * ESPI Authorization and Bulk APIs accept.
+     * The Third Party's client access token scopes ({@code client_credentials}, #202): energy Bulk
+     * ({@code FB=34_35}), Retail Customer Bulk ({@code FB=66_67}) or both. A request carries exactly one.
+     * The AS keeps its own copy of these strings: it does not depend on openespi-common.
      */
-    public static final String CLIENT_ACCESS_TOKEN_SCOPE = "FB=34_35";
+    public static final Set<String> CLIENT_ACCESS_TOKEN_SCOPES = Set.of("FB=34_35", "FB=66_67", "FB=34_35_66_67");
 
     /** Scope that renews an expired registration access token (ESPI {@code FB=36_40}). */
     public static final String REGISTRATION_RENEWAL_SCOPE = "FB=36_40";
 
     /** The only scopes {@code client_credentials} may yield. Never granted through a customer's consent. */
     public static final Set<String> ADMINISTRATIVE_SCOPES = Set.of(
-            CLIENT_ACCESS_TOKEN_SCOPE,
+            "FB=34_35",
+            "FB=66_67",
+            "FB=34_35_66_67",
             REGISTRATION_RENEWAL_SCOPE,
             "ThirdParty_Admin_Access",
             "DataCustodian_Admin_Access",
@@ -97,6 +100,21 @@ public final class EspiGrantScopePolicy {
     /** True when {@code client_credentials} may yield the scope. */
     public static boolean isClientCredentialsScope(String scope) {
         return ADMINISTRATIVE_SCOPES.contains(scope);
+    }
+
+    /** The one client access token scope among {@code scopes}, if any (#202). */
+    public static Optional<String> clientAccessTokenScope(Set<String> scopes) {
+        return scopes.stream().filter(CLIENT_ACCESS_TOKEN_SCOPES::contains).findFirst();
+    }
+
+    /** True when the client access token scope grants energy Bulk (FB_34, FB_35). */
+    public static boolean energyBulk(String scope) {
+        return "FB=34_35".equals(scope) || "FB=34_35_66_67".equals(scope);
+    }
+
+    /** True when the client access token scope grants Retail Customer Bulk (FB_66, FB_67). */
+    public static boolean retailCustomerBulk(String scope) {
+        return "FB=66_67".equals(scope) || "FB=34_35_66_67".equals(scope);
     }
 
     /** True when customer authorization ({@code authorization_code}) may yield the scope. */
@@ -212,6 +230,15 @@ public final class EspiGrantScopePolicy {
         if (!request.getScopes().stream().allMatch(EspiGrantScopePolicy::isClientCredentialsScope)) {
             throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE,
                     "client_credentials grants only administrative scopes, never ESPI customer data scopes", null));
+        }
+        // The ESPI scope parameter allows one FB= term per request (#202). A scope is an FB= term when the
+        // parse functionBlocks uses finds Function Blocks in it (ThirdParty_Admin_Access names none).
+        long fbTerms = request.getScopes().stream()
+                .filter(scope -> functionBlocks(scope).filter(fbs -> !fbs.isEmpty()).isPresent())
+                .count();
+        if (fbTerms > 1) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE,
+                    "client_credentials accepts at most one FB= scope per request", null));
         }
     }
 

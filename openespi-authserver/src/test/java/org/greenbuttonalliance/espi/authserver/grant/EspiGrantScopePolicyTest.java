@@ -22,6 +22,7 @@ package org.greenbuttonalliance.espi.authserver.grant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -61,7 +62,7 @@ class EspiGrantScopePolicyTest {
 			.redirectUri("https://tp.example/cb")
 			.scope(CUSTOMER_SCOPE)
 			.scope("ThirdParty_Admin_Access")
-			.scope(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPE)
+			.scope("FB=34_35")
 			.scope(EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE)
 			.build();
 
@@ -96,7 +97,7 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPE, EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE,
+	@ValueSource(strings = {"FB=34_35", EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE,
 			"ThirdParty_Admin_Access"})
 	@DisplayName("client_credentials: the client access token (FB=34_35) and renewal (FB=36_40) scopes are allowed")
 	void clientCredentialsAllowsAdministrativeScopes(String scope) {
@@ -114,7 +115,7 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"ThirdParty_Admin_Access", EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPE,
+	@ValueSource(strings = {"ThirdParty_Admin_Access", "FB=34_35", "FB=66_67", "FB=34_35_66_67",
 			EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE})
 	@DisplayName("authorization_code: an administrative scope is invalid_scope, redirected to the client")
 	void authorizationCodeRejectsAdministrativeScope(String scope) {
@@ -231,10 +232,72 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"Upload_Admin_Access", "FB=35", "FB=34_35;BR=000112", "FB=35_34"})
-	@DisplayName("client_credentials: only the exact client access token string; Upload_Admin_Access is not migrated")
+	@ValueSource(strings = {"Upload_Admin_Access", "FB=35", "FB=34_35;BR=000112", "FB=35_34", "FB=34_35_67", "FB=66"})
+	@DisplayName("client_credentials: only the exact client access token strings; Upload_Admin_Access is not migrated")
 	void clientCredentialsRejectsOtherScopes(String scope) {
 		assertThat(EspiGrantScopePolicy.isClientCredentialsScope(scope)).isFalse();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67"})
+	@DisplayName("#202: each client access token scope is a client_credentials scope, never an authorization_code one")
+	void clientAccessTokenScopesAreAdministrative(String scope) {
+		assertThat(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES).contains(scope);
+		assertThat(EspiGrantScopePolicy.isClientCredentialsScope(scope)).isTrue();
+		assertThat(EspiGrantScopePolicy.isAuthorizationCodeScope(scope)).isFalse();
+		assertThat(EspiGrantScopePolicy.ADMINISTRATIVE_SCOPES).contains(scope);
+	}
+
+	@Test
+	@DisplayName("#202: energyBulk and retailCustomerBulk classify the three scopes and nothing else")
+	void bulkClassification() {
+		assertThat(Set.of("FB=34_35", "FB=34_35_66_67", "FB=66_67", "FB=36_40", "FB=35_34", "x"))
+				.filteredOn(EspiGrantScopePolicy::energyBulk).containsExactlyInAnyOrder("FB=34_35", "FB=34_35_66_67");
+		assertThat(Set.of("FB=34_35", "FB=34_35_66_67", "FB=66_67", "FB=36_40", "FB=35_34", "x"))
+				.filteredOn(EspiGrantScopePolicy::retailCustomerBulk)
+				.containsExactlyInAnyOrder("FB=66_67", "FB=34_35_66_67");
+	}
+
+	@Test
+	@DisplayName("#202: clientAccessTokenScope returns the one client access token scope among the scopes, or empty")
+	void clientAccessTokenScope() {
+		assertThat(EspiGrantScopePolicy.clientAccessTokenScope(Set.of("FB=66_67", "ThirdParty_Admin_Access")))
+				.contains("FB=66_67");
+		assertThat(EspiGrantScopePolicy.clientAccessTokenScope(Set.of("FB=36_40", "ThirdParty_Admin_Access")))
+				.isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67"})
+	@DisplayName("#202: client_credentials allows each client access token scope, with an administrative scope")
+	void clientCredentialsAllowsEachClientAccessTokenScope(String scope) {
+		RegisteredClient client = RegisteredClient.from(CLIENT)
+				.scopes(s -> s.addAll(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES)).build();
+		OAuth2ClientAuthenticationToken principal =
+				new OAuth2ClientAuthenticationToken(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, "x");
+		OAuth2ClientCredentialsAuthenticationContext context = OAuth2ClientCredentialsAuthenticationContext
+				.with(new OAuth2ClientCredentialsAuthenticationToken(principal,
+						Set.of(scope, "ThirdParty_Admin_Access"), Map.of()))
+				.registeredClient(client).build();
+		assertThatCode(() -> EspiGrantScopePolicy.clientCredentialsValidator().accept(context))
+				.doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest
+	@CsvSource({"FB=34_35,FB=66_67", "FB=34_35_66_67,FB=36_40", "FB=34_35,FB=36_40"})
+	@DisplayName("#202: client_credentials with two FB= terms is invalid_scope (one FB= per request)")
+	void clientCredentialsRejectsTwoFbTerms(String first, String second) {
+		RegisteredClient client = RegisteredClient.from(CLIENT)
+				.scopes(s -> s.addAll(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES)).build();
+		OAuth2ClientAuthenticationToken principal =
+				new OAuth2ClientAuthenticationToken(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, "x");
+		Set<String> requested = Set.of(first, second);
+		OAuth2ClientCredentialsAuthenticationContext context = OAuth2ClientCredentialsAuthenticationContext
+				.with(new OAuth2ClientCredentialsAuthenticationToken(principal, requested, Map.of()))
+				.registeredClient(client).build();
+		assertThatThrownBy(() -> EspiGrantScopePolicy.clientCredentialsValidator().accept(context))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
 	}
 
 	@Test

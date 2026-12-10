@@ -207,6 +207,14 @@ class ClientMetadataValidatorTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67"})
+	@DisplayName("a client_credentials client may be registered for each client access token scope (#202)")
+	void clientCredentialsAcceptsEachClientAccessTokenScope(String scope) {
+		assertThatCode(() -> anyScheme.validate(clientCredentials(scope), Policy.ADMINISTRATOR))
+				.doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"email", "FB=4_5_15", "FB=1_2_3_4", "client.create_typo"})
 	@DisplayName("a client_credentials client cannot have a scope only a customer, or nobody, could grant")
 	void clientCredentialsScopeMustBeAdministrative(String scope) {
