@@ -36,7 +36,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import tools.jackson.databind.ObjectMapper;
+
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,11 +86,11 @@ class ClientAccessTokenUrisIntegrationTest extends AbstractAuthserverIntegration
 		RegisteredClient client = RegisteredClient.withId(UUID.randomUUID().toString())
 				.clientId(clientId)
 				.clientName(clientId)
-				.clientSecret("{noop}" + clientId + "-secret")
+				.clientSecret("{noop}" + secret(clientId))
 				.clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-				.scopes(set -> set.addAll(java.util.List.of(scopes)))
+				.scopes(set -> set.addAll(List.of(scopes)))
 				.clientSettings(ClientSettings.builder().requireAuthorizationConsent(false).build())
 				.tokenSettings(TokenSettings.builder().accessTokenFormat(OAuth2TokenFormat.REFERENCE).build())
 				.build();
@@ -95,9 +98,14 @@ class ClientAccessTokenUrisIntegrationTest extends AbstractAuthserverIntegration
 		return client;
 	}
 
+	/** Each client's own secret, derived from its id. */
+	private static String secret(String clientId) {
+		return clientId + "-secret";
+	}
+
 	private ResultActions requestToken(RegisteredClient client, String scope) throws Exception {
 		return mockMvc.perform(post("/oauth2/token")
-				.with(httpBasic(client.getClientId(), client.getClientId() + "-secret"))
+				.with(httpBasic(client.getClientId(), secret(client.getClientId())))
 				.param("grant_type", "client_credentials").param("scope", scope));
 	}
 
@@ -123,10 +131,10 @@ class ClientAccessTokenUrisIntegrationTest extends AbstractAuthserverIntegration
 				.andExpect(customer ? jsonPath("$.customerResourceURI").value(CUSTOMER_BULK_URI)
 						: jsonPath("$.customerResourceURI").doesNotExist())
 				.andReturn().getResponse().getContentAsString();
-		String token = new tools.jackson.databind.ObjectMapper().readTree(body).get("access_token").asString();
+		String token = new ObjectMapper().readTree(body).get("access_token").asString();
 
 		mockMvc.perform(post("/oauth2/introspect")
-						.with(httpBasic(client.getClientId(), client.getClientId() + "-secret"))
+						.with(httpBasic(client.getClientId(), secret(client.getClientId())))
 						.param("token", token))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.active").value(true))
@@ -165,10 +173,12 @@ class ClientAccessTokenUrisIntegrationTest extends AbstractAuthserverIntegration
 		when(backchannelClient.provisionClient(any())).thenThrow(new DataCustodianBackchannelException("DC down"));
 		RegisteredClient client = registerClient("FB=34_35");
 
-		requestToken(client, "FB=34_35")
+		// 400, not 5xx: Spring Authorization Server's token endpoint answers an OAuth2 server_error with 400.
+		requestToken(client, "FB=34_35").andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.error").value("server_error"))
 				.andExpect(jsonPath("$.access_token").doesNotExist());
 
+		verify(backchannelClient).provisionClient(any());
 		assertThat(storedAuthorizations(client)).isZero();
 	}
 }
