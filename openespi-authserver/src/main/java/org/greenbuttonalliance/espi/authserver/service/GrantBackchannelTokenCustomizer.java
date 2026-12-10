@@ -64,9 +64,9 @@ import java.util.UUID;
  * <ol>
  *   <li>Reads the grant-context attributes (retail_customer_id, granted_scope, selected UPs,
  *       customer_resource_uri, correlation_id).</li>
- *   <li>If no grant-context attributes are present, returns silently &mdash; this is a
- *       {@code client_credentials} or admin-flavored grant that didn't go through the customer
- *       Authorization Screen, and shouldn't trigger back-channel provisioning.</li>
+ *   <li>If an {@code authorization_code} grant has no grant-context attributes, returns silently
+ *       &mdash; it didn't go through the customer Authorization Screen, and shouldn't trigger
+ *       back-channel provisioning.</li>
  *   <li>Calls {@link DataCustodianBackchannelClient#provision} synchronously.</li>
  *   <li>Writes the response URIs as claims on the {@link OAuth2TokenClaimsContext}. These flow
  *       into the persisted access token's claim set, so {@code /oauth2/introspect} returns them
@@ -100,6 +100,8 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 
 	/** ESPI Function Block 51: the retail customer resources (customer.xsd). Requires customerResourceURI. */
 	static final int CUSTOMER_FUNCTION_BLOCK = 51;
+
+	private static final String NO_CLIENT_ACCESS_TOKEN_EXPIRY = "The client access token has no expiry";
 
 	private static final String INCOMPLETE_CLIENT_AUTHORIZATION =
 			"The Data Custodian returned an incomplete client access token Authorization";
@@ -202,7 +204,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		Instant expiresAt = context.getClaims().build().getExpiresAt();
 		if (expiresAt == null) {
 			log.error("Client access token for client={}, scope={} has no expiry; not provisioning", clientId, scope);
-			throw serverError(INCOMPLETE_CLIENT_AUTHORIZATION);
+			throw serverError(NO_CLIENT_ACCESS_TOKEN_EXPIRY);
 		}
 		// The one random UUID in ESPI id handling, and not a resource id: the key of this token issuance, which
 		// the DC turns into its v5 Authorization id (authorizationId(grantKey)), as the correlation id does for

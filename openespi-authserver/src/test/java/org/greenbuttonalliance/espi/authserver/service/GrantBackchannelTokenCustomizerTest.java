@@ -324,7 +324,12 @@ class GrantBackchannelTokenCustomizerTest {
 		ArgumentCaptor<ClientAuthorizationBackchannelRequest> cap =
 				ArgumentCaptor.forClass(ClientAuthorizationBackchannelRequest.class);
 		verify(client).provisionClient(cap.capture());
-		assertThat(cap.getValue().scope()).isEqualTo("FB=66_67");
+		assertThat(cap.getValue())
+				.satisfies(sent -> assertThat(UUID.fromString(sent.grantKey()).toString()).isEqualTo(sent.grantKey()))
+				.extracting(ClientAuthorizationBackchannelRequest::clientId,
+						ClientAuthorizationBackchannelRequest::scope,
+						ClientAuthorizationBackchannelRequest::expiresAt)
+				.containsExactly("tp-1", "FB=66_67", EXPIRES_AT);
 		assertThat(ctx.getClaims().build().getClaims())
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI, CUSTOMER_BULK_URI)
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_AUTHORIZATION_URI, AUTHORIZATION_URI)
@@ -417,6 +422,28 @@ class GrantBackchannelTokenCustomizerTest {
 								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
 								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR,
 										"Client access token provisioning failed at the Data Custodian"));
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+	}
+
+	@Test
+	@DisplayName("client access token with no expiry: server_error of its own, no back-channel call, no claims")
+	void clientAccessTokenWithoutExpiryFails() {
+		OAuth2TokenClaimsContext ctx = OAuth2TokenClaimsContext.with(OAuth2TokenClaimsSet.builder()
+						.subject("tp-1")
+						.issuedAt(EXPIRES_AT.minusSeconds(3600)))
+				.registeredClient(registeredClient())
+				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+				.authorizedScopes(Set.of("FB=34_35"))
+				.tokenType(OAuth2TokenType.ACCESS_TOKEN)
+				.build();
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR, "The client access token has no expiry"));
+		verifyNoInteractions(client);
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
 	}

@@ -217,20 +217,18 @@ class DataCustodianBackchannelClientTest {
 				.andRespond(withStatus(HttpStatus.CREATED)
 						.contentType(MediaType.APPLICATION_JSON)
 						.body("""
-								{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://dc.example/Authorization/1","resource_uri":null,"customer_resource_uri":"https://dc.example/Batch/Bulk/3"}"""));
+								{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111","resource_uri":null,"customer_resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/33333333-3333-5333-8333-333333333333"}"""));
 
 		assertThat(client.provisionClient(clientAuthorizationRequest()))
-				.extracting(ClientAuthorizationBackchannelResponse::authorizationUri,
-						ClientAuthorizationBackchannelResponse::resourceUri,
-						ClientAuthorizationBackchannelResponse::customerResourceUri)
-				.containsExactly("https://dc.example/Authorization/1", null, "https://dc.example/Batch/Bulk/3");
+				.isEqualTo(new ClientAuthorizationBackchannelResponse(AUTH_ID,
+						RESOURCE_BASE + "/Authorization/" + AUTH_ID,
+						null,
+						RESOURCE_BASE + "/Batch/Bulk/" + CUST_SUB_ID));
 	}
 
 	@Test
 	@DisplayName("client-authorizations: uses the same Basic credentials as the subscriptions call")
 	void provisionClientSendsBasicAuth() {
-		MockEnvironment local = new MockEnvironment();
-		local.setActiveProfiles("local");
 		RestClient.Builder authBuilder = RestClient.builder().baseUrl("http://dc.example");
 		MockRestServiceServer authServer = MockRestServiceServer.bindTo(authBuilder).build();
 		String expected = "Basic " + Base64.getEncoder().encodeToString(
