@@ -23,8 +23,10 @@ import java.util.Optional;
 
 /**
  * The scopes a Third Party's client access token ({@code client_credentials}) may carry to receive Bulk URIs (#202):
- * the energy Bulk (FB_34, FB_35), the Retail Customer Bulk (FB_66, FB_67), or both. Shared by the Authorization
- * Server and the Data Custodian so both read the same three values.
+ * the energy Bulk (FB_34, FB_35), the Retail Customer Bulk (FB_66, FB_67), or both. The Data Custodian reads them here. The Authorization Server
+ * does not depend on openespi-common: it holds its own copy of the three scope strings in
+ * {@code EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES}, and the two must be kept in step. The shared
+ * {@code contracts/backchannel-client-authorization-*.json} fixtures pin the scope string on the wire.
  */
 public enum ClientAccessTokenScope {
 	ENERGY_BULK("FB=34_35"),

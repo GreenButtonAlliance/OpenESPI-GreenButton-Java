@@ -126,24 +126,19 @@ class BackchannelWireContractTest {
 	}
 
 	// --- POST /internal/backchannel/v1/client-authorizations (#202) -------------------------------------------
-	// The DC cannot reference the AS's records, so both sides pin the same literal JSON: the AS's
-	// DataCustodianBackchannelClient test holds these two strings too.
-
-	private static final String CLIENT_AUTHORIZATION_REQUEST = """
-			{"grant_key":"4d1f6a3c-9b2e-5c7d-8e1f-2a3b4c5d6e7f","client_id":"third_party","scope":"FB=34_35_66_67","expires_at":"2030-01-01T00:00:00Z"}""";
-
-	private static final String CLIENT_AUTHORIZATION_RESPONSE = """
-			{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111","resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/22222222-2222-5222-8222-222222222222","customer_resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/33333333-3333-5333-8333-333333333333"}""";
+	// The DC cannot reference the AS's records, so both sides bind to the shared contracts/ fixtures: the AS's
+	// DataCustodianBackchannelClient test reads the same two files.
 
 	@Test
 	@DisplayName("client-authorizations: the DC reads the request's grant_key, client_id, scope and expires_at")
 	void consumesClientAuthorizationRequest() throws Exception {
-		ClientAuthorizationRequest request = MAPPER.readValue(CLIENT_AUTHORIZATION_REQUEST, ClientAuthorizationRequest.class);
+		String fixture = readFixture("backchannel-client-authorization-request.json");
+		ClientAuthorizationRequest request = MAPPER.readValue(fixture, ClientAuthorizationRequest.class);
 
 		assertThat(request).isEqualTo(new ClientAuthorizationRequest("4d1f6a3c-9b2e-5c7d-8e1f-2a3b4c5d6e7f",
 				"third_party", "FB=34_35_66_67", Instant.parse("2030-01-01T00:00:00Z")));
 		JsonNode written = MAPPER.valueToTree(request);
-		assertThat(written).isEqualTo(MAPPER.readTree(CLIENT_AUTHORIZATION_REQUEST));
+		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
 	}
 
 	@Test
@@ -155,7 +150,7 @@ class BackchannelWireContractTest {
 				EspiBatchUri.batchBulk(RESOURCE_BASE, CUST_SUB_ID));
 
 		JsonNode written = MAPPER.valueToTree(produced);
-		assertThat(written).isEqualTo(MAPPER.readTree(CLIENT_AUTHORIZATION_RESPONSE));
+		assertThat(written).isEqualTo(MAPPER.readTree(readFixture("backchannel-client-authorization-response.json")));
 	}
 
 	@Test

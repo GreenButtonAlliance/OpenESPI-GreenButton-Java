@@ -31,6 +31,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import org.greenbuttonalliance.espi.common.ids.SubscriptionKind;
+
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -88,5 +91,51 @@ class SubscriptionMySQLIntegrationTest extends AbstractMySqlIntegrationTest {
                         .satisfies(e -> assertThat(e.getUsagePoints()).isEmpty()));
         assertThat(subscriptionRepository.findByRetailCustomer_Id(
                 UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should round-trip a client authorization and its Bulk subscription as the provisioning service builds them")
+    void shouldRoundTripClientAuthorizationWithBulkSubscription() {
+        // Arrange
+        ApplicationInformationEntity app = TestIds.withUniqueId(new ApplicationInformationEntity());
+        app.setDescription("Client authorization test application");
+        app.setClientId("client-" + UUID.randomUUID().toString().substring(0, 8));
+        app.setClientSecret("client-secret-" + UUID.randomUUID());
+        app.setDataCustodianId("client-dc-" + UUID.randomUUID().toString().substring(0, 8));
+        app.setGrantTypes(Set.of(GrantType.CLIENT_CREDENTIALS));
+        ApplicationInformationEntity savedApp = applicationInformationRepository.save(app);
+
+        String grantKey = "grant-" + UUID.randomUUID();
+        AuthorizationEntity authorization = new AuthorizationEntity(null, savedApp, "FB=34_35");
+        authorization.setId(TestIds.GENERATOR.authorizationId(grantKey));
+        authorization.setThirdParty(savedApp.getClientId());
+        authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+        authorization.setGrantType(GrantType.CLIENT_CREDENTIALS);
+        authorization.setCorrelationId(grantKey);
+        SubscriptionEntity subscription = new SubscriptionEntity(
+                TestIds.GENERATOR.subscriptionId(authorization.getId(), SubscriptionKind.BULK));
+        subscription.setApplicationInformation(savedApp);
+        subscription.setAuthorization(authorization);
+        subscription.setUsagePoints(new ArrayList<>());
+        authorization.getSubscriptions().add(subscription);
+
+        // Act
+        authorizationRepository.save(authorization);
+        entityManager.flush();
+        entityManager.clear();
+        Optional<AuthorizationEntity> retrievedAuthorization = authorizationRepository.findById(authorization.getId());
+        Optional<SubscriptionEntity> retrievedSubscription = subscriptionRepository.findById(subscription.getId());
+
+        // Assert
+        assertThat(retrievedSubscription)
+                .isPresent()
+                .hasValueSatisfying(entity -> assertThat(entity)
+                        .returns(null, SubscriptionEntity::getRetailCustomer)
+                        .returns(authorization.getId(), e -> e.getAuthorization().getId())
+                        .satisfies(e -> assertThat(retrievedAuthorization)
+                                .isPresent()
+                                .hasValueSatisfying(a -> assertThat(a)
+                                        .returns(null, AuthorizationEntity::getRetailCustomer)
+                                        .returns(grantKey, AuthorizationEntity::getCorrelationId))));
     }
 }
