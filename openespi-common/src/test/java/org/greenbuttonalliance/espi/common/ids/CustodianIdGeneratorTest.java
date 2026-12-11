@@ -246,6 +246,16 @@ class CustodianIdGeneratorTest {
 	}
 
 	@Test
+	void theRetailCustomerBulkSubscriptionHasItsOwnKeyAndId() {
+		UUID auth = generator.authorizationId("2f1c1b9e-8a4d-4c3e-9f50-6b7a8c9d0e1f");
+
+		assertThat(SubscriptionKind.CUSTOMER_BULK).extracting(SubscriptionKind::key).isEqualTo("customer_bulk");
+		assertThat(generator.subscriptionId(auth, SubscriptionKind.CUSTOMER_BULK))
+				.isNotEqualTo(generator.subscriptionId(auth, SubscriptionKind.BULK))
+				.isNotEqualTo(generator.subscriptionId(auth, SubscriptionKind.CUSTOMER));
+	}
+
+	@Test
 	void theKnownAnswerVectorsPinEveryResourceRule() {
 		UUID auth = generator.authorizationId("2f1c1b9e-8a4d-4c3e-9f50-6b7a8c9d0e1f");
 		UUID up = generator.usagePointId("sp-1000123");

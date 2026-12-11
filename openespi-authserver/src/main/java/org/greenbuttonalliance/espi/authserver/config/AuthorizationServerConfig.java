@@ -767,9 +767,9 @@ public class AuthorizationServerConfig {
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .scopes(scopes -> scopes.addAll(ESPI_THIRD_PARTY_SCOPES))
-                // FB=34_35: the ESPI client access token (client_credentials) for the DC Authorization and
-                // Bulk APIs. ThirdParty_Admin_Access: the TP's own actuator endpoints.
-                .scope(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPE)
+                // FB=34_35, FB=66_67 and FB=34_35_66_67: the ESPI client access token scopes (client_credentials,
+                // one per request) for the DC Authorization and Bulk APIs. ThirdParty_Admin_Access: the TP's own actuator endpoints.
+                .scopes(s -> s.addAll(EspiGrantScopePolicy.CLIENT_ACCESS_TOKEN_SCOPES))
                 .scope("ThirdParty_Admin_Access")
                 .tokenSettings(TokenSettings.builder()
                     .accessTokenTimeToLive(Duration.ofMinutes(360))

@@ -44,6 +44,8 @@ import static org.mockito.Mockito.when;
 class ScopeResolverTest {
 
     private static final String BASE = "https://utilityapi.com/DataCustodian/espi/1_1/resource";
+    private static final UUID BULK_ID = UUID.fromString("1c8f3d5e-7a92-5ba4-86d8-eaf2a4b6c8da");
+    private static final UUID CUSTOMER_BULK_ID = UUID.fromString("2d904e6f-8ba3-5cb5-97e9-fb03b5c7d9eb");
 
     private final SubscriptionRepository subscriptionRepository = mock(SubscriptionRepository.class);
     private final ScopeResolver resolver = new ScopeResolver(subscriptionRepository);
@@ -77,12 +79,36 @@ class ScopeResolverTest {
     }
 
     @Test
-    @DisplayName("Bulk resourceURI → admin (back-end/admin grant)")
-    void bulkResourceUriIsAdmin() {
-        ResourceScope scope = resolver.resolve(
-                auth(Map.of("resourceURI", EspiBatchUri.batchBulk(BASE, "BULK_1")), "FB_4"));
+    @DisplayName("a Bulk resourceURI or customerResourceURI → denied, never unfiltered, until #256 defines Bulk reads (#202)")
+    void bulkUrisAreDenied() {
+        String bulk = EspiBatchUri.batchBulk(BASE, BULK_ID);
+        String customerBulk = EspiBatchUri.batchBulk(BASE, CUSTOMER_BULK_ID);
 
-        assertThat(scope.admin()).isTrue();
+        assertThat(List.of(
+                resolver.resolve(auth(Map.of("resourceURI", bulk), "FB_4")),
+                resolver.resolve(auth(Map.of("resourceURI", bulk), "ESPI_CLIENT_ACCESS_TOKEN")),
+                resolver.resolve(auth(Map.of("customerResourceURI", customerBulk), "FB_51", "FB_53")),
+                resolver.resolve(auth(Map.of("customerResourceURI", customerBulk), "ESPI_CLIENT_ACCESS_TOKEN")),
+                resolver.resolve(auth(Map.of("resourceURI", bulk, "customerResourceURI", customerBulk,
+                        "scope", List.of("FB=34_35_66_67")), "ESPI_CLIENT_ACCESS_TOKEN"))))
+                .allSatisfy(scope -> assertThat(scope).returns(true, ResourceScope::isDenied)
+                        .returns(false, ResourceScope::admin));
+        verifyNoInteractions(subscriptionRepository);
+    }
+
+    @Test
+    @DisplayName("canReadSubscription is false for every client access token scope, whatever its URIs (#202)")
+    void clientAccessTokensReadNoSubscription() {
+        UUID subscriptionId = UUID.fromString("11111111-2222-5333-8444-555555555555");
+
+        assertThat(List.of("FB=34_35", "FB=66_67", "FB=34_35_66_67"))
+                .allSatisfy(scope -> assertThat(List.of(
+                        auth(Map.of("scope", List.of(scope), "resourceURI", EspiBatchUri.batchBulk(BASE, subscriptionId)),
+                                "ESPI_CLIENT_ACCESS_TOKEN"),
+                        auth(Map.of("scope", List.of(scope),
+                                        "resourceURI", EspiBatchUri.batchSubscription(BASE, subscriptionId)),
+                                "ESPI_CLIENT_ACCESS_TOKEN")))
+                        .noneMatch(token -> resolver.canReadSubscription(token, subscriptionId)));
         verifyNoInteractions(subscriptionRepository);
     }
 
@@ -184,10 +210,11 @@ class ScopeResolverTest {
     }
 
     @Test
-    @DisplayName("espiScopes: every FB scope but FB=34_35 (any case); HistoryLength (seconds) is the shortest usage scope's; a bad FB scope throws")
+    @DisplayName("espiScopes: every FB scope but the client access token scopes (any case of FB=); HistoryLength (seconds) is the shortest usage scope's; a bad FB scope throws")
     void espiScopes() {
         Authentication scopes = auth(Map.of("scope", List.of("openid", "FB=4_5_16;HistoryLength=63072000",
-                "FB=4_5;HistoryLength=31536000", "FB=51_53_54;HistoryLength=86400", "fb=34_35")));
+                "FB=4_5;HistoryLength=31536000", "FB=51_53_54;HistoryLength=86400", "fb=34_35", "FB=66_67",
+                "Fb=34_35_66_67")));
 
         assertThat(resolver.espiScopes(scopes))
                 .extracting(EspiScope::historyLength)
@@ -201,6 +228,8 @@ class ScopeResolverTest {
         assertThat(List.of(
                 resolver.espiScopes(auth(Map.of("scope", List.of("FB=34_35")))),
                 resolver.espiScopes(auth(Map.of("scope", List.of("fb=34_35")))),
+                resolver.espiScopes(auth(Map.of("scope", List.of("FB=66_67")))),
+                resolver.espiScopes(auth(Map.of("scope", "FB=34_35_66_67"))),
                 resolver.espiScopes(auth(Map.of("active", true))),
                 resolver.espiScopes(null)))
                 .allSatisfy(result -> assertThat(result).isEmpty());

@@ -549,6 +549,29 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
             assertThat(entity.getAuthorization()).isNotNull();
             assertThat(entity.getUsagePoints()).isEmpty();
         }
+
+        @Test
+        @DisplayName("Should save a Bulk subscription without a retail customer")
+        void shouldSaveBulkSubscriptionWithoutRetailCustomer() {
+            // Arrange: a Bulk Subscription belongs to no RetailCustomer (#202)
+            ApplicationInformationEntity savedApp = applicationInformationRepository.save(createValidApplicationInformation());
+            SubscriptionEntity subscription = createValidSubscription();
+            subscription.setApplicationInformation(savedApp);
+
+            // Act
+            SubscriptionEntity saved = subscriptionRepository.save(subscription);
+            flushAndClear();
+            Optional<SubscriptionEntity> retrieved = subscriptionRepository.findById(saved.getId());
+
+            // Assert
+            assertThat(retrieved)
+                    .isPresent()
+                    .hasValueSatisfying(entity -> assertThat(entity)
+                            .returns(null, SubscriptionEntity::getRetailCustomer)
+                            .satisfies(e -> assertThat(e.getUsagePoints()).isEmpty()));
+            assertThat(subscriptionRepository.findByRetailCustomer_Id(
+                    UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe"))).isEmpty();
+        }
     }
 
     @Nested
@@ -574,23 +597,20 @@ class SubscriptionRepositoryTest extends BaseRepositoryTest {
         }
 
         @Test
-        @DisplayName("Should validate required retail customer")
-        void shouldValidateRequiredRetailCustomer() {
+        @DisplayName("Should accept a missing retail customer (Bulk subscription)")
+        void shouldAcceptMissingRetailCustomer() {
             // Arrange
             ApplicationInformationEntity app = createValidApplicationInformation();
 
             SubscriptionEntity subscription = createValidSubscription();
-            subscription.setRetailCustomer(null); // Missing required field
+            subscription.setRetailCustomer(null); // only a Bulk Subscription has none
             subscription.setApplicationInformation(app);
 
             // Act
             Set<ConstraintViolation<SubscriptionEntity>> violations = validator.validate(subscription);
 
             // Assert
-            assertThat(violations).isNotEmpty();
-            assertThat(violations).extracting(ConstraintViolation::getPropertyPath)
-                    .extracting(Object::toString)
-                    .contains("retailCustomer");
+            assertThat(violations).isEmpty();
         }
 
         @Test

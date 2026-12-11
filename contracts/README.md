@@ -72,6 +72,26 @@ contract above (#160) is the ESPI-standard companion; together they are "#150".
 > Authorization Server does not depend on `openespi-common`. The shared fixtures are what keep the
 > two independent DTO copies in sync.
 
+### AS → DC back-channel client authorization (JSON)
+
+When a Third Party obtains a client access token (`client_credentials`), the Authorization Server
+calls the Data Custodian to record the Authorization (no RetailCustomer) and its Bulk
+Subscription(s) (`POST {dc}/internal/backchannel/v1/client-authorizations`, HTTP Basic,
+`201 Created` on success; #202). An implementation contract, not part of the ESPI standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-client-authorization-request.json` | AS → DC request | AS consumer / DC provider |
+| `backchannel-client-authorization-response.json` | DC → AS `201` response | AS consumer / DC provider |
+
+- Request fields: `grant_key`, `client_id`, `scope` (one of `FB=34_35`, `FB=66_67`,
+  `FB=34_35_66_67`), `expires_at` (ISO-8601 instant).
+- Response fields: `authorization_id`, `authorization_uri`, `resource_uri` (null when the scope has
+  no energy Bulk), `customer_resource_uri` (null when it has no Retail Customer Bulk). A URI the
+  scope does not need is written as `null`, not left out.
+- **Provider** (DC `ClientAuthorizationProvisioningController`) — `BackchannelWireContractTest`.
+- **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`.
+
 ### DC → TP notification (BatchList, XML)
 
 When new/updated data is available, the Data Custodian POSTs an ESPI `BatchList` document to

@@ -284,7 +284,8 @@ CREATE TABLE subscriptions
     -- A subscription has no independent lifecycle: it is always backed by an authorization
     -- (the aggregate root). One authorization may back two subscriptions (energy + customer/PII).
     authorization_id               CHAR(36) NOT NULL,
-    retail_customer_id             CHAR(36) NOT NULL,
+    -- NULL only for a Bulk Subscription, which belongs to no RetailCustomer (#202)
+    retail_customer_id             CHAR(36),
 
     FOREIGN KEY (application_information_id) REFERENCES application_information (id) ON DELETE CASCADE,
     FOREIGN KEY (authorization_id) REFERENCES authorizations (id) ON DELETE CASCADE

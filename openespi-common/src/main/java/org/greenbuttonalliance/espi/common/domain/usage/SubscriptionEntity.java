@@ -83,10 +83,10 @@ public class SubscriptionEntity implements Serializable {
     /**
      * Retail customer who owns this subscription.
      * The customer whose data is being accessed through this subscription.
+     * Null only for a Bulk Subscription, which belongs to no RetailCustomer (#202).
      */
     @ManyToOne(cascade = CascadeType.DETACH, fetch = FetchType.LAZY)
     @JoinColumn(name = "retail_customer_id")
-    @NotNull
     private RetailCustomerEntity retailCustomer;
 
     /**

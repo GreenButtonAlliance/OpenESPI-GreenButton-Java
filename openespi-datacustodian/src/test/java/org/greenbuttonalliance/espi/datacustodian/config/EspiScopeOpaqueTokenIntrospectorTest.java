@@ -20,6 +20,8 @@ package org.greenbuttonalliance.espi.datacustodian.config;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
@@ -90,25 +92,29 @@ class EspiScopeOpaqueTokenIntrospectorTest {
 				AuthorityUtils.NO_AUTHORITIES);
 	}
 
-	@Test
-	@DisplayName("client access token (FB=34_35, sub == client_id) -> ESPI_CLIENT_ACCESS_TOKEN only, no FB authorities")
-	void clientAccessTokenMapsToClientAccessTokenAuthority() {
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67", "fb=66_67"})
+	@DisplayName("each client access token scope (sub == client_id) -> ESPI_CLIENT_ACCESS_TOKEN only, no FB authorities (#202)")
+	void clientAccessTokenMapsToClientAccessTokenAuthority(String scope) {
 		OpaqueTokenIntrospector introspector = new EspiScopeOpaqueTokenIntrospector(
-				delegate("third_party", "third_party", List.of("FB=34_35")));
+				delegate("third_party", "third_party", List.of(scope)));
 
 		assertThat(authorities(introspector.introspect("tok")))
 				.containsExactly(EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN);
 	}
 
-	@Test
-	@DisplayName("FB=34_35 on a customer token (sub != client_id) grants nothing")
-	void clientAccessTokenScopeOnCustomerTokenGrantsNothing() {
-		OpaqueTokenIntrospector introspector = new EspiScopeOpaqueTokenIntrospector(
-				delegate("customer", "third_party", List.of("FB=34_35", "FB=1_3_4_5")));
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"FB=34_35", "FB=66_67", "FB=34_35_66_67", "fb=66_67"})
+	@DisplayName("a client access token scope on a customer token (sub != client_id) grants no authority at all (#202)")
+	void clientAccessTokenScopeOnCustomerTokenGrantsNothing(String scope) {
+		OpaqueTokenIntrospector alone = new EspiScopeOpaqueTokenIntrospector(
+				delegate("customer", "third_party", List.of(scope)));
+		OpaqueTokenIntrospector withCustomerScope = new EspiScopeOpaqueTokenIntrospector(
+				delegate("customer", "third_party", List.of(scope, "FB=1_3_4_5")));
 
-		assertThat(authorities(introspector.introspect("tok")))
-				.containsExactlyInAnyOrder("FB_1", "FB_3", "FB_4", "FB_5")
-				.doesNotContain(EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN, "FB_34", "FB_35");
+		assertThat(authorities(alone.introspect("tok"))).isEmpty();
+		assertThat(authorities(withCustomerScope.introspect("tok")))
+				.containsExactlyInAnyOrder("FB_1", "FB_3", "FB_4", "FB_5");
 	}
 
 	@Test

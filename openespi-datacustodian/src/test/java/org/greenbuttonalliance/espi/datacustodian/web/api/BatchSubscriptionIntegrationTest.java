@@ -35,9 +35,14 @@ import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.TimeConfigurationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsageSummaryEntity;
+import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
+import org.greenbuttonalliance.espi.common.ids.SubscriptionKind;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
+import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
+import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationResult;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
@@ -138,6 +143,12 @@ class BatchSubscriptionIntegrationTest {
 
 	@Autowired
 	private UsagePointRepository usagePointRepository;
+
+	@Autowired
+	private ClientAuthorizationProvisioningService clientAuthorizations;
+
+	@Autowired
+	private CustodianIdGenerator ids;
 
 	@BeforeEach
 	void setUp() {
@@ -436,6 +447,38 @@ class BatchSubscriptionIntegrationTest {
 				.doesNotContain(USAGE_POINT_A.toString());
 		mockMvc.perform(get(BASE + "/Batch/Subscription/" + UUID.randomUUID()).with(admin()))
 				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	@DisplayName("a Bulk Subscription (no RetailCustomer) is not a Batch/Subscription: 404 for the admin, 403 for its client token (#202)")
+	void bulk_subscription_is_not_served() throws Exception {
+		ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
+		application.setClientId("batch-bulk-client");
+		application.setDataCustodianId("data_custodian");
+		application.setGrantTypes(new HashSet<>(Set.of(GrantType.CLIENT_CREDENTIALS)));
+		applicationInformationRepository.saveAndFlush(application);
+		ClientAuthorizationResult result = clientAuthorizations.provision(new ClientAuthorizationCommand(
+				"5a6b7c8d-9e0f-5a1b-8c2d-3e4f5a6b7c8d", "batch-bulk-client", "FB=34_35_66_67",
+				Instant.now().plusSeconds(3_600)));
+		List<UUID> bulkIds = List.of(ids.subscriptionId(result.authorizationId(), SubscriptionKind.BULK),
+				ids.subscriptionId(result.authorizationId(), SubscriptionKind.CUSTOMER_BULK));
+		RequestPostProcessor clientToken = opaqueToken()
+				.attributes(attributes -> {
+					attributes.put("resourceURI", result.resourceUri());
+					attributes.put("customerResourceURI", result.customerResourceUri());
+					attributes.put("scope", List.of("FB=34_35_66_67"));
+				})
+				.authorities(authorities(EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN));
+
+		// They exist, with no RetailCustomer, so the 404 is the assembler's refusal, not a missing row.
+		assertThat(subscriptionRepository.findAllById(bulkIds)).hasSize(2)
+				.allSatisfy(subscription -> assertThat(subscription.getRetailCustomer()).isNull());
+		for (UUID bulkId : bulkIds) {
+			mockMvc.perform(get(BASE + "/Batch/Subscription/" + bulkId).with(admin()))
+					.andExpect(status().isNotFound());
+			mockMvc.perform(get(BASE + "/Batch/Subscription/" + bulkId).with(clientToken))
+					.andExpect(EspiErrorResponses.insufficientScope());
+		}
 	}
 
 	@Test

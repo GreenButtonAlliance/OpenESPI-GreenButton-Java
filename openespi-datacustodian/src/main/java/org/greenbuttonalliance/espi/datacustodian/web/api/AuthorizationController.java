@@ -59,8 +59,9 @@ import java.util.UUID;
  * authorization codes and state never appear in the XML: those {@link AuthorizationDto} fields are
  * {@code @XmlTransient}.
  * <p>Row-level scope ({@link AdminCaller}): a {@code DataCustodian_Admin_Access} caller sees every
- * Authorization; a Third Party's client access token ({@code FB=34_35}, the only Third Party token these
- * endpoints accept) only those granted to its own application.</p>
+ * Authorization; a Third Party's client access token ({@code FB=34_35}, {@code FB=66_67} or
+ * {@code FB=34_35_66_67}, the only Third Party token these endpoints accept) only those granted to its own
+ * application, its client access tokens' own Authorizations (no RetailCustomer, #202) among them.</p>
  */
 @RestController
 @RequestMapping("/espi/1_1/resource")

@@ -16,6 +16,9 @@
 
 package org.greenbuttonalliance.espi.authserver.integration;
 
+import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -37,6 +40,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.greenbuttonalliance.espi.authserver.integration.AdminMfaTestSupport.adminWithBothFactors;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -63,6 +68,19 @@ interface ClientSuspensionScenarios {
 	MockMvc mockMvc();
 
 	JdbcTemplate jdbcTemplate();
+
+	/** A mock: every {@code FB=34_35} client access token calls the DC back-channel (#202). */
+	DataCustodianBackchannelClient backchannelClient();
+
+	@BeforeEach
+	default void stubClientAuthorizationBackchannel() {
+		UUID authorizationId = UUID.fromString("11111111-1111-5111-8111-111111111111");
+		when(backchannelClient().provisionClient(any())).thenReturn(new ClientAuthorizationBackchannelResponse(
+				authorizationId,
+				"https://dc.example/DataCustodian/espi/1_1/resource/Authorization/" + authorizationId,
+				"https://dc.example/DataCustodian/espi/1_1/resource/Batch/Bulk/22222222-2222-5222-8222-222222222222",
+				null));
+	}
 
 	RegisteredClientRepository registeredClientRepository();
 

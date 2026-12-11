@@ -20,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
+import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelRequest;
+import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
@@ -35,9 +37,11 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -46,10 +50,12 @@ import java.util.UUID;
  *
  * <h2>When this fires</h2>
  * Spring Authorization Server invokes the customizer once per access token minted at
- * {@code /oauth2/token}. Only the {@code authorization_code} grant provisions at the Data Custodian;
+ * {@code /oauth2/token}. The {@code authorization_code} grant provisions a customer grant at the Data
+ * Custodian; a {@code client_credentials} grant whose scope is a client access token scope
+ * ({@code FB=34_35}, {@code FB=66_67}, {@code FB=34_35_66_67}) records a new DC Authorization and Bulk
+ * Subscription(s) per token (#202), and any other {@code client_credentials} token is left untouched;
  * a {@code refresh_token} grant continues the same ESPI Authorization, so its new access token
- * inherits the URI claims of the token it replaces (no second back-channel call, #202); any other
- * grant ({@code client_credentials}) is left untouched. The {@link
+ * inherits the URI claims of the token it replaces (no second back-channel call, #202). The {@link
  * OAuth2TokenClaimsContext} provides read access to the {@link OAuth2Authorization} that was
  * persisted at code-issue time &mdash; including the grant-context attributes
  * {@link GrantContextEnrichingAuthorizationService} wrote there (C4.1).
@@ -58,9 +64,9 @@ import java.util.UUID;
  * <ol>
  *   <li>Reads the grant-context attributes (retail_customer_id, granted_scope, selected UPs,
  *       customer_resource_uri, correlation_id).</li>
- *   <li>If no grant-context attributes are present, returns silently &mdash; this is a
- *       {@code client_credentials} or admin-flavored grant that didn't go through the customer
- *       Authorization Screen, and shouldn't trigger back-channel provisioning.</li>
+ *   <li>If an {@code authorization_code} grant has no grant-context attributes, returns silently
+ *       &mdash; it didn't go through the customer Authorization Screen, and shouldn't trigger
+ *       back-channel provisioning.</li>
  *   <li>Calls {@link DataCustodianBackchannelClient#provision} synchronously.</li>
  *   <li>Writes the response URIs as claims on the {@link OAuth2TokenClaimsContext}. These flow
  *       into the persisted access token's claim set, so {@code /oauth2/introspect} returns them
@@ -95,11 +101,22 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 	/** ESPI Function Block 51: the retail customer resources (customer.xsd). Requires customerResourceURI. */
 	static final int CUSTOMER_FUNCTION_BLOCK = 51;
 
+	private static final String NO_CLIENT_ACCESS_TOKEN_EXPIRY = "The client access token has no expiry";
+
+	private static final String INCOMPLETE_CLIENT_AUTHORIZATION =
+			"The Data Custodian returned an incomplete client access token Authorization";
+
 	private final DataCustodianBackchannelClient backchannelClient;
 
 	@Override
 	public void customize(OAuth2TokenClaimsContext context) {
 		if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
+			return;
+		}
+		if (AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
+			// Before the authorization check: in Spring Authorization Server 7.2 a client_credentials token
+			// context carries no OAuth2Authorization (its record is saved only after the token is generated).
+			customizeClientAccessToken(context);
 			return;
 		}
 		OAuth2Authorization authorization = context.getAuthorization();
@@ -116,7 +133,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 			return;
 		}
 		if (!AuthorizationGrantType.AUTHORIZATION_CODE.equals(grantType)) {
-			// client_credentials etc.: no customer consent, nothing to provision here (see #202 gap 3).
+			// Any other grant: no customer consent, nothing to provision here.
 			return;
 		}
 
@@ -168,6 +185,71 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		}
 
 		writeClaims(context, response);
+	}
+
+	/**
+	 * A Third Party client access token (#202): when the token's authorized scopes hold exactly one of
+	 * {@code FB=34_35}, {@code FB=66_67}, {@code FB=34_35_66_67}, record a new DC Authorization and Bulk
+	 * Subscription(s) for it and write the URIs the scope calls for. Any other client_credentials token
+	 * ({@code ThirdParty_Admin_Access}, {@code FB=36_40}, ...) gets no call and no ESPI claims.
+	 */
+	private void customizeClientAccessToken(OAuth2TokenClaimsContext context) {
+		Optional<String> clientAccessTokenScope =
+				EspiGrantScopePolicy.clientAccessTokenScope(context.getAuthorizedScopes());
+		if (clientAccessTokenScope.isEmpty()) {
+			return;
+		}
+		String scope = clientAccessTokenScope.get();
+		String clientId = context.getRegisteredClient().getClientId();
+		Instant expiresAt = context.getClaims().build().getExpiresAt();
+		if (expiresAt == null) {
+			log.error("Client access token for client={}, scope={} has no expiry; not provisioning", clientId, scope);
+			throw serverError(NO_CLIENT_ACCESS_TOKEN_EXPIRY);
+		}
+		// The one random UUID in ESPI id handling, and not a resource id: the key of this token issuance, which
+		// the DC turns into its v5 Authorization id (authorizationId(grantKey)), as the correlation id does for
+		// authorization_code. Spring Authorization Server assigns its own record id only after the token is
+		// generated, so a new key is made per issuance. Never logged above DEBUG, never in the token response.
+		String grantKey = UUID.randomUUID().toString();
+		log.debug("Client access token for client={}, scope={}: grant_key={}", clientId, scope, grantKey);
+
+		ClientAuthorizationBackchannelResponse response;
+		try {
+			response = backchannelClient.provisionClient(
+					new ClientAuthorizationBackchannelRequest(grantKey, clientId, scope, expiresAt));
+		} catch (DataCustodianBackchannelException e) {
+			// The DC's status and body stay out of the OAuth2 error and out of the ERROR line.
+			log.error("DC back-channel failed at client access token mint for client={}, scope={}", clientId, scope);
+			log.debug("DC back-channel failure detail for client={}: {}", clientId, e.getMessage());
+			throw new OAuth2AuthenticationException(
+					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
+							"Client access token provisioning failed at the Data Custodian", null), e);
+		}
+
+		boolean energyBulk = EspiGrantScopePolicy.energyBulk(scope);
+		boolean retailCustomerBulk = EspiGrantScopePolicy.retailCustomerBulk(scope);
+		if (isBlank(response.authorizationUri())
+				|| (energyBulk && isBlank(response.resourceUri()))
+				|| (retailCustomerBulk && isBlank(response.customerResourceUri()))) {
+			// The Third Party could not find its Authorization or Bulk data, so issue no token at all.
+			log.error("DC back-channel returned an incomplete client authorization for client={}, scope={}",
+					clientId, scope);
+			throw serverError(INCOMPLETE_CLIENT_AUTHORIZATION);
+		}
+
+		// Only the URIs the scope calls for, even if the DC returned another.
+		var claims = context.getClaims();
+		claims.claim(CLAIM_AUTHORIZATION_URI, response.authorizationUri());
+		if (energyBulk) {
+			claims.claim(CLAIM_RESOURCE_URI, response.resourceUri());
+		}
+		if (retailCustomerBulk) {
+			claims.claim(CLAIM_CUSTOMER_RESOURCE_URI, response.customerResourceUri());
+		}
+	}
+
+	private static OAuth2AuthenticationException serverError(String description) {
+		return new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, description, null));
 	}
 
 	/** Function Block 51 (customer resources) is granted when any of the space-separated scopes names it. */
