@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -48,6 +50,21 @@ class AuthorizationMapperTest {
 		entity.setStatus(stored);
 
 		assertThat(mapper.toDto(entity)).extracting(AuthorizationDto::getStatus).isEqualTo(code);
+	}
+
+	@Test
+	@DisplayName("an ACTIVE Authorization whose expiry has passed exports as 0 (Revoked); one still valid as 1")
+	void lapsedActiveExportsAsRevoked() {
+		AuthorizationEntity lapsed = new AuthorizationEntity();
+		lapsed.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		lapsed.setExpiresIn(System.currentTimeMillis() - 3_600_000L);
+		AuthorizationEntity valid = new AuthorizationEntity();
+		valid.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		valid.setExpiresIn(System.currentTimeMillis() + 3_600_000L);
+
+		assertThat(List.of(mapper.toDto(lapsed), mapper.toDto(valid)))
+				.extracting(AuthorizationDto::getStatus)
+				.containsExactly((short) 0, (short) 1);
 	}
 
 	@Test

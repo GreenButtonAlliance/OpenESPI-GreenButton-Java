@@ -53,7 +53,7 @@ public interface AuthorizationMapper {
     // XSD-compliant fields
     @Mapping(target = "authorizedPeriod", source = "authorizedPeriod")
     @Mapping(target = "publishedPeriod", source = "publishedPeriod")
-    @Mapping(target = "status", source = "status", qualifiedByName = "espiStatusCode")
+    @Mapping(target = "status", expression = "java(espiStatusCode(entity))") // reads the expiry too
     @Mapping(target = "expiresIn", source = "expiresIn", qualifiedByName = "epochMillisToSeconds")
     @Mapping(target = "grantType", source = "grantType")
     @Mapping(target = "scope", source = "scope")
@@ -116,17 +116,19 @@ public interface AuthorizationMapper {
     short ESPI_DENIED = 2;
 
     /**
-     * The ESPI code of a stored status (#412). EXPIRED exports as Revoked, the Authorization no longer being
-     * valid; its past {@code expires_at} tells a Third Party why (owner, 2026-12-10). PENDING has no code: a
-     * PENDING Authorization is not a granted one and is never exported.
+     * The ESPI code of an Authorization (#412). An expired one exports as Revoked, the Authorization no longer
+     * being valid; its past {@code expires_at} tells a Third Party why (owner, 2026-12-10). That covers a stored
+     * EXPIRED and an ACTIVE one whose {@code expiresIn} has passed, since nothing stores EXPIRED when a grant
+     * lapses. PENDING has no code: a PENDING Authorization is not a granted one and is never exported.
      */
     @Named("espiStatusCode")
-    default Short espiStatusCode(String status) {
+    default Short espiStatusCode(AuthorizationEntity authorization) {
+        String status = authorization.getStatus();
         if (status == null) {
             return null;
         }
         return switch (status) {
-            case AuthorizationEntity.STATUS_ACTIVE -> ESPI_ACTIVE;
+            case AuthorizationEntity.STATUS_ACTIVE -> authorization.isExpired() ? ESPI_REVOKED : ESPI_ACTIVE;
             case AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity.STATUS_EXPIRED -> ESPI_REVOKED;
             default -> throw new IllegalArgumentException("Authorization status has no ESPI AuthorizationStatus code");
         };
