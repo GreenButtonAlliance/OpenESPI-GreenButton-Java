@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -175,15 +176,16 @@ class AuthorizationControllerTest {
 	@DisplayName("a client access token's Authorization (no RetailCustomer, #202)")
 	class ClientAuthorizations {
 
-		private static final Instant EXPIRES = Instant.parse("2030-01-01T00:00:00Z");
+		// Relative, not a fixed date: the exported status reads the clock (an expired ACTIVE grant exports 0)
+		private final Instant expires = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
 
 		private UUID own;
 		private UUID other;
 
 		@BeforeEach
 		void provision() {
-			own = provisionFor(OWN_CLIENT, "6b7c8d9e-0f1a-5b2c-9d3e-4f5a6b7c8d9e", "FB=34_35_66_67", EXPIRES);
-			other = provisionFor(OTHER_CLIENT, "7c8d9e0f-1a2b-5c3d-8e4f-5a6b7c8d9e0f", "FB=66_67", EXPIRES);
+			own = provisionFor(OWN_CLIENT, "6b7c8d9e-0f1a-5b2c-9d3e-4f5a6b7c8d9e", "FB=34_35_66_67", expires);
+			other = provisionFor(OTHER_CLIENT, "7c8d9e0f-1a2b-5c3d-8e4f-5a6b7c8d9e0f", "FB=66_67", expires);
 		}
 
 		@Test
@@ -194,7 +196,7 @@ class AuthorizationControllerTest {
 					.andReturn().getResponse().getContentAsString();
 
 			assertThat(xml).contains("<espi:status>1</espi:status>",
-					"<espi:expires_at>" + EXPIRES.getEpochSecond() + "</espi:expires_at>",
+					"<espi:expires_at>" + expires.getEpochSecond() + "</espi:expires_at>",
 					"<espi:grant_type>client_credentials</espi:grant_type>",
 					"<espi:token_type>Bearer</espi:token_type>",
 					"<espi:authorizationURI>")
