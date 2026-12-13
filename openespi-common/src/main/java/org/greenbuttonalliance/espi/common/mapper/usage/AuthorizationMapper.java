@@ -26,6 +26,7 @@ import org.greenbuttonalliance.espi.common.mapper.DateTimeMapper;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
+import org.mapstruct.Named;
 
 /**
  * MapStruct mapper for converting between AuthorizationEntity and AuthorizationDto.
@@ -52,8 +53,8 @@ public interface AuthorizationMapper {
     // XSD-compliant fields
     @Mapping(target = "authorizedPeriod", source = "authorizedPeriod")
     @Mapping(target = "publishedPeriod", source = "publishedPeriod")
-    @Mapping(target = "status", source = "status")
-    @Mapping(target = "expiresIn", source = "expiresIn")
+    @Mapping(target = "status", source = "status", qualifiedByName = "espiStatusCode")
+    @Mapping(target = "expiresIn", source = "expiresIn", qualifiedByName = "epochMillisToSeconds")
     @Mapping(target = "grantType", source = "grantType")
     @Mapping(target = "scope", source = "scope")
     @Mapping(target = "tokenType", source = "tokenType")
@@ -84,8 +85,8 @@ public interface AuthorizationMapper {
     // XSD-compliant fields
     @Mapping(target = "authorizedPeriod", source = "authorizedPeriod")
     @Mapping(target = "publishedPeriod", source = "publishedPeriod")
-    @Mapping(target = "status", source = "status")
-    @Mapping(target = "expiresIn", source = "expiresIn")
+    @Mapping(target = "status", source = "status", qualifiedByName = "storedStatus")
+    @Mapping(target = "expiresIn", source = "expiresIn", qualifiedByName = "epochSecondsToMillis")
     @Mapping(target = "grantType", source = "grantType")
     @Mapping(target = "scope", source = "scope")
     @Mapping(target = "tokenType", source = "tokenType")
@@ -108,5 +109,51 @@ public interface AuthorizationMapper {
     @Mapping(target = "correlationId", ignore = true) // AS back-channel bookkeeping (#202), not in the XSD
     @Mapping(target = "clientRegistrationId", ignore = true) // Third Party bookkeeping (#146), not in the XSD
     AuthorizationEntity toEntity(AuthorizationDto dto);
+
+    /** ESPI {@code AuthorizationStatus} codes (espi.xsd): 0 Revoked, 1 Active, 2 Denied. */
+    short ESPI_REVOKED = 0;
+    short ESPI_ACTIVE = 1;
+    short ESPI_DENIED = 2;
+
+    /**
+     * The ESPI code of a stored status (#412). EXPIRED exports as Revoked, the Authorization no longer being
+     * valid; its past {@code expires_at} tells a Third Party why (owner, 2026-12-10). PENDING has no code: a
+     * PENDING Authorization is not a granted one and is never exported.
+     */
+    @Named("espiStatusCode")
+    default Short espiStatusCode(String status) {
+        if (status == null) {
+            return null;
+        }
+        return switch (status) {
+            case AuthorizationEntity.STATUS_ACTIVE -> ESPI_ACTIVE;
+            case AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity.STATUS_EXPIRED -> ESPI_REVOKED;
+            default -> throw new IllegalArgumentException("Authorization status has no ESPI AuthorizationStatus code");
+        };
+    }
+
+    /** The stored status of an ESPI code (#412). Denied is stored as REVOKED: neither grants access. */
+    @Named("storedStatus")
+    default String storedStatus(Short code) {
+        if (code == null) {
+            return null;
+        }
+        return switch (code) {
+            case ESPI_ACTIVE -> AuthorizationEntity.STATUS_ACTIVE;
+            case ESPI_REVOKED, ESPI_DENIED -> AuthorizationEntity.STATUS_REVOKED;
+            default -> throw new IllegalArgumentException("Unknown ESPI AuthorizationStatus code");
+        };
+    }
+
+    /** The entity's {@code expiresIn} is epoch milliseconds; ESPI {@code expires_at} is epoch seconds (#412). */
+    @Named("epochMillisToSeconds")
+    default Long epochMillisToSeconds(Long epochMillis) {
+        return epochMillis == null ? null : epochMillis / 1000;
+    }
+
+    @Named("epochSecondsToMillis")
+    default Long epochSecondsToMillis(Long epochSeconds) {
+        return epochSeconds == null ? null : epochSeconds * 1000;
+    }
 
 }

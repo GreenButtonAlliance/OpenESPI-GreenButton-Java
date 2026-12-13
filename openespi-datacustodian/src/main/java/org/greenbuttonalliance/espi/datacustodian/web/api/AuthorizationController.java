@@ -97,10 +97,11 @@ public class AuthorizationController {
             Authentication authentication) {
 
         // Row-level scope: a DataCustodian admin sees all Authorizations; a Third Party admin only those
-        // of its own application (token client_id); anyone else nothing. See AdminCaller.
+        // of its own application (token client_id); anyone else nothing. See AdminCaller. Only granted
+        // Authorizations are listed: a PENDING one has no ESPI AuthorizationStatus (#412).
         PageRequest page = PageRequest.of(offset / limit, limit);
         List<AuthorizationEntity> authorizations = AdminCaller.isDataCustodianAdmin(authentication)
-                ? authorizationRepository.findAll(page).getContent()
+                ? authorizationRepository.findAllGranted(page).getContent()
                 : AdminCaller.clientId(authentication)
                         .map(clientId -> authorizationRepository.findAllByApplicationClientId(clientId, page).getContent())
                         .orElse(List.of());
@@ -134,8 +135,10 @@ public class AuthorizationController {
             @PathVariable UUID authorizationId,
             Authentication authentication) {
 
-        // Another application's Authorization is reported as not found, so its existence is not disclosed.
+        // Another application's Authorization is reported as not found, so its existence is not disclosed; so is
+        // one not granted (PENDING, or no status), which has no ESPI AuthorizationStatus (#412).
         AuthorizationEntity authorization = authorizationRepository.findById(authorizationId)
+                .filter(a -> a.getStatus() != null && !a.isPending())
                 .filter(a -> AdminCaller.canSee(authentication,
                         a.getApplicationInformation() != null ? a.getApplicationInformation().getClientId() : null))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,

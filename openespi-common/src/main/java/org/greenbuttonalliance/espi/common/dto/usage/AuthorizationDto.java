@@ -19,6 +19,9 @@
 
 package org.greenbuttonalliance.espi.common.dto.usage;
 
+import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
+import org.greenbuttonalliance.espi.common.domain.common.enums.OAuthError;
+import org.greenbuttonalliance.espi.common.domain.common.enums.TokenType;
 import org.greenbuttonalliance.espi.common.dto.common.DateTimeIntervalDto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -69,37 +72,43 @@ public class AuthorizationDto {
             example = "{\"start\": 1704067200, \"duration\": 31536000}")
     private DateTimeIntervalDto publishedPeriod;
 
-    @Schema(description = "Authorization status (1=ACTIVE, 2=REVOKED, 3=EXPIRED, 4=PENDING)",
+    @Schema(description = "ESPI AuthorizationStatus (0=Revoked, 1=Active, 2=Denied)",
             example = "1")
     private Short status;
 
+    @XmlElement(name = "expires_at", namespace = "http://naesb.org/espi")
     @Schema(description = "Expiration timestamp (epoch seconds)",
             example = "1735689600")
     private Long expiresIn;
 
+    // Enum-typed (#412): JAXB writes the XSD value (@XmlEnumValue), e.g. client_credentials, not the constant name
+    @XmlElement(name = "grant_type", namespace = "http://naesb.org/espi")
     @Schema(description = "OAuth2 grant type",
             example = "authorization_code",
             allowableValues = {"authorization_code", "client_credentials", "refresh_token"})
-    private String grantType;
+    private GrantType grantType;
 
     @Schema(description = "OAuth2 scope defining permissions",
             example = "FB=1_3_4_5_13_14_39;IntervalDuration=3600",
             required = true)
     private String scope;
 
+    @XmlElement(name = "token_type", namespace = "http://naesb.org/espi")
     @Schema(description = "OAuth2 token type",
             example = "Bearer",
             allowableValues = {"Bearer"})
-    private String tokenType;
+    private TokenType tokenType;
 
     @Schema(description = "OAuth2 error code if authorization failed",
             example = "invalid_grant")
-    private String error;
+    private OAuthError error;
 
+    @XmlElement(name = "error_description", namespace = "http://naesb.org/espi")
     @Schema(description = "Human-readable error description",
             example = "The provided authorization grant is invalid")
     private String errorDescription;
 
+    @XmlElement(name = "error_uri", namespace = "http://naesb.org/espi")
     @Schema(description = "URI with more information about the error",
             example = "https://example.com/oauth/errors/invalid_grant")
     private String errorUri;
@@ -112,6 +121,7 @@ public class AuthorizationDto {
     @Schema(description = "URI for managing this authorization",
             example = "https://api.example.com/espi/1_1/resource/Authorization/9d4b7e21-3c6a-5f80-b2d9-6e1a4c8f7b35",
             required = true)
+    @XmlElement(name = "authorizationURI", namespace = "http://naesb.org/espi")
     private String authorizationUri;
 
     @Schema(description = "URI for accessing PII data the Third Party is authorized to access. Points to PII resource subscription endpoint with different namespace than resourceURI.",
