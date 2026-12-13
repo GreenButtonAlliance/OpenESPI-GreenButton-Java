@@ -18,13 +18,15 @@ package org.greenbuttonalliance.espi.datacustodian.web.api;
 
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
+import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
 import org.greenbuttonalliance.espi.datacustodian.TestIds;
+import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
 import org.greenbuttonalliance.espi.datacustodian.config.EspiScopeOpaqueTokenIntrospector;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -170,20 +173,52 @@ class AuthorizationControllerTest {
 	 */
 	@Nested
 	@Transactional
-	// Pre-existing defect, not #202's: AuthorizationMapper maps the entity's status "ACTIVE" (a String) into
-	// AuthorizationDto.status (a Short) with Short.parseShort, so exporting any ACTIVE Authorization, a customer's
-	// as well, throws NumberFormatException (500). Enable these tests when that mapping is fixed (#412).
-	@Disabled("pre-existing AuthorizationMapper status mapping bug (500 on ACTIVE): #412")
 	@DisplayName("a client access token's Authorization (no RetailCustomer, #202)")
 	class ClientAuthorizations {
+
+		// Relative, not a fixed date: the exported status reads the clock (an expired ACTIVE grant exports 0)
+		private final Instant expires = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
 
 		private UUID own;
 		private UUID other;
 
 		@BeforeEach
 		void provision() {
-			own = provisionFor(OWN_CLIENT, "6b7c8d9e-0f1a-5b2c-9d3e-4f5a6b7c8d9e", "FB=34_35_66_67");
-			other = provisionFor(OTHER_CLIENT, "7c8d9e0f-1a2b-5c3d-8e4f-5a6b7c8d9e0f", "FB=66_67");
+			own = provisionFor(OWN_CLIENT, "6b7c8d9e-0f1a-5b2c-9d3e-4f5a6b7c8d9e", "FB=34_35_66_67", expires);
+			other = provisionFor(OTHER_CLIENT, "7c8d9e0f-1a2b-5c3d-8e4f-5a6b7c8d9e0f", "FB=66_67", expires);
+		}
+
+		@Test
+		@DisplayName("entry: valid ESPI, status 1 (Active), expires_at in epoch seconds, XSD names and values (#412)")
+		void entryIsValidEspi() throws Exception {
+			String xml = mockMvc.perform(get("/espi/1_1/resource/Authorization/" + own).with(clientAccessToken(OWN_CLIENT)))
+					.andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString();
+
+			assertThat(xml).contains("<espi:status>1</espi:status>",
+					"<espi:expires_at>" + expires.getEpochSecond() + "</espi:expires_at>",
+					"<espi:grant_type>client_credentials</espi:grant_type>",
+					"<espi:token_type>Bearer</espi:token_type>",
+					"<espi:authorizationURI>")
+					.doesNotContain("expiresIn", "grantType", "tokenType", "authorizationUri");
+			assertThat(EspiXmlSchemaValidator.instance().validate(xml).issues())
+					.filteredOn(issue -> issue.severity() != EspiXmlSchemaValidator.Severity.WARNING)
+					.isEmpty();
+		}
+
+		@Test
+		@DisplayName("a PENDING Authorization of its own is neither listed nor read (#412)")
+		void pendingIsLeftOut() throws Exception {
+			AuthorizationEntity pending = authorizationRepository.findById(own).orElseThrow();
+			pending.setStatus(AuthorizationEntity.STATUS_PENDING);
+			authorizationRepository.saveAndFlush(pending);
+
+			assertThat(mockMvc.perform(get("/espi/1_1/resource/Authorization").with(clientAccessToken(OWN_CLIENT)))
+					.andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString())
+					.doesNotContain(own.toString());
+			mockMvc.perform(get("/espi/1_1/resource/Authorization/" + own).with(clientAccessToken(OWN_CLIENT)))
+					.andExpect(status().isNotFound());
 		}
 
 		@Test
@@ -212,9 +247,8 @@ class AuthorizationControllerTest {
 	}
 
 	/**
-	 * Another Third Party's client Authorization (#202). Neither request exports an Authorization, so these run
-	 * despite the AuthorizationMapper bug that disables {@link ClientAuthorizations}: the entry is refused before
-	 * the mapper, and the calling client has no Authorization of its own, so its feed is empty.
+	 * Another Third Party's client Authorization (#202): the entry is refused before the mapper, and the calling
+	 * client has no Authorization of its own, so its feed is empty.
 	 */
 	@Nested
 	@Transactional
@@ -249,17 +283,22 @@ class AuthorizationControllerTest {
 	private static final String OTHER_CLIENT = "authz-client-other";
 
 	@Autowired private ApplicationInformationRepository applicationInformationRepository;
+	@Autowired private AuthorizationRepository authorizationRepository;
 	@Autowired private ClientAuthorizationProvisioningService clientAuthorizations;
 
 	/** A registered Third Party application and one client access token Authorization for it. */
 	private UUID provisionFor(String clientId, String grantKey, String scope) {
+		return provisionFor(clientId, grantKey, scope, Instant.now().plusSeconds(3_600));
+	}
+
+	private UUID provisionFor(String clientId, String grantKey, String scope, Instant expiresAt) {
 		ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
 		application.setClientId(clientId);
 		application.setDataCustodianId("data_custodian");
 		application.setGrantTypes(new HashSet<>(Set.of(GrantType.CLIENT_CREDENTIALS)));
 		applicationInformationRepository.saveAndFlush(application);
 		return clientAuthorizations.provision(new ClientAuthorizationCommand(grantKey, clientId, scope,
-				Instant.now().plusSeconds(3_600))).authorizationId();
+				expiresAt)).authorizationId();
 	}
 
 	/** A Third Party client access token as EspiScopeOpaqueTokenIntrospector maps it. */

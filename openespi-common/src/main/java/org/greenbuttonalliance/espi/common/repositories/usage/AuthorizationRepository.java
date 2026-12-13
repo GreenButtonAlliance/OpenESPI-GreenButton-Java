@@ -43,9 +43,18 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 	@Query("SELECT a.id FROM AuthorizationEntity a WHERE a.applicationInformation.id = :applicationInformationId")
 	List<UUID> findAllIdsByApplicationInformationId(@Param("applicationInformationId") UUID applicationInformationId);
 
-	/** Authorizations granted to one Third Party application, by its OAuth client_id (row-level admin scope). */
-	@Query("SELECT a FROM AuthorizationEntity a WHERE a.applicationInformation.clientId = :clientId")
+	/**
+	 * Authorizations granted to one Third Party application, by its OAuth client_id (row-level admin scope).
+	 * A PENDING Authorization is not a granted one and is left out (#412), and so (SQL {@code <>}) is one with no
+	 * status, which ESPI could not export either.
+	 */
+	@Query("SELECT a FROM AuthorizationEntity a WHERE a.applicationInformation.clientId = :clientId"
+			+ " AND a.status <> '" + AuthorizationEntity.STATUS_PENDING + "'")
 	Page<AuthorizationEntity> findAllByApplicationClientId(@Param("clientId") String clientId, Pageable pageable);
+
+	/** Every granted Authorization (the DataCustodian admin's feed): PENDING ones are left out (#412). */
+	@Query("SELECT a FROM AuthorizationEntity a WHERE a.status <> '" + AuthorizationEntity.STATUS_PENDING + "'")
+	Page<AuthorizationEntity> findAllGranted(Pageable pageable);
 
 	Optional<AuthorizationEntity> findByState(String state);
 

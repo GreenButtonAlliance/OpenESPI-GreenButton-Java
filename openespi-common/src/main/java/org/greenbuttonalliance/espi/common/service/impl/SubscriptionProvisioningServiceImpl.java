@@ -18,6 +18,8 @@ package org.greenbuttonalliance.espi.common.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
+import org.greenbuttonalliance.espi.common.domain.common.enums.TokenType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
@@ -231,6 +233,8 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		authorization.setId(ids.authorizationId(command.correlationId()));
 		authorization.setThirdParty(command.clientId());
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		authorization.setGrantType(GrantType.AUTHORIZATION_CODE);
+		authorization.setTokenType(TokenType.BEARER); // token_type is required in espi.xsd (#412)
 		authorization.setCorrelationId(command.correlationId());
 		if (includesPii) {
 			// Build the canonical ESPI Batch/RetailCustomer URI from the retail-customer id DC already

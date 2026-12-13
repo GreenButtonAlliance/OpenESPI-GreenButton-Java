@@ -163,6 +163,7 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
             AuthorizationEntity authorization = new AuthorizationEntity();
             authorization.setId(UUID.randomUUID());
             authorization.setApplicationInformation(application(clientId));
+            authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
             return authorization;
         }
 
@@ -176,19 +177,19 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
                     .andExpect(status().isOk());
 
             verify(authorizationRepository).findAllByApplicationClientId(eq(TP_A), any(Pageable.class));
-            verify(authorizationRepository, never()).findAll(any(Pageable.class));
+            verify(authorizationRepository, never()).findAllGranted(any(Pageable.class));
         }
 
         @Test
-        @DisplayName("feed: a DataCustodian admin sees every Authorization")
-        void dataCustodianAdminFeedUsesFindAll() throws Exception {
-            when(authorizationRepository.findAll(any(Pageable.class)))
+        @DisplayName("feed: a DataCustodian admin sees every granted Authorization")
+        void dataCustodianAdminFeedUsesFindAllGranted() throws Exception {
+            when(authorizationRepository.findAllGranted(any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(authorizationOf(TP_A), authorizationOf(TP_B))));
 
             mockMvc.perform(get("/espi/1_1/resource/Authorization").with(dcAdmin()))
                     .andExpect(status().isOk());
 
-            verify(authorizationRepository).findAll(any(Pageable.class));
+            verify(authorizationRepository).findAllGranted(any(Pageable.class));
         }
 
         @Test
@@ -197,7 +198,7 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
             mockMvc.perform(get("/espi/1_1/resource/Authorization").with(clientAccessToken(null)))
                     .andExpect(status().isOk());
 
-            verify(authorizationRepository, never()).findAll(any(Pageable.class));
+            verify(authorizationRepository, never()).findAllGranted(any(Pageable.class));
             verify(authorizationRepository, never()).findAllByApplicationClientId(anyString(), any(Pageable.class));
         }
 
@@ -227,6 +228,21 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
                     .andExpect(status().isNotFound());
             mockMvc.perform(get("/espi/1_1/resource/Authorization/" + own.getId()).with(clientAccessToken(TP_A)))
                     .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("entry: its own PENDING Authorization is 404, never exported (#412)")
+        void pendingEntryIs404() throws Exception {
+            AuthorizationEntity pending = authorizationOf(TP_A);
+            pending.setStatus(AuthorizationEntity.STATUS_PENDING);
+            when(authorizationRepository.findById(pending.getId())).thenReturn(Optional.of(pending));
+
+            mockMvc.perform(get("/espi/1_1/resource/Authorization/" + pending.getId()).with(clientAccessToken(TP_A)))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(get("/espi/1_1/resource/Authorization/" + pending.getId()).with(dcAdmin()))
+                    .andExpect(status().isNotFound());
+
+            verify(usageExportService, never()).buildFeed(anyString(), anyString(), any(), any());
         }
     }
 }

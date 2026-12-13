@@ -19,6 +19,7 @@ package org.greenbuttonalliance.espi.common.service.impl;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
+import org.greenbuttonalliance.espi.common.domain.common.enums.TokenType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
@@ -94,6 +95,7 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 		authorization.setThirdParty(command.clientId());
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
 		authorization.setGrantType(GrantType.CLIENT_CREDENTIALS);
+		authorization.setTokenType(TokenType.BEARER); // token_type is required in espi.xsd (#412)
 		authorization.setCorrelationId(command.grantKey());
 		// expiresIn is epoch milliseconds, as AuthorizationEntity.isExpired() reads it; authorizedPeriod is an ESPI
 		// DateTimeInterval, in seconds.
