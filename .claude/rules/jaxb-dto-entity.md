@@ -17,19 +17,19 @@ DTOs mirror ESPI XML schema structure and are used exclusively for XML represent
 ServiceSupplier has an entity, DTO, and mapper but no repository or service yet.
 
 ## JAXB Annotation Guidelines
-**CRITICAL: JAXB annotations MUST only be applied to DTO classes, NEVER to entity or embeddable classes.**
+JAXB annotations go only on DTO classes, never on entity or embeddable classes (see "Rationale" below).
 
 - **Entity/Embeddable Classes** (`domain/` packages):
   - Use JPA annotations only: `@Entity`, `@Table`, `@Column`, `@Embeddable`, etc.
-  - **ABSOLUTELY NO JAXB annotations**: Do not use `@XmlType`, `@XmlAccessorType`, `@XmlElement`, `@XmlRootElement`
+  - No JAXB annotations (`@XmlType`, `@XmlAccessorType`, `@XmlElement`, `@XmlRootElement`)
   - Purpose: JPA persistence layer only
 
 - **DTO Classes** (`dto/` packages):
   - Use JAXB annotations: `@XmlType`, `@XmlAccessorType`, `@XmlElement`, `@XmlRootElement`
-  - NO JPA annotations
+  - No JPA annotations
   - Purpose: XML marshalling/unmarshalling only
 
-**If an embeddable class needs XML serialization but has no DTO:** Create a corresponding DTO class rather than adding JAXB annotations to the embeddable. This rule has NO exceptions.
+If an embeddable class needs XML serialization but has no DTO, create a DTO for it rather than adding JAXB annotations to the embeddable.
 
 **Rationale:** When both entity and DTO classes have JAXB annotations with the same XML type name and namespace, JAXB throws `IllegalAnnotationsException` due to duplicate type definitions when both are loaded in the same context. This strict separation ensures:
 1. Clean architecture (persistence vs. presentation layers)
@@ -43,7 +43,7 @@ ServiceSupplier has an entity, DTO, and mapper but no repository or service yet.
 - Avoid `@Where` annotation conflicts with `@JoinColumn` on the same field
 - Be careful with `@ElementCollection` and `@CollectionTable` for embedded collections
 - Phone numbers and addresses are embedded collections using `@ElementCollection`
-- **toString() method sequencing**: Entity toString() methods MUST follow the exact database field sequence from Flyway migration scripts. Standard sequence is: id, description, created, updated, published, upLink, selfLink, [type-specific fields in database column order], relatedLinks (if present as last field). Always verify toString() matches the CREATE TABLE statement column order.
+- **toString() field order**: an entity's toString() lists its fields in the column order of its Flyway CREATE TABLE statement: id, description, created, updated, published, upLink, selfLink, [type-specific fields in database column order], relatedLinks (if present, last). Check it against the CREATE TABLE statement.
 
 ## Adding a New ESPI Entity
 1. Entity in `openespi-common/src/main/java/org/greenbuttonalliance/espi/common/domain/usage/` (or `/customer/`), extending `IdentifiedObject`, with JPA annotations only
