@@ -14,7 +14,7 @@ Flyway manages database schema migrations. The DC and TP share one version seque
 - **Authorization Server**: has its own Flyway scripts under `openespi-authserver/src/main/resources/db/vendor/`; these currently diverge by vendor (MySQL V4–V6 are `.disabled` and there is no MySQL V3; see #145). The PostgreSQL set applies in full on a fresh database and `PostgreSqlTestcontainersIntegrationTest` runs it (#152)
 - **Run migrations**: Automatically on application startup with `spring.flyway.enabled=true`
 
-IMPORTANT: When adding/modifying entities, ensure Flyway migration scripts are updated to match JPA entity definitions.
+When adding or modifying an entity, update the Flyway migration scripts to match its JPA definition.
 
 **Until the initial release, every database is modifiable in place** (owner decision, 2026-12-07). Nothing has been released or deployed, so the Flyway migrations of every module (common, DC, TP, AS, handoff; every vendor) may be edited in place to fix a wrong definition: correct the migration that introduced it instead of adding a later migration that repairs existing rows. An existing database then fails Flyway validation (checksum mismatch) and is dropped and recreated; never `flyway repair` it, which would keep the old definition. After the initial release this no longer holds: applied migrations are never edited, and changes go in new migrations.
 

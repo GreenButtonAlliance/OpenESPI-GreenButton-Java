@@ -64,7 +64,7 @@ cd openespi-thirdparty && mvn spring-boot:run
 - **openespi-authserver** → Depends on openespi-handoff only (NO dependency on openespi-common)
 - **openespi-thirdparty** → Depends on openespi-common
 
-IMPORTANT: The Authorization Server (openespi-authserver) does NOT depend on openespi-common. It has its own entity definitions, repositories, and services for OAuth2 authorization. Its only shared module is openespi-handoff, which must stay free of ESPI domain types to preserve this invariant.
+The Authorization Server (openespi-authserver) does not depend on openespi-common: it has its own entity definitions, repositories, and services for OAuth2 authorization. Its only shared module is openespi-handoff, which must stay free of ESPI domain types to preserve this invariant.
 
 ### Code Layout (openespi-common, `src/main/java/org/greenbuttonalliance/espi/common/`)
 - `domain/common/` (shared base entities: `IdentifiedObject`, `LinkType`), `domain/usage/` (usage.xsd entities, RetailCustomer included), `domain/customer/` (customer.xsd entities). Every ESPI entity extends `IdentifiedObject`: UUID `id`, `selfLink`, `upLink`.
@@ -136,7 +136,7 @@ This codebase implements NAESB REQ.21 ESPI for Green Button data exchange, targe
 - Run tests for affected module and its dependents: `mvn test -pl <module> -am`
 - openespi-common's MySQL and PostgreSQL tests share containers through `SharedContainers`; the annotations they may not carry are in `common-tests.md`
 - openespi-authserver's Docker-backed tests are tagged `@Tag("testcontainers-it")` (via `AbstractAuthserverIntegrationTest`)
-- **IMPORTANT**: Use AssertJ chained assertions - combine all assertions for a single object into one assertion chain
+- Use AssertJ chained assertions: combine all assertions for a single object into one assertion chain
   - Good: `assertThat(retrieved).isPresent().hasValueSatisfying(device -> assertThat(device).extracting(...).containsExactly(...))`
   - Bad: Multiple separate `assertThat()` statements for the same object
   - This improves readability and provides better failure messages
@@ -149,7 +149,7 @@ The same procedure is used in the CMDCertification repository; keep the two in s
 - **First review: the whole PR, at its risk level.**
   - `/code-review high <PR>` for security-sensitive code: authentication, authorization, OAuth 2.0 / token handling, the AS↔DC handoff, row-level access, TLS, credential or token logging, or anything a Third Party or the AS can reach that decides what data is released;
   - `/code-review medium <PR>` for everything else;
-  - `ultra` (billed) only for a large change, such as a framework upgrade, and only when the owner approves it. Never `max`.
+  - `ultra` (billed) only for a large change, such as a framework upgrade, and only when the owner approves it.
   - **Always name the level**: with none, the skill reuses the last level typed.
   - Run it after the PR is open; CI can run at the same time.
 - **Owner approval first:** when a review round reports, summarize every finding with a recommended resolution (fix, answer, or file) and get the owner's approval before changing code, filing issues or answering on the PR.
@@ -165,10 +165,7 @@ The same procedure is used in the CMDCertification repository; keep the two in s
 - **Merging:** not until the last review is done, its fixes are pushed, and CI is green on the final commit.
 
 ### File Modification
-**CRITICAL: Always use the Edit tool with visible diffs instead of sed/awk for file modifications.**
-- **NEVER use sed, awk, or bash text manipulation** for modifying source code or test files; bash text tools (grep, find) are for searching and analysis only
-- **When multiple files need the same change**, use one Edit tool call per file (in a single message), never a sed/awk loop, even if it seems more efficient
-- The diffs are reviewable before they run, and errors (missing imports, broken references) surface at once instead of at compile time
+Modify files with the Edit tool, not sed, awk or other bash text manipulation; bash text tools (grep, find) are for searching and analysis only. When several files need the same change, make one Edit call per file (in a single message), not a sed/awk loop. The diffs are reviewable before they run, and errors (missing imports, broken references) surface at once instead of at compile time.
 
 ## Migration Status
 
