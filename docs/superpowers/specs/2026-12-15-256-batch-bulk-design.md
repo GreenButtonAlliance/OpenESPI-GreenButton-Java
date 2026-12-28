@@ -28,6 +28,7 @@ agreed to bulk transfer: one Atom feed instead of one `Batch/Subscription` call 
 
 - **Retail Customer Bulk content** (FB_67, `customerResourceURI`): needs the customer resources, #313. Until
   then a Retail Customer Bulk id returns an empty feed (200), not 404, so the Third Party's URI is valid.
+  Its membership rule (FB_67) is defined here, under "Membership", so #313 adds only the content.
 - **Paging.** ESPI never pages (owner rule). The issue's "add paging or size limits" is dropped: size is
   bounded by the `published-*` / `updated-*` range (with the 24-hour default) and later by REQ.21.6.2.7
   chunking (#293). No `max-results` / `start-index` on this endpoint.
@@ -100,9 +101,18 @@ with FB_35 but no usage Subscription (no FB_4 and commodity FB) contributes noth
 A repository query selects the candidates by application and status; the FB_35 and expiry checks are done
 in Java on the parsed scope, so the rule lives in one place and is unit-tested.
 
-FB_35 reaches the stored scope like any other customer Function Block: the Third Party requests it, the
-customer may keep or remove it on the per-FB consent screen (#211 narrowing), and the stored `FB=...`
-string holds what was granted. No seed has an FB_35 customer today; tests build their own fixtures.
+For a Retail Customer Bulk, the same rule with **FB_67** in place of FB_35: the customer Authorizations of
+the same `ApplicationInformation` that have a RetailCustomer, are active, and grant FB_67 (parsed, never a
+substring match: `FB=167` must not match), and, for each, its customer Subscription (id
+`subscriptionId(authorization id, CUSTOMER)`). A grant with FB_67 but no FB_51 has no customer Subscription
+and contributes nothing. The two Bulks are independent: a grant with FB_35 only is in the energy Bulk only,
+one with FB_67 only is in the Retail Customer Bulk only. Which customer resources each member contributes
+(FB_51 and the PII FBs 54-62, through `ResourceFbPolicy`) is #313's; #256 defines the membership, and the
+Retail Customer Bulk feed stays empty until #313 fills it.
+
+FB_35 and FB_67 reach the stored scope like any other customer Function Block: the Third Party requests them, the
+customer may keep or remove each on the per-FB consent screen (#211 narrowing), and the stored `FB=...`
+string holds what was granted. No seed has an FB_35 or FB_67 customer today; tests build their own fixtures.
 
 ### Feed assembly
 
