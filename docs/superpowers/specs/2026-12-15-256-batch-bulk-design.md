@@ -33,8 +33,8 @@ agreed to bulk transfer: one Atom feed instead of one `Batch/Subscription` call 
   bounded by the `published-*` / `updated-*` range (with the 24-hour default) and later by REQ.21.6.2.7
   chunking (#293). No `max-results` / `start-index` on this endpoint.
 - **Streaming the response:** the feed is built in memory like `Batch/Subscription`; #293 covers large feeds.
-- **Bulk notifications** (a BatchList carrying the Bulk URI, `NotificationServiceImpl`): a follow-up issue
-  (see "Calls made").
+- **Bulk notifications** (a BatchList carrying the Bulk URI, `NotificationServiceImpl`): follow-up
+  issue #427 (see "Calls made").
 - **`BR={bulkId}` in customer scopes:** not used (#202). Membership is by FB_35, not by a Bulk id in the
   customer's scope.
 - **#251** (registration access token): not needed by this change; the dependency in the issue is removed.
@@ -200,8 +200,8 @@ string holds what was granted. No seed has an FB_35 or FB_67 customer today; tes
 3. (Decided by the owner, 2026-12-28; the first draft gave the admin the Third Party's own view.) The
    DataCustodian admin gets every active grant of the Bulk's Third Party, with or without FB_35 / FB_67,
    each with its Authorization entry; see "Membership".
-4. A Retail Customer Bulk id returns an **empty 200 feed** until #313.
-5. (Decided by the owner, 2026-12-28.) Bulk notifications are a **follow-up issue**, not part of #256: a
+4. (Decided by the owner, 2026-12-28.) A Retail Customer Bulk id returns an **empty 200 feed** until #313.
+5. (Decided by the owner, 2026-12-28.) Bulk notifications are a **follow-up issue** (#427), not part of #256: a
    notification is a BatchList entry sent to the Third Party, a separate path from serving the Bulk feed.
 6. (Decided by the owner, 2026-12-28.) An unparsable stored customer scope drops that customer from the
    Bulk (WARN log with the Authorization id), rather than failing the whole feed.
