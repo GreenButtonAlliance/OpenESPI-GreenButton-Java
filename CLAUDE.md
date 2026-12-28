@@ -88,10 +88,10 @@ Test profiles (`src/test/resources`): `test` (H2; common, DC, TP), `test-mysql` 
 
 ## Key Technologies
 
-The one list of versions (as resolved on `main`, 2026-12-09). Spring Boot's parent pom manages everything except MapStruct and Lombok; Dependabot raises them, so check `pom.xml` before relying on a patch version.
+The one list of versions (as resolved on `main`, 2026-12-28). Spring Boot's parent pom manages everything except MapStruct and Lombok; Dependabot raises them, so check `pom.xml` before relying on a patch version.
 
 - **Java** 25; **Jakarta EE** 11 (Servlet 6.1, Persistence 3.2)
-- **Spring Boot** 4.2.0: **Spring Framework** 7.1, **Spring Security** 7.2 (OAuth2 resource server and client; Spring Authorization Server ships inside it, used by openespi-authserver only), **Spring Data** 2026.1
+- **Spring Boot** 4.2.1: **Spring Framework** 7.1, **Spring Security** 7.2 (OAuth2 resource server and client; Spring Authorization Server ships inside it, used by openespi-authserver only), **Spring Data** 2026.1
 - **Hibernate ORM** 7.4, **Flyway** 12.11, **HikariCP** 7.1, **Jackson** 3.1 (the AS's OAuth2 JSON only)
 - **Tests:** JUnit Jupiter 6.1, Mockito 5.24, Testcontainers 2.0 (MySQL and PostgreSQL)
 - **Build:** Maven 3.9+, MapStruct 1.6.3, Lombok 1.18.48
