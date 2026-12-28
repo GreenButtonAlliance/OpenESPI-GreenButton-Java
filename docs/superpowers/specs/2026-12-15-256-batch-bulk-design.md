@@ -83,8 +83,9 @@ agreed to bulk transfer: one Atom feed instead of one `Batch/Subscription` call 
   - Anything else (no such id, a customer Subscription id, another Third Party's Bulk, a revoked or
     expired client Authorization) is **404**, with no hint which (as `AuthorizationController` does for a
     foreign Authorization).
-  - The DataCustodian admin is not bound to a token URI: it passes for any Bulk id and gets the same feed
-    the Third Party would.
+  - The DataCustodian admin is not bound to a token URI: it passes for any Bulk id that passes the
+    ownership checks above (a Bulk Subscription of an active client Authorization), and gets the admin
+    view of that Third Party's customers (see "Membership").
 
 ### Membership
 
@@ -110,6 +111,14 @@ one with FB_67 only is in the Retail Customer Bulk only. Which customer resource
 (FB_51 and the PII FBs 54-62, through `ResourceFbPolicy`) is #313's; #256 defines the membership, and the
 Retail Customer Bulk feed stays empty until #313 fills it.
 
+**The DataCustodian admin (owner decision, 2026-12-28)** gets every active grant of the Bulk's Third Party,
+with or without FB_35 / FB_67: for an energy Bulk, every active customer Authorization of that
+`ApplicationInformation` with an energy Subscription; for a Retail Customer Bulk, every one with a customer
+Subscription (empty until #313). Bulk consent is not checked for the admin, the view stays one Third
+Party's, and each customer's own Function Blocks still trim their part (as "Feed assembly"). Each customer's
+part also carries that grant's `Authorization` entry, so the admin sees which Third Party holds it and with
+what scope; the Third Party's own feed has no Authorization entries.
+
 FB_35 and FB_67 reach the stored scope like any other customer Function Block: the Third Party requests them, the
 customer may keep or remove each on the per-FB consent screen (#211 narrowing), and the stored `FB=...`
 string holds what was granted. No seed has an FB_35 or FB_67 customer today; tests build their own fixtures.
@@ -127,6 +136,9 @@ string holds what was granted. No seed has an FB_35 or FB_67 customer today; tes
   HistoryLength). An unparsable stored scope excludes that customer (logged at WARN with the Authorization
   id only), never `Grants.all()`.
 - **Links:** each entry's `related` links name only what that customer's Reader may read, as today.
+- **Admin feed only:** each customer's part starts with that grant's `Authorization` entry, built as
+  `GET Authorization/{id}` builds it (the ESPI Authorization resource; its links name the Third Party's
+  ApplicationInformation).
 - **Feed:** `usageExportService.buildFeedOf(feedHref, "Bulk", "Green Button Bulk Feed", entries)`; the feed
   self link is the request URL with its query, so the feed id is v5 of it, as `Batch/Subscription`.
 - **Order:** customers by Authorization id, then each Subscription's entries in today's order. Empty
@@ -168,6 +180,12 @@ string holds what was granted. No seed has an FB_35 or FB_67 customer today; tes
   once; links name only readable resources.
 - **Range:** the four parameters and the 24-hour default behave as on `Batch/Subscription`; bad values 400.
 - **Retail Customer Bulk id** → 200, empty feed.
+- **Admin view:** the DataCustodian admin on a Third Party's energy Bulk gets every active grant of that
+  Third Party with an energy Subscription, one without FB_35 included, each preceded by its Authorization
+  entry, and no other Third Party's customers; the Third Party's own feed for the same Bulk has only the
+  FB_35 grants and no Authorization entries.
+- **Unparsable stored scope:** that customer is left out, the rest of the feed is returned, and one WARN
+  line names only the Authorization id.
 - **Schema:** the feed validates with `EspiXmlSchemaValidator`.
 - **Fail-closed regressions:** a client token still gets 403 on `Batch/Subscription/{id}` and the root
   usage resources.
@@ -177,12 +195,16 @@ string holds what was granted. No seed has an FB_35 or FB_67 customer today; tes
 
 1. (Decided by the owner, 2026-12-15: a token reads only the Bulk ids in its own URIs; see "Request and
    access". Recorded here because the first draft proposed any of the Third Party's active Bulk ids.)
-2. Unknown, foreign, customer-Subscription and inactive Bulk ids are all **404**, not 403.
-3. The DataCustodian admin gets the Third Party's view (per-customer grants), not every customer.
+2. (Decided by the owner, 2026-12-28.) Unknown, foreign, customer-Subscription and inactive Bulk ids are
+   all **404**, not 403.
+3. (Decided by the owner, 2026-12-28; the first draft gave the admin the Third Party's own view.) The
+   DataCustodian admin gets every active grant of the Bulk's Third Party, with or without FB_35 / FB_67,
+   each with its Authorization entry; see "Membership".
 4. A Retail Customer Bulk id returns an **empty 200 feed** until #313.
-5. Bulk notifications (BatchList with the Bulk URI) are a **follow-up issue**, not part of #256.
-6. An unparsable stored customer scope drops that customer from the Bulk (WARN log with the Authorization
-   id), rather than failing the whole feed.
+5. (Decided by the owner, 2026-12-28.) Bulk notifications are a **follow-up issue**, not part of #256: a
+   notification is a BatchList entry sent to the Third Party, a separate path from serving the Bulk feed.
+6. (Decided by the owner, 2026-12-28.) An unparsable stored customer scope drops that customer from the
+   Bulk (WARN log with the Authorization id), rather than failing the whole feed.
 
 ## Left to the builder
 
