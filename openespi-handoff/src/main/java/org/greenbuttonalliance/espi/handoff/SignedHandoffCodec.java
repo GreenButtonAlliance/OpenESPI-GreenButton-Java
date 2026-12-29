@@ -129,7 +129,25 @@ public class SignedHandoffCodec {
 		SignedHandoff.Return payload = decodeAndVerify(token, SignedHandoff.Return.class);
 		verifyDirection(payload.direction(), SignedHandoff.DIRECTION_RETURN);
 		verifyNotExpired(payload.expiresAt());
+		verifyTerm(payload);
 		return payload;
+	}
+
+	/**
+	 * On allow the term is required and must parse (an {@code until:} not before {@code iat}); on deny
+	 * it must be absent. Every refusal carries the same fixed message.
+	 */
+	private void verifyTerm(SignedHandoff.Return payload) {
+		if (SignedHandoff.Return.CONSENT_ALLOW.equals(payload.consent())) {
+			HandoffTerm term = HandoffTerm.parse(payload.term());
+			if (term instanceof HandoffTerm.Until until
+					&& (payload.issuedAt() == null || until.end().isBefore(payload.issuedAt()))) {
+				throw new InvalidHandoffException(HandoffTerm.INVALID_MESSAGE);
+			}
+		}
+		else if (payload.term() != null) {
+			throw new InvalidHandoffException(HandoffTerm.INVALID_MESSAGE);
+		}
 	}
 
 	private String encodeAndSign(SignedHandoff payload) {

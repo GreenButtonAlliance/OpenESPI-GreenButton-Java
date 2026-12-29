@@ -484,7 +484,7 @@ class AuthorizeContinueControllerTest {
 			SignedHandoff.Return expired = SignedHandoff.Return.of(
 					"corr-expired", past.minusSeconds(600), past, "nonce-x",
 					"42", List.of(),
-					SignedHandoff.Return.CONSENT_ALLOW, "FB_1");
+					SignedHandoff.Return.CONSENT_ALLOW, "FB_1", "P1Y");
 			String token = codec.encode(expired);
 
 			mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", token))
@@ -586,7 +586,8 @@ class AuthorizeContinueControllerTest {
 				principal,
 				usagePoints,
 				SignedHandoff.Return.CONSENT_ALLOW,
-				approvedScope);
+				approvedScope,
+				"P1Y");
 	}
 
 	private static SignedHandoff.Return denyReturn(String cid) {
@@ -597,6 +598,7 @@ class AuthorizeContinueControllerTest {
 				PRINCIPAL,
 				List.of(),
 				SignedHandoff.Return.CONSENT_DENY,
+				null,
 				null);
 	}
 }

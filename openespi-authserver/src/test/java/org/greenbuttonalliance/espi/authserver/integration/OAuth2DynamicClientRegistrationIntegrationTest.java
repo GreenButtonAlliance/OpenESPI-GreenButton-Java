@@ -294,7 +294,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
                 "89b48a80-4453-5af4-beec-f80e151886f9", // the DC's RetailCustomer id, a UUID (#368)
                 List.of(UUID.randomUUID()),
                 SignedHandoff.Return.CONSENT_ALLOW,
-                ESPI_SCOPE));
+                ESPI_SCOPE,
+                "P1Y"));
 
         MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
                 .andExpect(status().is3xxRedirection())

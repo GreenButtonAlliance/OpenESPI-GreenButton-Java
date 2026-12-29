@@ -438,7 +438,8 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 				"89b48a80-4453-5af4-beec-f80e151886f9", // the DC's RetailCustomer id, a UUID (#368)
 				List.of(UUID.randomUUID()),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				SCOPE));
+				SCOPE,
+				"P1Y"));
 
 		return mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())

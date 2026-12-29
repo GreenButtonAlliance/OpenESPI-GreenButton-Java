@@ -18,10 +18,14 @@ package org.greenbuttonalliance.espi.handoff;
 
 import org.junit.jupiter.api.Test;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -68,12 +72,91 @@ class SignedHandoffCodecTest {
 				"customer-42",
 				List.of(UUID.randomUUID(), UUID.randomUUID()),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				"FB=4_5_15;IntervalDuration=3600");
+				"FB=4_5_15;IntervalDuration=3600",
+				"P1Y");
 
 		String token = codec.encode(original);
 		SignedHandoff.Return decoded = codec.decodeReturn(token);
 
 		assertThat(decoded).isEqualTo(original);
+	}
+
+	@Test
+	void return_allowWithUntilAtOrAfterIssuedAt_decodes() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW, "until:" + NOW.getEpochSecond()));
+
+		assertThat(codec.decodeReturn(token).term()).isEqualTo("until:" + NOW.getEpochSecond());
+	}
+
+	@Test
+	void return_allowWithNoEnd_decodes() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW, "no-end"));
+
+		assertThat(codec.decodeReturn(token).term()).isEqualTo("no-end");
+	}
+
+	@Test
+	void return_allowWithoutTerm_isRefused() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW, null));
+
+		assertThatThrownBy(() -> codec.decodeReturn(token))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage("term is not valid");
+	}
+
+	@Test
+	void return_allowWithUnparseableTerm_isRefused() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW, "forever"));
+
+		assertThatThrownBy(() -> codec.decodeReturn(token))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage("term is not valid");
+	}
+
+	@Test
+	void return_denyWithTerm_isRefused() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_DENY, "P1Y"));
+
+		assertThatThrownBy(() -> codec.decodeReturn(token))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage("term is not valid");
+	}
+
+	@Test
+	void return_allowWithUntilBeforeIssuedAt_isRefused() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW,
+				"until:" + (NOW.getEpochSecond() - 1)));
+
+		assertThatThrownBy(() -> codec.decodeReturn(token))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage("term is not valid");
+	}
+
+	@Test
+	void return_versionOne_isRefused() throws Exception {
+		String json = "{\"v\":1,\"dir\":\"return\",\"cid\":\"corr-1\",\"iat\":\"" + NOW + "\",\"exp\":\""
+				+ NOW.plus(Duration.ofMinutes(5)) + "\",\"nonce\":\"nonce-9\",\"sub\":\"customer-42\","
+				+ "\"up\":[],\"consent\":\"deny\"}";
+		String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+		Mac mac = Mac.getInstance("HmacSHA256");
+		mac.init(new SecretKeySpec(KEY.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+		String token = payload + "." + Base64.getUrlEncoder().withoutPadding()
+				.encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.US_ASCII)));
+
+		assertThatThrownBy(() -> codec.decodeReturn(token))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessageContaining("unsupported wire version 1");
+	}
+
+	@Test
+	void currentVersion_isTwo() {
+		assertThat(SignedHandoff.CURRENT_VERSION).isEqualTo(2);
+	}
+
+	private static SignedHandoff.Return returnWith(String consent, String term) {
+		return SignedHandoff.Return.of("corr-1", NOW, NOW.plus(Duration.ofMinutes(5)), "nonce-t",
+				"customer-42", List.of(), consent,
+				SignedHandoff.Return.CONSENT_ALLOW.equals(consent) ? "FB=4_5_15" : null, term);
 	}
 
 	@Test
@@ -86,6 +169,7 @@ class SignedHandoffCodecTest {
 				"customer-42",
 				List.of(),
 				SignedHandoff.Return.CONSENT_DENY,
+				null,
 				null);
 
 		String token = codec.encode(original);

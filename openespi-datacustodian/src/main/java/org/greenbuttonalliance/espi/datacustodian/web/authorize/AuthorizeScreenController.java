@@ -155,7 +155,9 @@ public class AuthorizeScreenController {
 				String.valueOf(customer.getId()),
 				List.copyOf(selectedUps),
 				consent,
-				approvedScope);
+				approvedScope,
+				// #415 Task 4: replace the fixed P1Y with the customer's chosen term
+				SignedHandoff.Return.CONSENT_ALLOW.equals(consent) ? "P1Y" : null);
 
 		String returnToken = codec.encode(returnPayload);
 		String separator = outbound.returnUrl().contains("?") ? "&" : "?";

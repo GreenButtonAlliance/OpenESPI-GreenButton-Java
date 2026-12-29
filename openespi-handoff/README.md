@@ -32,7 +32,7 @@ The JSON payload is a `SignedHandoff` polymorphic record. Two directions are def
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "dir": "outbound",
   "cid": "opaque-trace-id",
   "iat": "2026-06-03T00:00:00Z",
@@ -48,7 +48,7 @@ The JSON payload is a `SignedHandoff` polymorphic record. Two directions are def
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "dir": "return",
   "cid": "opaque-trace-id",
   "iat": "2026-06-03T00:01:23Z",
@@ -58,9 +58,12 @@ The JSON payload is a `SignedHandoff` polymorphic record. Two directions are def
   "up": ["uuid-1", "uuid-2"],
   "cust_uri": "https://dc.example.com/.../Customer/abc",
   "consent": "allow",
-  "approved_scope": "FB=1_4_5_15_51_54;IntervalDuration=3600"
+  "approved_scope": "FB=1_4_5_15_51_54;IntervalDuration=3600",
+  "term": "P1Y"
 }
 ```
+
+The `term` field (contract `v` 2, #415) carries the term the customer chose on the consent screen. It is required when `consent` is `allow` and absent when `consent` is `deny`. Grammar: an ISO-8601 period (`P1M`, `P3M`, `P1Y`, `P2Y`, any positive `Period`) | `until:<epoch seconds>` (not before `iat`) | `no-end`. `HandoffTerm.parse(...)` reads it; the codec refuses a missing, malformed or misplaced term with a fixed `InvalidHandoffException` message. A `v` 1 token is refused. Only the AS converts a term to an end instant.
 
 The `approved_scope` field carries the customer's **effective** scope after their checkbox decisions on the DC Authorization Screen — a (possibly narrowed) subset of the originally-requested scope. The AS mints the access token with `approved_scope`, NOT the original `scope`, so the third party receives exactly what the customer agreed to.
 
@@ -82,7 +85,7 @@ The `approved_scope` field carries the customer's **effective** scope after thei
 - **Replay protection** — every payload carries a 128-bit random nonce; receivers consume it through `HandoffNonceService` which inserts a row keyed by the nonce. The PK uniqueness constraint atomically detects replay.
 - **Expiry** — every payload carries `iat` / `exp`. Default 5-minute lifetime. Receivers reject expired payloads before nonce-consume.
 - **Direction tag** — every payload carries `dir` ("outbound" or "return"). Decoders verify direction matches the called method (`decodeOutbound` rejects a `return`-direction payload, and vice versa). Prevents replaying a token from one direction as the other.
-- **Versioning** — every payload carries `v`. Additive changes don't bump the version; the codec rejects unknown versions with `InvalidHandoffException`.
+- **Versioning** — every payload carries `v`. Additive changes don't bump the version, except that `Return.term` is required on allow and so bumped it to 2 (#415); the codec rejects unknown versions with `InvalidHandoffException`.
 - **Signing-key strength** — the codec rejects keys shorter than 32 characters at construction time. Production deployments MUST supply a high-entropy value via `ESPI_HANDOFF_SIGNING_KEY` environment variable.
 - **No published key (GHSA-4h4v-hh24-64hj)** — the key has no default. `ConfiguredSecretGuard` refuses to start without it, and outside the dev profiles (`ConfiguredSecretGuard.DEV_PROFILES`: local, dev-mysql, dev-postgresql, the test profiles and testcontainers) also when it is a value published in this repository. The AS and the DC apply the same guard to the back-channel secret, and the DC to its introspection client secret.
 

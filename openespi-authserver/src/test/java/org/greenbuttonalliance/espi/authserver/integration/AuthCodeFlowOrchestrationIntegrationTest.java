@@ -153,7 +153,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				CUSTOMER_ID,
 				List.of(selectedUsagePoint),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				SCOPE));
+				SCOPE,
+				"P1Y"));
 
 		// 1) Return from DC: /oauth2/authorize/continue -> 302 to /oauth2/authorize. Keep the session.
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
@@ -261,7 +262,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				CUSTOMER_ID,
 				List.of(UUID.randomUUID()),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				narrowed));
+				narrowed,
+				"P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
@@ -499,7 +501,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		Instant now = Instant.now();
 		String handoff = codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""), CUSTOMER_ID, List.of(UUID.randomUUID()),
-				SignedHandoff.Return.CONSENT_ALLOW, SCOPE));
+				SignedHandoff.Return.CONSENT_ALLOW, SCOPE, "P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
@@ -653,7 +655,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		Instant now = Instant.now();
 		String handoff = codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""), CUSTOMER_ID, List.of(UUID.randomUUID()),
-				SignedHandoff.Return.CONSENT_ALLOW, SCOPE));
+				SignedHandoff.Return.CONSENT_ALLOW, SCOPE, "P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
@@ -891,7 +893,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		Instant now = Instant.now();
 		return codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""), CUSTOMER_ID, List.of(usagePoint),
-				SignedHandoff.Return.CONSENT_ALLOW, approvedScope));
+				SignedHandoff.Return.CONSENT_ALLOW, approvedScope, "P1Y"));
 	}
 
 	/** Follows a /continue replay in {@code session}; returns where it redirects. */
@@ -933,7 +935,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				CUSTOMER_ID,
 				List.of(selectedUsagePoint),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				SCOPE));
+				SCOPE,
+				"P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
