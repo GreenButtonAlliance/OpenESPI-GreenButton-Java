@@ -37,6 +37,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -167,6 +168,38 @@ class EspiGrantScopePolicyTest {
 	void authorizationCodeAllowsNarrowing(String narrowed) {
 		assertThatCode(() -> EspiGrantScopePolicy.authorizationCodeValidator()
 				.accept(authorizationRequest(Set.of(narrowed))))
+				.doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"abc", "-1", "-0", "99999999999999999999", "253402300800", "", "1e9", "+", "++1", " 1 2"})
+	@DisplayName("authorization_code (#415): a date term that is not epoch seconds up to the end of year 9999 is invalid_scope at the AS")
+	void authorizationCodeRejectsMalformedDateTerm(String value) {
+		for (String term : List.of("PreferredAuthEndDate", "MinAuthEndDate")) {
+			assertThat(EspiGrantScopePolicy.isNarrowingOf(CUSTOMER_SCOPE + ";" + term + "=" + value, CUSTOMER_SCOPE))
+					.as(term + "=" + value).isFalse();
+			assertThatThrownBy(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+					.accept(authorizationRequest(Set.of(CUSTOMER_SCOPE + ";" + term + "=" + value))))
+					.as(term + "=" + value)
+					.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class,
+							e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+		}
+	}
+
+	@Test
+	@DisplayName("authorization_code (#415): a date term without a value is invalid_scope")
+	void authorizationCodeRejectsDateTermWithoutValue() {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(CUSTOMER_SCOPE + ";PreferredAuthEndDate", CUSTOMER_SCOPE))
+				.isFalse();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"+0001830297600", "1830297600", "0", "253402300799", " 1830297600 "})
+	@DisplayName("authorization_code (#415): a date term in epoch seconds (optional '+', leading zeros) up to the end of year 9999 is allowed")
+	void authorizationCodeAllowsWellFormedDateTerm(String value) {
+		assertThatCode(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+				.accept(authorizationRequest(Set.of(CUSTOMER_SCOPE + ";PreferredAuthEndDate=" + value
+						+ ";MinAuthEndDate=" + value))))
 				.doesNotThrowAnyException();
 	}
 
