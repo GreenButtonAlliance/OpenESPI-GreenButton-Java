@@ -317,11 +317,7 @@ class SubscriptionProvisioningControllerTest {
 			"{\"start\":1801476000}", "{\"duration\":31536000}", "{\"start\":-1,\"duration\":31536000}",
 			"{\"start\":1801476000,\"duration\":-1}", "null", "{\"start\":\"x\",\"duration\":1}"})
 	void aMissingOrNegativeTermIs400AndNeverReachesTheService(String period) throws Exception {
-		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
-						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(requestWith(period, "\"2027-02-01T11:00:00Z\"")))
-				.andExpect(status().isBadRequest());
+		expectFixedBadRequest(requestWith(period, "\"2027-02-01T11:00:00Z\""), "\"x\"");
 		verifyNoInteractions(provisioningService);
 	}
 
@@ -330,12 +326,21 @@ class SubscriptionProvisioningControllerTest {
 		for (String body : List.of(requestWith(null, "\"2027-02-01T11:00:00Z\""),
 				requestWith("{\"start\":1801476000,\"duration\":31536000}", null),
 				requestWith("{\"start\":1801476000,\"duration\":31536000}", "\"not-an-instant\""))) {
-			mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
-							.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
-							.contentType(MediaType.APPLICATION_JSON)
-							.content(body))
-					.andExpect(status().isBadRequest());
+			expectFixedBadRequest(body, "not-an-instant");
 		}
 		verifyNoInteractions(provisioningService);
+	}
+
+	/** The one fixed 400 body: no exception message, trace or rejected value, and not Boot's /error. */
+	private void expectFixedBadRequest(String body, String rejectedValue) throws Exception {
+		String response = mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(response).doesNotContain("message", "trace", rejectedValue);
+		assertThat(objectMapper.readValue(response, java.util.Map.class))
+				.isEqualTo(java.util.Map.of("error", "invalid_request", "error_description", "The request is not valid"));
 	}
 }
