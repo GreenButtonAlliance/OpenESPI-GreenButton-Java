@@ -127,6 +127,7 @@ class BatchBulkIntegrationTest {
 	private static final UUID OLD_BLOCK_A = UUID.fromString("4d7d3e4f-5061-5c7d-8e9f-a0b1c2d3e404");
 	private static final UUID SUMMARY_A = UUID.fromString("4e7d3e4f-5061-5c7d-8e9f-a0b1c2d3e405");
 	private static final UUID SUMMARY_B = UUID.fromString("4f7d3e4f-5061-5c7d-8e9f-a0b1c2d3e406");
+	private static final UUID SUMMARY_NO_ENERGY_FBS = UUID.fromString("5a7d3e4f-5061-5c7d-8e9f-a0b1c2d3e407");
 
 	/** Interval metering, electricity, bulk transfer; HistoryLength 5 days. */
 	private static final String SCOPE_A = "FB=1_3_4_5_35;IntervalDuration=3600;BlockDuration=daily;HistoryLength=432000";
@@ -175,9 +176,11 @@ class BatchBulkIntegrationTest {
 				point(POINT_OTHER_TP, ServiceCategory.ELECTRICITY));
 		grant(GRANT_UNREADABLE, tp1, "FB=1_3_4_5_35;HistoryLength=-1", AuthorizationEntity.STATUS_ACTIVE,
 				point(POINT_UNREADABLE, ServiceCategory.ELECTRICITY));
-		// FB_35 and an energy Subscription, but no FB_4: its own token could not read Batch/Subscription.
-		grant(GRANT_NO_ENERGY_FBS, tp1, "FB=1_3_15_35", AuthorizationEntity.STATUS_ACTIVE,
-				point(POINT_NO_ENERGY_FBS, ServiceCategory.ELECTRICITY));
+		// FB_35, FB_15 and an energy Subscription, but no FB_4 (mandatory in REQ.21): its own token could not read
+		// Batch/Subscription, so it releases nothing, not even the summary its FB_15 names.
+		UsagePointEntity noEnergyFbs = point(POINT_NO_ENERGY_FBS, ServiceCategory.ELECTRICITY);
+		noEnergyFbs.getUsageSummaries().add(summary(SUMMARY_NO_ENERGY_FBS, noEnergyFbs));
+		grant(GRANT_NO_ENERGY_FBS, tp1, "FB=1_3_15_35", AuthorizationEntity.STATUS_ACTIVE, noEnergyFbs);
 		authorizationRepository.flush();
 	}
 
@@ -384,6 +387,22 @@ class BatchBulkIntegrationTest {
 			List<String> resources = entryResources(xml);
 			assertThat(resources.get(resources.indexOf("Authorization") + 1)).isEqualTo("UsagePoint");
 			assertValid(xml);
+		}
+
+		@Test
+		@DisplayName("a grant without FB_4 is its Authorization entry alone: no UsagePoint and no summary")
+		void grant_without_usage_fbs_releases_nothing() throws Exception {
+			String range = ago(60 * DAY);
+			String adminXml = fetch(tp1Client.resourceUri(), admin(), "published-min", range);
+			String thirdPartyXml = fetch(tp1Client.resourceUri(), client(tp1Client, TP1), "published-min", range);
+
+			assertThat(adminXml)
+					.contains(SUMMARY_B.toString(), "/Authorization/" + GRANT_NO_ENERGY_FBS)
+					.doesNotContain(POINT_NO_ENERGY_FBS.toString(), SUMMARY_NO_ENERGY_FBS.toString());
+			assertThat(thirdPartyXml)
+					.contains(SUMMARY_B.toString())
+					.doesNotContain(POINT_NO_ENERGY_FBS.toString(), SUMMARY_NO_ENERGY_FBS.toString());
+			assertValid(adminXml);
 		}
 
 		@Test

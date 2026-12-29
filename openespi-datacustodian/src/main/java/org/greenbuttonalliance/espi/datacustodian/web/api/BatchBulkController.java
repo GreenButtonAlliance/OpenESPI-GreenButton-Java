@@ -145,7 +145,7 @@ public class BatchBulkController {
 		boolean admin = scopeResolver.isAdmin(authentication);
 		return bulkAccess.members(bulk, admin).stream()
 				.map(member -> new BulkPart(member.subscription(),
-						subscriptionAccess.reader(member.subscription(), member.grants()),
+						member.grants() == null ? null : subscriptionAccess.reader(member.subscription(), member.grants()),
 						admin ? authorizationEntry(resourceBase, member.authorization()) : null))
 				.toList();
 	}

@@ -89,7 +89,10 @@ public class BulkAccess {
 	public record Bulk(UUID id, Kind kind, AuthorizationEntity clientAuthorization) {
 	}
 
-	/** One customer in a Bulk: their grant, its Subscription, and what the grant releases. */
+	/**
+	 * One customer in a Bulk: their grant, its Subscription, and what the grant releases ({@code grants} null when it
+	 * releases nothing: only in the admin's view, for a grant whose own token could not read its Subscription).
+	 */
 	public record Member(AuthorizationEntity authorization, SubscriptionEntity subscription, Grants grants) {
 	}
 
@@ -178,8 +181,9 @@ public class BulkAccess {
 			if (subscription.isEmpty()) {
 				continue;
 			}
-			// Its own token could not read this Subscription: in the admin's view, the grant without its data.
-			Grants grants = grantsSubscription(kind, fbs) ? subscriptionAccess.grants(scope) : Grants.none();
+			// Its own token could not read this Subscription (no FB_4 and commodity FB, which REQ.21 makes
+			// mandatory): in the admin's view, the grant with no data at all, never summaries on their own.
+			Grants grants = grantsSubscription(kind, fbs) ? subscriptionAccess.grants(scope) : null;
 			members.add(new Member(grant, subscription.get(), grants));
 		}
 		return members;

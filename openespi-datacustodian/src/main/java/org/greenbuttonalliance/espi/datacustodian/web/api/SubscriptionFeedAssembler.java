@@ -112,11 +112,6 @@ public class SubscriptionFeedAssembler {
 			return new Grants(null, true, true, null);
 		}
 
-		/** Nothing: no UsagePoint and no summary (a Bulk member whose own token could not read its Subscription). */
-		public static Grants none() {
-			return new Grants(Set.of(), false, false, null);
-		}
-
 		boolean covers(UsagePointEntity usagePoint) {
 			return serviceKinds == null
 					|| ServiceKind.of(usagePoint.getServiceCategory()).map(serviceKinds::contains).orElse(false);
@@ -180,6 +175,8 @@ public class SubscriptionFeedAssembler {
 	 * One customer's part of a Bulk feed (#256): their Subscription, read by the reader of their own stored grant,
 	 * and, in the DataCustodian admin's view only, their grant's {@code Authorization} entry first.
 	 *
+	 * @param reader             null for a member whose grant does not cover its Subscription (no FB_4 and
+	 *                           commodity FB): no data at all, only its Authorization entry in the admin's view
 	 * @param authorizationEntry null in the Third Party's own feed
 	 */
 	public record BulkPart(SubscriptionEntity subscription, Reader reader, FeedEntry authorizationEntry) {
@@ -203,8 +200,10 @@ public class SubscriptionFeedAssembler {
 			if (part.authorizationEntry() != null && inFeed.add(part.authorizationEntry().entity().getId())) {
 				entries.add(part.authorizationEntry());
 			}
-			addEntries(entries, inFeed, part.subscription(), resourceBase, part.reader(),
-					Selection.of(range, part.reader().grants(), now));
+			if (part.reader() != null) {
+				addEntries(entries, inFeed, part.subscription(), resourceBase, part.reader(),
+						Selection.of(range, part.reader().grants(), now));
+			}
 		}
 		return usageExportService.buildFeedOf(feedHref, "Bulk", "Green Button Bulk Feed", entries);
 	}
