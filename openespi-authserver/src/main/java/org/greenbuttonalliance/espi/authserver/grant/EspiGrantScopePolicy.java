@@ -32,6 +32,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationValidator;
 import org.springframework.util.StringUtils;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -205,14 +206,19 @@ public final class EspiGrantScopePolicy {
      * Whether every date term of the scope is a REQ.21 {@code timeType} the Data Custodian accepts: an optional
      * leading {@code +} then digits only (what {@link Long#parseLong} takes for a non-negative value), no later than
      * the last second of year 9999 ({@value #MAX_AUTH_END_EPOCH_SECOND}). The AS keeps no dependency on
-     * openespi-common, so this mirrors its {@code EspiScope} check, stricter only in refusing {@code -0}.
+     * openespi-common, so this mirrors its {@code EspiScope} check, stricter only in refusing {@code -0}. A scope that
+     * names either date term more than once (keys compared case-insensitively) is refused too: which one would apply
+     * is ambiguous. A scope with no date term is well formed. Checked on every requested authorization-code scope
+     * ({@link #requireAuthorizationCodeScopes}) and at registration ({@code ClientMetadataValidator.validateScopes}).
      */
-    private static boolean dateTermsWellFormed(String scope) {
+    public static boolean dateTermsWellFormed(String scope) {
+        Set<String> seen = new HashSet<>();
         for (String segment : scope.split(";")) {
             String term = segment.trim();
             int eq = term.indexOf('=');
             String key = (eq < 0 ? term : term.substring(0, eq)).trim().toLowerCase(Locale.ROOT);
-            if (DATE_TERMS.contains(key) && (eq < 0 || !isEpochSecondsUpTo9999(term.substring(eq + 1).trim()))) {
+            if (DATE_TERMS.contains(key) && (!seen.add(key)
+                    || eq < 0 || !isEpochSecondsUpTo9999(term.substring(eq + 1).trim()))) {
                 return false;
             }
         }
@@ -297,11 +303,15 @@ public final class EspiGrantScopePolicy {
 
     static void requireAuthorizationCodeScopes(OAuth2AuthorizationCodeRequestAuthenticationContext context) {
         OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
-        if (request.getScopes().stream().allMatch(EspiGrantScopePolicy::isAuthorizationCodeScope)) {
-            return;
+        if (!request.getScopes().stream().allMatch(EspiGrantScopePolicy::isAuthorizationCodeScope)) {
+            throw invalidScope(context,
+                    "OAuth 2.0 Parameter: scope (customer authorization grants only ESPI customer data scopes)");
         }
-        throw invalidScope(context,
-                "OAuth 2.0 Parameter: scope (customer authorization grants only ESPI customer data scopes)");
+        // #415: on every requested scope, an exactly registered one too (requireRegisteredOrNarrowing checks the
+        // date terms only of a narrowing, and a client may predate the registration check).
+        if (!request.getScopes().stream().allMatch(EspiGrantScopePolicy::dateTermsWellFormed)) {
+            throw invalidScope(context, "OAuth 2.0 Parameter: scope (PreferredAuthEndDate or MinAuthEndDate)");
+        }
     }
 
     /** Same shape as Spring's own invalid_scope error: redirected back to the client's redirect URI. */

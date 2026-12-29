@@ -194,6 +194,45 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = {
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;PreferredAuthEndDate=1830297600",
+			CUSTOMER_SCOPE + ";MinAuthEndDate=1798761600;minauthenddate=1798761601",
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;PREFERREDAUTHENDDATE=1830297601;MinAuthEndDate=1798761600"})
+	@DisplayName("authorization_code (#415 round 2): a scope repeating PreferredAuthEndDate or MinAuthEndDate (any case) is invalid_scope")
+	void authorizationCodeRejectsRepeatedDateTerm(String scope) {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(scope, CUSTOMER_SCOPE)).isFalse();
+		assertThatThrownBy(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+				.accept(authorizationRequest(Set.of(scope))))
+				.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=4_5_15;PreferredAuthEndDate=abc",
+			"FB=4_5_15;MinAuthEndDate=1798761600;MinAuthEndDate=1798761600"})
+	@DisplayName("authorization_code (#415 round 2): a requested scope identical to a registered one still has its date terms checked")
+	void authorizationCodeChecksDateTermsOfAnExactlyRegisteredScope(String scope) {
+		// a client registered before registration refused such a scope: the exact match must not skip the check
+		RegisteredClient client = RegisteredClient.from(CLIENT).scopes(s -> {
+			s.clear();
+			s.add(scope);
+		}).build();
+
+		assertThatThrownBy(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+				.accept(authorizationRequest(client, Set.of(scope))))
+				.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=4_5_15", "FB=4_5_15;PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600",
+			"openid"})
+	@DisplayName("dateTermsWellFormed (#415 round 2): no date term, or each at most once and well formed")
+	void dateTermsWellFormedAccepts(String scope) {
+		assertThat(EspiGrantScopePolicy.dateTermsWellFormed(scope)).isTrue();
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"+0001830297600", "1830297600", "0", "253402300799", " 1830297600 "})
 	@DisplayName("authorization_code (#415): a date term in epoch seconds (optional '+', leading zeros) up to the end of year 9999 is allowed")
 	void authorizationCodeAllowsWellFormedDateTerm(String value) {
