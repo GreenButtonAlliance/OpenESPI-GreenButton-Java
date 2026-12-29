@@ -345,6 +345,52 @@ public class AuthorizationEntity extends IdentifiedObject implements Persistable
     }
 
     /**
+     * Whether {@code now} lies inside the customer-chosen grant term ({@code authorizedPeriod}, epoch seconds).
+     *
+     * <p>A duration of {@code 0} means no end (espi.xsd: duration 0 = infinite). A null period, start or
+     * duration means no term was recorded and fails closed (false): "no end" is not "no term".
+     *
+     * @param now the instant to test
+     * @return true if now is at or after the start and before the end (or the term has no end)
+     */
+    public boolean insideTerm(Instant now) {
+        if (authorizedPeriod == null || authorizedPeriod.getStart() == null || authorizedPeriod.getDuration() == null) {
+            return false;
+        }
+        long start = authorizedPeriod.getStart();
+        long duration = authorizedPeriod.getDuration();
+        long nowSeconds = now.getEpochSecond();
+        return nowSeconds >= start && (duration == 0 || nowSeconds < start + duration);
+    }
+
+    /**
+     * Whether this customer grant is live: ACTIVE, inside its term, and its access token not yet expired.
+     * {@code expiresIn} is epoch milliseconds; a missing value is not live.
+     *
+     * @param now the instant to test
+     * @return true if the grant allows access at {@code now}
+     */
+    public boolean isLive(Instant now) {
+        return STATUS_ACTIVE.equals(status) && insideTerm(now)
+                && expiresIn != null && now.toEpochMilli() < expiresIn;
+    }
+
+    /**
+     * Moves the access-token expiry later, never earlier.
+     *
+     * @param expiresAt the new expiry
+     * @return true if the stored expiry changed
+     */
+    public boolean extendExpiry(Instant expiresAt) {
+        long candidate = expiresAt.toEpochMilli();
+        if (expiresIn == null || candidate > expiresIn) {
+            expiresIn = candidate;
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * Checks if this authorization has expired.
      * 
      * @return true if expired, false otherwise
