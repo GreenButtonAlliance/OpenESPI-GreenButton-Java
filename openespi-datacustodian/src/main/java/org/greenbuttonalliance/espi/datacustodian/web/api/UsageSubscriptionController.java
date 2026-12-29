@@ -43,10 +43,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.io.ByteArrayOutputStream;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * The usage ({@code espi.xsd}) Subscription controller: {@code GET /espi/1_1/resource/Batch/Subscription/{subscriptionId}},
@@ -71,10 +68,6 @@ import java.util.regex.Pattern;
 public class UsageSubscriptionController {
 
 	private static final String BATCH_SUBSCRIPTION = "/Batch/Subscription/";
-
-	/** {@code YYYY-MM-DDThh:mm:ss[.fraction]Z}: UTC, ending with Z and nothing after it. */
-	private static final Pattern UTC_TIMESTAMP =
-			Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z");
 
 	private final ScopeResolver scopeResolver;
 	private final SubscriptionAccess subscriptionAccess;
@@ -124,11 +117,7 @@ public class UsageSubscriptionController {
 			// The client is told only insufficient_scope, never that the subscription is someone else's (#316).
 			throw new AccessDeniedException("Not this token's subscription");
 		}
-		Range range = new Range(utc("published-min", publishedMin), utc("published-max", publishedMax),
-				utc("updated-min", updatedMin), utc("updated-max", updatedMax));
-		if (reversed(range.publishedMin(), range.publishedMax()) || reversed(range.updatedMin(), range.updatedMax())) {
-			throw new EspiBadRequestException("A -min query parameter is after its -max");
-		}
+		Range range = EspiRangeParameters.parse(publishedMin, publishedMax, updatedMin, updatedMax);
 		// The self link (and so the feed's UUID v5 id) keeps the query: a different range is a different feed.
 		String feedHref = ServletUriComponentsBuilder.fromCurrentRequest().toUriString();
 		String resourceBase = feedHref.substring(0, feedHref.indexOf(BATCH_SUBSCRIPTION));
@@ -143,26 +132,4 @@ public class UsageSubscriptionController {
 				.body(out.toByteArray());
 	}
 
-	private static boolean reversed(Instant min, Instant max) {
-		return min != null && max != null && min.isAfter(max);
-	}
-
-	/**
-	 * A query timestamp: a GBA timestamp that is not epoch seconds is UTC and ends with {@code Z}, with nothing
-	 * after it ({@code 2026-11-01T00:00:00Z}, optionally with fractional seconds). A value without {@code Z}, or
-	 * with an offset such as {@code +00:00}, is a 400.
-	 */
-	private static Instant utc(String name, String value) {
-		if (value == null) {
-			return null;
-		}
-		if (!UTC_TIMESTAMP.matcher(value).matches()) {
-			throw new EspiBadRequestException(name + " must be a UTC timestamp ending in Z, e.g. 2026-11-01T00:00:00Z");
-		}
-		try {
-			return Instant.parse(value);
-		} catch (DateTimeParseException ex) {
-			throw new EspiBadRequestException(name + " is not a valid timestamp");
-		}
-	}
 }

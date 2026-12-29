@@ -2,7 +2,7 @@
 
 **Issue:** #256
 **Date:** 2026-12-15
-**Status:** design, awaiting owner approval. Owner decisions: a customer is in a Bulk only when their
+**Status:** approved (PR #426, 2026-12-28); implemented on `feature/256-batch-bulk-api`. Owner decisions: a customer is in a Bulk only when their
 Authorization grants FB_35 (2026-12-15); build on the `Batch/Subscription` feed builder (2026-12-15); a
 token reads only the Bulk ids in its own URIs (2026-12-15).
 
@@ -102,6 +102,11 @@ with FB_35 but no usage Subscription (no FB_4 and commodity FB) contributes noth
 A repository query selects the candidates by application and status; the FB_35 and expiry checks are done
 in Java on the parsed scope, so the rule lives in one place and is unit-tested.
 
+**Fail closed on a missing expiry (owner, 2026-12-28).** A grant with no stored expiry is left out of every
+view. The back-channel does not carry one yet (#415), and a revocation or expiry at the AS does not reach the
+DC (#429), so without it the DC cannot tell a grant that has ended from a live one. Until #415, real Bulks are
+empty.
+
 For a Retail Customer Bulk, the same rule with **FB_67** in place of FB_35: the customer Authorizations of
 the same `ApplicationInformation` that have a RetailCustomer, are active, and grant FB_67 (parsed, never a
 substring match: `FB=167` must not match), and, for each, its customer Subscription (id
@@ -137,8 +142,9 @@ string holds what was granted. No seed has an FB_35 or FB_67 customer today; tes
   id only), never `Grants.all()`.
 - **Links:** each entry's `related` links name only what that customer's Reader may read, as today.
 - **Admin feed only:** each customer's part starts with that grant's `Authorization` entry, built as
-  `GET Authorization/{id}` builds it (the ESPI Authorization resource; its links name the Third Party's
-  ApplicationInformation).
+  `GET Authorization/{id}` builds it (the ESPI Authorization resource: its scope, status and URIs). The Third
+  Party is the Bulk's own, the same for every part; the Authorization resource has no link to its
+  ApplicationInformation.
 - **Feed:** `usageExportService.buildFeedOf(feedHref, "Bulk", "Green Button Bulk Feed", entries)`; the feed
   self link is the request URL with its query, so the feed id is v5 of it, as `Batch/Subscription`.
 - **Order:** customers by Authorization id, then each Subscription's entries in today's order. Empty

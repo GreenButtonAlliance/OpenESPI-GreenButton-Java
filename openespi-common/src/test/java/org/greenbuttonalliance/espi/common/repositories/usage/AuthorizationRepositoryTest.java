@@ -25,6 +25,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.domain.common.*;
 import org.greenbuttonalliance.espi.common.domain.common.enums.*;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
+import org.greenbuttonalliance.espi.common.test.BulkCandidatesScenario;
 import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
@@ -674,6 +675,18 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
             assertThat(entity.getRetailCustomer()).isNull();
             assertThat(entity.getApplicationInformation()).isNull();
             assertThat(entity.getSubscriptions()).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("Bulk candidates (#256)")
+    class BulkCandidatesTest {
+
+        @Test
+        @DisplayName("Should select the application's ACTIVE customer grants only")
+        void shouldSelectActiveCustomerGrants() {
+            BulkCandidatesScenario.verify(authorizationRepository, applicationInformationRepository,
+                    retailCustomerRepository, entityManager);
         }
     }
 

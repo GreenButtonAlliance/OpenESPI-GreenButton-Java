@@ -52,6 +52,18 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 			+ " AND a.status <> '" + AuthorizationEntity.STATUS_PENDING + "'")
 	Page<AuthorizationEntity> findAllByApplicationClientId(@Param("clientId") String clientId, Pageable pageable);
 
+	/**
+	 * The candidates for a Third Party's Bulk (#256): the customer grants (with a RetailCustomer, so never a client
+	 * access token's own Authorization) of one application whose status is ACTIVE, by id. The caller still checks
+	 * expiry ({@link AuthorizationEntity#isActive()}) and the Function Blocks of the parsed scope: an FB is never
+	 * matched in SQL, where {@code FB=135} would contain {@code 35}.
+	 */
+	@Query("SELECT a FROM AuthorizationEntity a WHERE a.applicationInformation.id = :applicationInformationId"
+			+ " AND a.retailCustomer IS NOT NULL AND a.status = '" + AuthorizationEntity.STATUS_ACTIVE + "'"
+			+ " ORDER BY a.id")
+	List<AuthorizationEntity> findActiveCustomerGrants(
+			@Param("applicationInformationId") UUID applicationInformationId);
+
 	/** Every granted Authorization (the DataCustodian admin's feed): PENDING ones are left out (#412). */
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.status <> '" + AuthorizationEntity.STATUS_PENDING + "'")
 	Page<AuthorizationEntity> findAllGranted(Pageable pageable);

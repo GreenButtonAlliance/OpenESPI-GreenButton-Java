@@ -72,6 +72,7 @@ class EspiAtomMediaTypeIntegrationTest {
 			RESOURCE + "Authorization",
 			RESOURCE + "Authorization/{authorizationId}",
 			RESOURCE + "Batch/Subscription/{subscriptionId}",
+			RESOURCE + "Batch/Bulk/{bulkId}",
 			RESOURCE + "Customer",
 			RESOURCE + "Customer/{customerId}",
 			RESOURCE + "CustomerAccount",
