@@ -109,7 +109,9 @@ public record GrantTerm(Instant start, long durationSeconds) {
 		}
 		Long start = readLong(authorization.getAttribute(ATTR_TERM_START));
 		Long duration = readLong(authorization.getAttribute(ATTR_TERM_DURATION));
-		if (start == null || duration == null || start < 0 || duration < 0) {
+		if (start == null || duration == null || start < 0 || duration < 0
+				|| start > MAX_END_EPOCH_SECOND || duration > MAX_END_EPOCH_SECOND
+				|| (duration > 0 && start + duration > MAX_END_EPOCH_SECOND)) {
 			return Optional.empty();
 		}
 		try {
@@ -121,8 +123,11 @@ public record GrantTerm(Instant start, long durationSeconds) {
 	}
 
 	private static Long readLong(Object value) {
-		if (value instanceof Number number) {
-			return number.longValue();
+		if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
+			return ((Number) value).longValue();
+		}
+		if (value instanceof Number) {
+			return null; // fractional, or a type we do not know: never truncated
 		}
 		if (value instanceof String text && !text.isEmpty() && text.chars().allMatch(c -> c >= '0' && c <= '9')) {
 			try {

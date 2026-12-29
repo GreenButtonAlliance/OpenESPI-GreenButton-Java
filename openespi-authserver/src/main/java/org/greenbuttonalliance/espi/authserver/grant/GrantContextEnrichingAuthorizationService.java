@@ -143,12 +143,15 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 		log.info("Stamping grant context on OAuth2Authorization id={}, correlation_id={}",
 				authorization.getId(), ctx.correlationId());
 
-		// #415: the customer's term starts now, when the code is issued (the continue controller already refused
-		// a term that cannot be turned into an end). A term that fails here, such as an "until" that has passed
-		// while the customer waited, never mints a code: same refusal as above.
+		// #415: the customer's term starts when the customer consented, the same conversion the continue
+		// controller validated. An end that has passed by code issue (an "until" the customer outwaited) never
+		// mints a code: same refusal as above.
 		GrantTerm term;
 		try {
-			term = GrantTerm.of(HandoffTerm.parse(ctx.term()), clock.instant());
+			term = GrantTerm.of(HandoffTerm.parse(ctx.term()), ctx.consentTime());
+			if (term.end().isPresent() && !term.end().get().isAfter(clock.instant())) {
+				throw new InvalidHandoffException(HandoffTerm.INVALID_MESSAGE);
+			}
 		}
 		catch (InvalidHandoffException e) {
 			log.warn("Code refused: the term of correlation_id={} cannot be applied", ctx.correlationId());

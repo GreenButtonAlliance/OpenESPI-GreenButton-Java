@@ -105,11 +105,15 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	}
 
 	@Test
-	@DisplayName("#415: stamps the term start and duration, which GrantTerm.from reads back")
+	@DisplayName("#415: the term starts at the consent time, not at code issue, and GrantTerm.from reads it back")
 	void stampsTheTerm() {
 		Instant now = Instant.parse("2027-01-31T10:00:00Z");
-		service = new GrantContextEnrichingAuthorizationService(delegate, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
-		replayOf(context("corr-t1", GrantContexts.CUSTOMER, "FB_1", List.of()));
+		// Code issue is 4 minutes after the consent.
+		service = new GrantContextEnrichingAuthorizationService(delegate,
+				java.time.Clock.fixed(now.plusSeconds(240), java.time.ZoneOffset.UTC));
+		GrantContext c = context("corr-t1", GrantContexts.CUSTOMER, "FB_1", List.of());
+		replayOf(new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
+				c.retailCustomerId(), c.approvedScope(), c.selectedUsagePointIds(), "P1Y", now, c.expiresAt()));
 
 		service.save(codeAuthorization("auth-t1"));
 
@@ -138,7 +142,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 
 	private static GrantContext withTerm(GrantContext c, String term) {
 		return new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
-				c.retailCustomerId(), c.approvedScope(), c.selectedUsagePointIds(), term, c.expiresAt());
+				c.retailCustomerId(), c.approvedScope(), c.selectedUsagePointIds(), term, c.consentTime(), c.expiresAt());
 	}
 
 	@Test

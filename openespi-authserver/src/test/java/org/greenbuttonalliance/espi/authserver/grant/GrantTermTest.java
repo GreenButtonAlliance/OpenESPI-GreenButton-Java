@@ -125,6 +125,23 @@ class GrantTermTest {
 				.contains(new GrantTerm(Instant.ofEpochSecond(1_800_000_000L), 3600));
 	}
 
+	@Test
+	@DisplayName("from: a term whose end would pass year 9999 or overflow, or a fractional Number, is no term (never throws)")
+	void outOfRangeOrFractionalIsNoTerm() {
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, "253402300000")
+				.attribute(GrantTerm.ATTR_TERM_DURATION, "1000").build())).isEmpty();
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, "1800000000")
+				.attribute(GrantTerm.ATTR_TERM_DURATION, Long.toString(Long.MAX_VALUE)).build())).isEmpty();
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, Long.toString(Long.MAX_VALUE))
+				.attribute(GrantTerm.ATTR_TERM_DURATION, "0").build())).isEmpty();
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, 1_800_000_000.5)
+				.attribute(GrantTerm.ATTR_TERM_DURATION, 3600L).build())).isEmpty();
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, 1_800_000_000L)
+				.attribute(GrantTerm.ATTR_TERM_DURATION, 3600.5f).build())).isEmpty();
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, "253402300000")
+				.attribute(GrantTerm.ATTR_TERM_DURATION, "799").build())).isPresent();
+	}
+
 	private static OAuth2Authorization.Builder authorization() {
 		RegisteredClient client = RegisteredClient.withId("reg")
 				.clientId("tp")

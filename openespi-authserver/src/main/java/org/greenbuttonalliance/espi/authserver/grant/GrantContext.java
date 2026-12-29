@@ -59,6 +59,7 @@ import java.util.UUID;
  *                              for grants that include only Customer/PII scope
  * @param term                  the customer's term in its wire form ({@code HandoffTerm.wire()}, #415); required:
  *                              {@link GrantTerm#of} turns it into the grant's start and duration
+ * @param consentTime           when the customer consented (the return handoff's {@code iat}): the term starts here
  * @param expiresAt             after this the context is ignored and discarded
  */
 public record GrantContext(
@@ -71,6 +72,7 @@ public record GrantContext(
 		String approvedScope,
 		List<UUID> selectedUsagePointIds,
 		String term,
+		Instant consentTime,
 		Instant expiresAt
 ) implements Serializable {
 

@@ -307,6 +307,40 @@ class AuthorizeContinueControllerTest {
 					.isEqualTo(withDates);
 		}
 
+		@ParameterizedTest
+		@ValueSource(strings = {
+				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600",
+				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;PreferredAuthEndDate=1830297601;MinAuthEndDate=1798761600",
+				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600;MinAuthEndDate=1"})
+		@DisplayName("#415: an approved scope that drops, alters or adds a date term is the fixed 400, nothing kept")
+		void changedDateTermsAre400(String approved) throws Exception {
+			String cid = "corr-term-4";
+			String requested = ESPI_SCOPE + ";PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", requested);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, approved, List.of()))))
+					.andExpect(status().isBadRequest())
+					.andExpect(view().name("error/400"));
+
+			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
+		}
+
+		@Test
+		@DisplayName("#415: date terms in the request are compared case-insensitively on the key")
+		void dateTermsCompareLoosely() throws Exception {
+			String cid = "corr-term-5";
+			String requested = ESPI_SCOPE + ";PreferredAuthEndDate=1830297600";
+			String approved = ESPI_SCOPE + ";preferredauthenddate=1830297600";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", requested);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, approved, List.of()))))
+					.andExpect(status().is3xxRedirection());
+		}
+
 		@Test
 		@DisplayName("#415: a term that overflows is the fixed 400, nothing kept")
 		void aTermThatCannotBecomeAnEndIs400() throws Exception {
