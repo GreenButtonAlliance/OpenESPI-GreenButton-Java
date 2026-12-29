@@ -87,8 +87,9 @@ validates and the Bulk releases exactly the customers whose grants are live.
 ### 3. AS
 
 - `AuthorizeContinueController` / `GrantContext` carry the term; `GrantContextEnrichingAuthorizationService`
-  stores the term's start (the consent time) and end as authorization attributes (`espi.term_ends_at`, an
-  Instant). **The AS alone converts the term to a fixed end, in UTC** (`P1M`, `P1Y` are calendar durations), and
+  stores the term's start (the consent time, whole epoch seconds) and its length as authorization attributes
+  (`espi.term_start` and `espi.term_duration`, decimal Strings, `GrantTerm`; duration `0` = no end, and an
+  authorization without them has no term). **The AS alone converts the term to a fixed end, in UTC** (`P1M`, `P1Y` are calendar durations), and
   sends `authorized_period` as start + whole seconds; the DC never converts a term itself, so both sides
   enforce the same end. *(Builder's call, from the design check.)*
 - **An AS authorization with no term** (issued before this change) is refused on refresh (`invalid_grant`): fail
@@ -102,7 +103,8 @@ validates and the Bulk releases exactly the customers whose grants are live.
   with the grant's correlation id and the new expiry before the token is issued. A failure is `server_error`
   and no token (anti-goal 2). The URI claims are still copied from the previous token (#202).
 - The refresh token's own lifetime is also capped at the term's end (Spring AS `TokenSettings` are per client,
-  so this is done per authorization in the token generator or customizer; the builder picks the mechanism).
+  so this is done per authorization). It is capped in `GrantContextEnrichingAuthorizationService.save`, not by a
+  custom `OAuth2TokenGenerator` bean (owner ruling): replacing the generator would drop Spring's DPoP binding.
 
 ### 4. Back-channel (DC `web/internal/backchannel/`)
 
