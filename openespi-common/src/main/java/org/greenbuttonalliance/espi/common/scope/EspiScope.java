@@ -18,11 +18,13 @@ package org.greenbuttonalliance.espi.common.scope;
 
 import org.greenbuttonalliance.espi.common.domain.usage.enums.ServiceKind;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -37,6 +39,11 @@ import java.util.TreeSet;
  * REQ.21.4.2.1.3.3). {@code HistoryLength} is the most history the Data Custodian makes available, so
  * {@code 34128000} is 395 days (about 13 months) and {@code 31536000} is 365 days. It is not a month or
  * day count: {@code HistoryLength=13} means 13 seconds.</p>
+ *
+ * <p>{@code PreferredAuthEndDate} and {@code MinAuthEndDate} are {@code timeType} terms, Int64UTC epoch
+ * seconds (REQ.21.6.1.2.1). They are validated (a non-negative {@code long}) and kept in
+ * {@link #additionalParameters()} under their canonical key; read them with {@link #preferredAuthEndDate()}
+ * and {@link #minAuthEndDate()}.</p>
  *
  * <p>The parser is intentionally <strong>FB-agnostic</strong>: it carries whatever FB ids appear
  * in the string (including spec-deprecated or future ids) without consulting the catalog. Semantic
@@ -66,6 +73,12 @@ public record EspiScope(
 		Map<String, String> additionalParameters
 ) {
 
+	/** Canonical key of the {@code PreferredAuthEndDate} term (REQ.21.6.1.2.1, epoch seconds). */
+	public static final String PREFERRED_AUTH_END_DATE = "PreferredAuthEndDate";
+
+	/** Canonical key of the {@code MinAuthEndDate} term (REQ.21.6.1.2.1, epoch seconds). */
+	public static final String MIN_AUTH_END_DATE = "MinAuthEndDate";
+
 	/** Canonical constructor; defensively copies collections into sorted/insertion-ordered immutable views. */
 	public EspiScope {
 		functionBlocks = functionBlocks == null
@@ -90,7 +103,9 @@ public record EspiScope(
 	 * @throws IllegalArgumentException if {@code scope} is null/blank, or an {@code FB},
 	 *                                  {@code IntervalDuration}, or {@code HistoryLength} value is
 	 *                                  not an integer, or {@code HistoryLength} is not positive (it is
-	 *                                  a number of seconds of history, REQ.21.6.1.2.1)
+	 *                                  a number of seconds of history, REQ.21.6.1.2.1), or a
+	 *                                  {@code PreferredAuthEndDate} or {@code MinAuthEndDate} value is not
+	 *                                  a non-negative {@code long} of epoch seconds
 	 */
 	public static EspiScope parse(String scope) {
 		if (scope == null || scope.isBlank()) {
@@ -127,11 +142,49 @@ public record EspiScope(
 				case "intervalduration" -> intervalDuration = parseIntTerm(key, value);
 				case "historylength" -> historyLength = parsePositiveIntTerm(key, value);
 				case "blockduration" -> blockDuration = value;
+				case "preferredauthenddate" -> extras.put(PREFERRED_AUTH_END_DATE, epochSecondsTerm(key, value));
+				case "minauthenddate" -> extras.put(MIN_AUTH_END_DATE, epochSecondsTerm(key, value));
 				default -> extras.put(key, value);
 			}
 		}
 
 		return new EspiScope(scope, fbs, intervalDuration, blockDuration, historyLength, extras);
+	}
+
+	/** Validates a {@code timeType} (Int64UTC epoch seconds) term and returns it unchanged. */
+	private static String epochSecondsTerm(String key, String value) {
+		long seconds;
+		try {
+			seconds = Long.parseLong(value);
+		}
+		catch (NumberFormatException e) {
+			throw new IllegalArgumentException(
+					"ESPI scope term '" + key + "' expected epoch seconds but was not a number", e);
+		}
+		if (seconds < 0) {
+			throw new IllegalArgumentException(
+					"ESPI scope term '" + key + "' must not be negative epoch seconds");
+		}
+		return value;
+	}
+
+	/**
+	 * @return the {@code PreferredAuthEndDate} term (the end the Third Party asks for), or empty if absent
+	 */
+	public Optional<Instant> preferredAuthEndDate() {
+		return epochTerm(PREFERRED_AUTH_END_DATE);
+	}
+
+	/**
+	 * @return the {@code MinAuthEndDate} term (the earliest end the Third Party accepts), or empty if absent
+	 */
+	public Optional<Instant> minAuthEndDate() {
+		return epochTerm(MIN_AUTH_END_DATE);
+	}
+
+	private Optional<Instant> epochTerm(String canonicalKey) {
+		return Optional.ofNullable(additionalParameters.get(canonicalKey))
+				.map(value -> Instant.ofEpochSecond(Long.parseLong(value)));
 	}
 
 	private static int parseIntTerm(String key, String value) {

@@ -18,13 +18,18 @@ package org.greenbuttonalliance.espi.common.scope;
 
 import org.greenbuttonalliance.espi.common.domain.usage.enums.ServiceKind;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Instant;
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
 /**
@@ -214,5 +219,46 @@ class EspiScopeTest {
 
 		assertThatExceptionOfType(UnsupportedOperationException.class)
 				.isThrownBy(() -> scope.functionBlocks().add(99));
+	}
+
+	@Nested
+	@DisplayName("PreferredAuthEndDate and MinAuthEndDate (REQ.21.6.1.2.1, Int64UTC epoch seconds)")
+	class AuthEndDates {
+
+		@Test
+		void parses_both_dates_as_epoch_seconds() {
+			EspiScope scope = EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate=1830297600;minauthenddate=1798761600");
+
+			assertThat(scope)
+					.returns(Optional.of(Instant.ofEpochSecond(1830297600L)), EspiScope::preferredAuthEndDate)
+					.returns(Optional.of(Instant.ofEpochSecond(1798761600L)), EspiScope::minAuthEndDate)
+					.returns(java.util.Map.of(EspiScope.PREFERRED_AUTH_END_DATE, "1830297600",
+							EspiScope.MIN_AUTH_END_DATE, "1798761600"), EspiScope::additionalParameters);
+		}
+
+		@Test
+		void absent_dates_are_empty() {
+			EspiScope scope = EspiScope.parse("FB=1_3_4_5");
+
+			assertThat(scope)
+					.returns(Optional.empty(), EspiScope::preferredAuthEndDate)
+					.returns(Optional.empty(), EspiScope::minAuthEndDate);
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {"abc", "-1", "99999999999999999999", ""})
+		void malformed_preferred_date_refuses_the_scope(String value) {
+			assertThatIllegalArgumentException()
+					.isThrownBy(() -> EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate=" + value))
+					.withMessageContaining("PreferredAuthEndDate");
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {"abc", "-1", "99999999999999999999", ""})
+		void malformed_min_date_refuses_the_scope(String value) {
+			assertThatIllegalArgumentException()
+					.isThrownBy(() -> EspiScope.parse("FB=1_3_4_5;MinAuthEndDate=" + value))
+					.withMessageContaining("MinAuthEndDate");
+		}
 	}
 }
