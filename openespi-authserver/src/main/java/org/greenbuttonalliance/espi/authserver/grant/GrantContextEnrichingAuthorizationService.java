@@ -34,6 +34,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -97,28 +98,41 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 
 	@Override
 	public void save(OAuth2Authorization authorization) {
-		delegate.save(capRefreshToken(maybeEnrich(authorization)));
+		delegate.save(refreshTokenForTerm(maybeEnrich(authorization)));
 	}
 
 	/**
-	 * #415: a refresh token never outlives the grant's term. When the authorization has a term with an end and
-	 * its refresh token expires after that end (or never), the refresh token is saved expiring at the end: same
-	 * value, issue time and metadata. Done here rather than in a token generator so every Spring Authorization
-	 * Server default generator and customizer (DPoP {@code cnf} binding included) stays in place. A term with no
-	 * end, an authorization with no term (a refresh on one is refused elsewhere), or a refresh token that already
-	 * ends by then is saved as it is, so a second save changes nothing.
+	 * #415, owner ruling A′ (2026-12-29): a customer grant's refresh token lives for exactly the grant's term, with
+	 * no inactivity expiry. RFC 6749 §1.5 and OAuth 2.1 §4.3: an expired access token with a valid refresh token is
+	 * still a live grant, so the grant (and its refresh token) ends only with its term or a revoke.
+	 *
+	 * <p>When the authorization has a term (a customer grant) and a refresh token, the refresh token is saved
+	 * expiring at the term's end, whether the client's {@code refreshTokenTimeToLive} would end it earlier (extended)
+	 * or later or never (capped); for a no-end term (duration 0) it is saved with no expiry ({@code null}, which
+	 * Spring Authorization Server reads as never expired: {@code OAuth2Authorization.Token#isExpired}, and which
+	 * {@code JdbcOAuth2AuthorizationService} stores as a NULL {@code refresh_token_expires_at}). Same value, issue
+	 * time and metadata (an invalidated token stays invalidated). This applies on every save, so it holds for the
+	 * code exchange, for {@code reuseRefreshTokens(true)} (the kept token is already at the term's end: saved as it
+	 * is) and for rotation (each newly generated token is reset to the term). Done here rather than in a token
+	 * generator so every Spring Authorization Server default generator and customizer (DPoP {@code cnf} binding
+	 * included) stays in place. An authorization with no term (a non-customer one, or one a refresh is refused on
+	 * elsewhere) is saved as it is, as is a refresh token that already expires as the term does.</p>
 	 */
-	static OAuth2Authorization capRefreshToken(OAuth2Authorization authorization) {
+	static OAuth2Authorization refreshTokenForTerm(OAuth2Authorization authorization) {
 		OAuth2Authorization.Token<OAuth2RefreshToken> refreshToken = authorization.getRefreshToken();
 		if (refreshToken == null) {
 			return authorization;
 		}
-		Optional<Instant> end = GrantTerm.from(authorization).flatMap(GrantTerm::end);
-		OAuth2RefreshToken token = refreshToken.getToken();
-		if (end.isEmpty() || (token.getExpiresAt() != null && !token.getExpiresAt().isAfter(end.get()))) {
+		Optional<GrantTerm> term = GrantTerm.from(authorization);
+		if (term.isEmpty()) {
 			return authorization;
 		}
-		if (token.getIssuedAt() != null && !end.get().isAfter(token.getIssuedAt())) {
+		Instant end = term.get().end().orElse(null); // null: no end, a refresh token that never expires
+		OAuth2RefreshToken token = refreshToken.getToken();
+		if (Objects.equals(token.getExpiresAt(), end)) {
+			return authorization;
+		}
+		if (end != null && token.getIssuedAt() != null && !end.isAfter(token.getIssuedAt())) {
 			// The term ended before the refresh token was issued; the access token customizer refuses this exchange
 			// first, so this is only a guard. Refuse rather than save a refresh token that outlives the term.
 			throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
@@ -126,7 +140,7 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 		}
 		Map<String, Object> metadata = refreshToken.getMetadata();
 		return OAuth2Authorization.from(authorization)
-				.token(new OAuth2RefreshToken(token.getTokenValue(), token.getIssuedAt(), end.get()),
+				.token(new OAuth2RefreshToken(token.getTokenValue(), token.getIssuedAt(), end),
 						m -> m.putAll(metadata))
 				.build();
 	}

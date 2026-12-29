@@ -277,15 +277,67 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	}
 
 	@Test
-	@DisplayName("#415: no end, no term, a non-customer authorization, or a refresh token ending before the term: untouched")
-	void refreshTokenOtherwiseUntouched() {
+	@DisplayName("#415 A′: a refresh token ending before the term end (the client's TTL) is extended to the term end")
+	void refreshTokenEndingBeforeTheTermIsExtendedToTheTermEnd() {
 		long longTerm = 500L * 86_400;
+		Instant termEnd = TERM_START.plusSeconds(longTerm);
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r5", TERM_START, longTerm), REFRESH_EXPIRY);
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, termEnd))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"));
+	}
+
+	@Test
+	@DisplayName("#415 A′: a no-end term (duration 0) saves its refresh token with no expiry (value, issuedAt, metadata kept)")
+	void noEndTermRefreshTokenNeverExpires() {
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r2", TERM_START, 0), REFRESH_EXPIRY);
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, null))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"))
+				.returns(true, OAuth2Authorization.Token::isActive);
+	}
+
+	@Test
+	@DisplayName("#415 A′: rotation (reuseRefreshTokens false) saves each newly generated refresh token for the term")
+	void rotatedRefreshTokenIsSavedForTheTerm() {
+		long duration = 3L * 31_536_000L;
+		Instant termEnd = TERM_START.plusSeconds(duration);
+		service.save(withRefreshToken(termed("auth-r9", TERM_START, duration), REFRESH_EXPIRY));
+		OAuth2Authorization first = savedOnce();
+		org.mockito.Mockito.clearInvocations(delegate);
+		// the refresh_token grant with rotation: a new value from the generator, with the client's TTL
+		Instant rotatedIssued = REFRESH_ISSUED.plusSeconds(86_400);
+		OAuth2Authorization rotated = OAuth2Authorization.from(first)
+				.token(new OAuth2RefreshToken("rotated-value", rotatedIssued, rotatedIssued.plusSeconds(3_600)))
+				.build();
+
+		service.save(rotated);
+
+		assertThat(savedOnce().getRefreshToken().getToken())
+				.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+						OAuth2RefreshToken::getExpiresAt)
+				.containsExactly("rotated-value", rotatedIssued, termEnd);
+	}
+
+	@Test
+	@DisplayName("#415: no term or a non-customer authorization: untouched")
+	void refreshTokenOtherwiseUntouched() {
 		java.util.Map<String, OAuth2Authorization> cases = java.util.Map.of(
-				"no end", withRefreshToken(termed("auth-r2", TERM_START, 0), REFRESH_EXPIRY),
 				"no term", withRefreshToken(authorization("auth-r3"), REFRESH_EXPIRY),
 				"non-customer", authorization("auth-r4")
-						.token(new OAuth2RefreshToken("refresh-value", REFRESH_ISSUED, REFRESH_EXPIRY)).build(),
-				"ends before the term", withRefreshToken(termed("auth-r5", TERM_START, longTerm), REFRESH_EXPIRY));
+						.token(new OAuth2RefreshToken("refresh-value", REFRESH_ISSUED, REFRESH_EXPIRY)).build());
 
 		assertThat(cases).allSatisfy((name, auth) -> {
 			org.mockito.Mockito.clearInvocations(delegate);
@@ -306,16 +358,20 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	}
 
 	@Test
-	@DisplayName("#415: capping is idempotent: a second save of the capped authorization changes nothing")
+	@DisplayName("#415: idempotent, as with reuseRefreshTokens(true): a second save of the termed authorization changes nothing")
 	void cappingIsIdempotent() {
-		long duration = 31_536_000L;
-		service.save(withRefreshToken(termed("auth-r6", TERM_START, duration), REFRESH_EXPIRY));
-		OAuth2Authorization capped = savedOnce();
-		org.mockito.Mockito.clearInvocations(delegate);
+		java.util.Map<String, OAuth2Authorization> cases = java.util.Map.of(
+				"with an end", withRefreshToken(termed("auth-r6", TERM_START, 31_536_000L), REFRESH_EXPIRY),
+				"no end", withRefreshToken(termed("auth-r10", TERM_START, 0), REFRESH_EXPIRY));
 
-		service.save(capped);
-
-		assertThat(savedOnce()).isSameAs(capped);
+		assertThat(cases).allSatisfy((name, auth) -> {
+			org.mockito.Mockito.clearInvocations(delegate);
+			service.save(auth);
+			OAuth2Authorization first = savedOnce();
+			org.mockito.Mockito.clearInvocations(delegate);
+			service.save(first);
+			assertThat(savedOnce()).as(name).isSameAs(first);
+		});
 	}
 
 	private void assertNotEnriched() {
