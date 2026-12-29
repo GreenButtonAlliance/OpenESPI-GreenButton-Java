@@ -431,8 +431,12 @@ class BatchBulkIntegrationTest {
 
 			SubscriptionProvisionResult result = subscriptionProvisioning.provisionFromGrant(
 					new SubscriptionProvisionCommand("bulk-no-expiry-grant", TP1, "FB=1_3_4_5_35", customer.getId(),
-							List.of(POINT_NO_EXPIRY)));
-			authorizationRepository.flush();
+							List.of(POINT_NO_EXPIRY), new DateTimeInterval(31_536_000L, Instant.now().getEpochSecond()),
+							Instant.now().plusSeconds(3600)));
+			// #415 Task 10 rewrites this to the no-authorizedPeriod case
+			AuthorizationEntity provisioned = authorizationRepository.findById(result.authorizationId()).orElseThrow();
+			provisioned.setExpiresIn(null);
+			authorizationRepository.saveAndFlush(provisioned);
 
 			assertThat(authorizationRepository.findById(result.authorizationId())).hasValueSatisfying(grant ->
 					assertThat(grant).returns(null, AuthorizationEntity::getExpiresIn)

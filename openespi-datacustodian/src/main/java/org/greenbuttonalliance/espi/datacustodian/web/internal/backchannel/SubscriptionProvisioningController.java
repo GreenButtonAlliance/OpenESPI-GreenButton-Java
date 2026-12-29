@@ -19,6 +19,7 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
@@ -61,7 +62,9 @@ public class SubscriptionProvisioningController {
 						request.clientId(),
 						request.grantedScope(),
 						request.retailCustomerId(),
-						request.selectedUsagePointIds()));
+						request.selectedUsagePointIds(),
+						new DateTimeInterval(request.authorizedPeriod().duration(), request.authorizedPeriod().start()),
+						request.expiresAt()));
 
 		SubscriptionProvisionResponse body = new SubscriptionProvisionResponse(
 				result.authorizationId(),

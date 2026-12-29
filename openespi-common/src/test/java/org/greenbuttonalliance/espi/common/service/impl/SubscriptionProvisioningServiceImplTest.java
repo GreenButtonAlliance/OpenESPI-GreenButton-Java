@@ -43,6 +43,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
+
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -99,7 +102,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult result = service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(result.resourceSubscriptionId()).isNotNull();
@@ -131,7 +134,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult result = service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15_51_54", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(result.resourceSubscriptionId()).isNotNull();
@@ -150,7 +153,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
 		// REQ.21.6.1.2: customerResourceURI is owed when FB_51 is included — no PII FB (54-62) needed.
-		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult result = service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=1_4_5_51", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(result)
@@ -166,7 +169,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult result = service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=1_4_5_54_55_56_57_58_59_60_61_62", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(result)
@@ -185,7 +188,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=53_54", CUSTOMER_ID, List.of())))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("FB_51");
@@ -198,7 +201,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.empty());
 
-		service.provisionFromGrant(new SubscriptionProvisionCommand(
+		service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(captureSavedAuthorization())
@@ -211,7 +214,7 @@ class SubscriptionProvisioningServiceImplTest {
 		UUID upId = stubUsagePoint(customer);
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
-		SubscriptionProvisionCommand command = new SubscriptionProvisionCommand(
+		SubscriptionProvisionCommand command = command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId));
 
 		SubscriptionProvisionResult first = service.provisionFromGrant(command);
@@ -234,7 +237,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 		UUID authorizationId = TestIds.GENERATOR.authorizationId(CORRELATION_ID);
 
-		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult result = service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(result)
@@ -253,9 +256,9 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		SubscriptionProvisionResult first = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult first = service.provisionFromGrant(command(
 				"corr-first", CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId)));
-		SubscriptionProvisionResult second = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult second = service.provisionFromGrant(command(
 				"corr-second", CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId)));
 
 		assertThat(List.of(first.authorizationId(), first.resourceSubscriptionId(), first.customerSubscriptionId(),
@@ -272,7 +275,7 @@ class SubscriptionProvisioningServiceImplTest {
 		UUID upId = stubUsagePoint(customer);
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
-		SubscriptionProvisionCommand command = new SubscriptionProvisionCommand(
+		SubscriptionProvisionCommand command = command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15_51", CUSTOMER_ID, List.of(upId));
 		SubscriptionProvisionResult first = service.provisionFromGrant(command);
 		AuthorizationEntity persisted = captureSavedAuthorization();
@@ -293,7 +296,7 @@ class SubscriptionProvisioningServiceImplTest {
 	@NullAndEmptySource
 	@ValueSource(strings = {"  ", "\t"})
 	void aBlankCorrelationIdIsRefused(String correlationId) {
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				correlationId, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessage("correlation_id is required");
@@ -308,7 +311,7 @@ class SubscriptionProvisioningServiceImplTest {
 	@ParameterizedTest
 	@ValueSource(strings = {" corr-123", "corr-123 ", "corr-123​", "﻿corr-123"})
 	void aPaddedCorrelationIdIsRefused(String correlationId) {
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				correlationId, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("correlation_id")
@@ -321,7 +324,7 @@ class SubscriptionProvisioningServiceImplTest {
 	@ValueSource(strings = {"corr 123", "corr\t123"})
 	void anOverlongOrSpacedCorrelationIdIsRefusedByName(String correlationId) {
 		assertThat(List.of(correlationId, "c".repeat(65))).allSatisfy(value -> assertThatThrownBy(() ->
-				service.provisionFromGrant(new SubscriptionProvisionCommand(
+				service.provisionFromGrant(command(
 						value, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("correlation_id")
@@ -336,7 +339,7 @@ class SubscriptionProvisioningServiceImplTest {
 		other.setThirdParty("someone-else");
 		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(other));
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("already bound to another grant")
@@ -356,7 +359,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		SubscriptionProvisionResult result = service.provisionFromGrant(new SubscriptionProvisionCommand(
+		SubscriptionProvisionResult result = service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_51_54", CUSTOMER_ID, List.of()));
 
 		assertThat(result.resourceSubscriptionId()).isNull();
@@ -374,7 +377,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4", CUSTOMER_ID, List.of())))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("at least one selected usage point OR the RetailCustomer FB_51");
@@ -384,7 +387,7 @@ class SubscriptionProvisioningServiceImplTest {
 	void unknownClientId_isRejected() {
 		when(applicationInformationRepository.findByClientId("ghost")).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, "ghost", "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("Unknown client_id");
@@ -395,7 +398,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 		when(retailCustomerRepository.findById(OTHER_CUSTOMER_ID)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", OTHER_CUSTOMER_ID, List.of(UUID.randomUUID()))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("Unknown retail_customer_id");
@@ -414,7 +417,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(usagePointRepository.findById(upId)).thenReturn(Optional.of(foreign));
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("does not belong to retail_customer_id");
@@ -427,7 +430,7 @@ class SubscriptionProvisioningServiceImplTest {
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 		when(usagePointRepository.findById(upId)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId))))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("Unknown usage_point_id");
@@ -438,25 +441,122 @@ class SubscriptionProvisioningServiceImplTest {
 		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
 		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
 
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=not_a_number", CUSTOMER_ID, List.of())))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
 	void blankRequiredFields_areRejected() {
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, "", "FB=4_5_15", CUSTOMER_ID, List.of())))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("client_id");
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "  ", CUSTOMER_ID, List.of())))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("granted_scope");
-		assertThatThrownBy(() -> service.provisionFromGrant(new SubscriptionProvisionCommand(
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", null, List.of())))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("retail_customer_id");
+	}
+
+	private static final long TERM_START = 1_801_476_000L;
+	private static final Instant EXPIRES_AT = Instant.parse("2027-02-01T11:00:00Z");
+
+	/** The grant's one-year term (start epoch seconds, duration seconds) and its access-token expiry. */
+	private static SubscriptionProvisionCommand command(String correlationId, String clientId, String scope,
+			UUID customerId, List<UUID> usagePoints) {
+		return commandWith(correlationId, clientId, scope, customerId, usagePoints,
+				new DateTimeInterval(31_536_000L, TERM_START), EXPIRES_AT);
+	}
+
+	private static SubscriptionProvisionCommand commandWith(String correlationId, String clientId, String scope,
+			UUID customerId, List<UUID> usagePoints, DateTimeInterval period, Instant expiresAt) {
+		return new SubscriptionProvisionCommand(correlationId, clientId, scope, customerId, usagePoints, period,
+				expiresAt);
+	}
+
+	private void stubGrantParties() {
+		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
+	}
+
+	@Test
+	void aNewGrantStoresItsTermAndItsExpiryInMilliseconds() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
+
+		AuthorizationEntity saved = captureSavedAuthorization();
+		assertThat(saved).extracting(AuthorizationEntity::getExpiresIn,
+						a -> a.getAuthorizedPeriod().getStart(), a -> a.getAuthorizedPeriod().getDuration())
+				.containsExactly(EXPIRES_AT.toEpochMilli(), TERM_START, 31_536_000L);
+	}
+
+	@Test
+	void aNoEndTermIsStoredWithDurationZero() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(0L, TERM_START), EXPIRES_AT));
+
+		assertThat(captureSavedAuthorization().getAuthorizedPeriod())
+				.returns(0L, DateTimeInterval::getDuration)
+				.returns(TERM_START, DateTimeInterval::getStart);
+	}
+
+	@Test
+	void aMissingTermOrExpiryIsRefused() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), null, EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("authorized_period is required");
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(null, TERM_START), EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("authorized_period is required");
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(31_536_000L, TERM_START), null)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("expires_at is required");
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.save(any(AuthorizationEntity.class));
+	}
+
+	@Test
+	void aReplayWithALaterExpiryMovesItAndAnEarlierOneDoesNot() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
+		AuthorizationEntity persisted = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(persisted));
+
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(31_536_000L, TERM_START), EXPIRES_AT.plusSeconds(3600)));
+		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(31_536_000L, TERM_START), EXPIRES_AT.minusSeconds(3600)));
+		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+	}
+
+	@Test
+	void aReplayWithAnotherTermIsRefusedAndChangesNothing() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
+		AuthorizationEntity persisted = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(persisted));
+
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(0L, TERM_START), EXPIRES_AT.plusSeconds(3600))))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("correlation_id is already bound to another grant");
+		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
 	}
 
 	private UUID stubUsagePoint(RetailCustomerEntity owner) {

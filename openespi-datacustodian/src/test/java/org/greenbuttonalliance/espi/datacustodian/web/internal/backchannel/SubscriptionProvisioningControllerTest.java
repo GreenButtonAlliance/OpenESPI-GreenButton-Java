@@ -19,7 +19,10 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -82,7 +86,9 @@ class SubscriptionProvisioningControllerTest {
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
 				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
-				  "selected_usage_point_ids": ["%s"]
+				  "selected_usage_point_ids": ["%s"],
+				  "authorized_period": { "start": 1801476000, "duration": 31536000 },
+				  "expires_at": "2027-02-01T11:00:00Z"
 				}
 				""".formatted(upId);
 
@@ -205,15 +211,7 @@ class SubscriptionProvisioningControllerTest {
 		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
 				.thenThrow(new IllegalArgumentException("Unknown client_id: test-tp"));
 
-		String body = """
-				{
-				  "correlation_id": "corr-1",
-				  "client_id": "test-tp",
-				  "granted_scope": "FB=4_5_15",
-				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
-				  "selected_usage_point_ids": []
-				}
-				""";
+		String body = requestWith("{ \"start\": 1801476000, \"duration\": 31536000 }", "\"2027-02-01T11:00:00Z\"");
 
 		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
 						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
@@ -279,8 +277,65 @@ class SubscriptionProvisioningControllerTest {
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
 				  "retail_customer_id": %s,
-				  "selected_usage_point_ids": []
+				  "selected_usage_point_ids": [],
+				  "authorized_period": { "start": 1801476000, "duration": 31536000 },
+				  "expires_at": "2027-02-01T11:00:00Z"
 				}
 				""".formatted(jsonValue);
+	}
+
+	/** A request with the given raw JSON for authorized_period and expires_at; {@code null} leaves the field out. */
+	private static String requestWith(String period, String expiresAt) {
+		return "{\"correlation_id\":\"corr-1\",\"client_id\":\"test-tp\",\"granted_scope\":\"FB=4_5_15\","
+				+ "\"retail_customer_id\":\"" + RETAIL_CUSTOMER_ID + "\",\"selected_usage_point_ids\":[]"
+				+ (period == null ? "" : ",\"authorized_period\":" + period)
+				+ (expiresAt == null ? "" : ",\"expires_at\":" + expiresAt) + "}";
+	}
+
+	@Test
+	void theTermAndTheExpiryReachTheService() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith("{\"start\":1801476000,\"duration\":0}", "\"2027-02-01T11:00:00Z\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue()).returns(Instant.parse("2027-02-01T11:00:00Z"), SubscriptionProvisionCommand::expiresAt)
+				.satisfies(c -> assertThat(c.authorizedPeriod())
+						.returns(1801476000L, DateTimeInterval::getStart)
+						.returns(0L, DateTimeInterval::getDuration));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"start\":1801476000}", "{\"duration\":31536000}", "{\"start\":-1,\"duration\":31536000}",
+			"{\"start\":1801476000,\"duration\":-1}", "null", "{\"start\":\"x\",\"duration\":1}"})
+	void aMissingOrNegativeTermIs400AndNeverReachesTheService(String period) throws Exception {
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith(period, "\"2027-02-01T11:00:00Z\"")))
+				.andExpect(status().isBadRequest());
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	void aRequestWithoutATermOrWithoutAnExpiryIs400() throws Exception {
+		for (String body : List.of(requestWith(null, "\"2027-02-01T11:00:00Z\""),
+				requestWith("{\"start\":1801476000,\"duration\":31536000}", null),
+				requestWith("{\"start\":1801476000,\"duration\":31536000}", "\"not-an-instant\""))) {
+			mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+							.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isBadRequest());
+		}
+		verifyNoInteractions(provisioningService);
 	}
 }

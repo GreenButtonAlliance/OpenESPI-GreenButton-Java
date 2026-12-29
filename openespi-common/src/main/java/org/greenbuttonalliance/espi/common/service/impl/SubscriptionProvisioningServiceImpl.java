@@ -18,6 +18,7 @@ package org.greenbuttonalliance.espi.common.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.common.enums.TokenType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
@@ -161,6 +162,17 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 			throw new IllegalArgumentException(
 					"correlation_id is already bound to another grant");
 		}
+		// #415: a replay is the same grant, so its term must be the stored one; only the expiry may move, later
+		DateTimeInterval stored = existing.getAuthorizedPeriod();
+		DateTimeInterval sent = command.authorizedPeriod();
+		if (stored == null || !Objects.equals(stored.getStart(), sent.getStart())
+				|| !Objects.equals(stored.getDuration(), sent.getDuration())) {
+			log.warn("Back-channel provisioning refused: correlation_id={} is already bound to authorization {}"
+					+ " (termMismatch=true)", command.correlationId(), existing.getId());
+			throw new IllegalArgumentException(
+					"correlation_id is already bound to another grant");
+		}
+		existing.extendExpiry(command.expiresAt());
 		UUID resourceSubscriptionId = EspiBatchUri.subscriptionId(existing.getResourceURI())
 				.map(UUID::fromString).orElse(null);
 		UUID customerSubscriptionId = existing.getSubscriptions().stream()
@@ -206,6 +218,15 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		if (command.retailCustomerId() == null) {
 			throw new IllegalArgumentException("retail_customer_id is required");
 		}
+		// #415: a grant without a term fails closed everywhere, so none is provisioned; duration 0 (no end) is a term
+		DateTimeInterval period = command.authorizedPeriod();
+		if (period == null || period.getStart() == null || period.getDuration() == null
+				|| period.getStart() < 0 || period.getDuration() < 0) {
+			throw new IllegalArgumentException("authorized_period is required");
+		}
+		if (command.expiresAt() == null) {
+			throw new IllegalArgumentException("expires_at is required");
+		}
 	}
 
 	private List<UsagePointEntity> resolveUsagePoints(List<UUID> usagePointIds, RetailCustomerEntity customer) {
@@ -236,6 +257,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		authorization.setGrantType(GrantType.AUTHORIZATION_CODE);
 		authorization.setTokenType(TokenType.BEARER); // token_type is required in espi.xsd (#412)
 		authorization.setCorrelationId(command.correlationId());
+		authorization.setAuthorizedPeriod(new DateTimeInterval(
+				command.authorizedPeriod().getDuration(), command.authorizedPeriod().getStart()));
+		authorization.extendExpiry(command.expiresAt());
 		if (includesPii) {
 			// Build the canonical ESPI Batch/RetailCustomer URI from the retail-customer id DC already
 			// holds (#160). DC owns this value end-to-end; it is never round-tripped through the AS.

@@ -78,6 +78,9 @@ class BackchannelWireContractTest {
 		assertThat(request.retailCustomerId()).isEqualTo(RETAIL_CUSTOMER_ID);
 		assertThat(request.selectedUsagePointIds())
 				.containsExactly(UUID.fromString("00000000-0000-5000-8000-000000000001"));
+		assertThat(request.authorizedPeriod())
+				.isEqualTo(new SubscriptionProvisionRequest.AuthorizedPeriod(1801476000L, 31536000L));
+		assertThat(request.expiresAt()).isEqualTo(Instant.parse("2027-02-01T11:00:00Z"));
 
 		// granted_scope must be the ESPI FB grammar (parseable by the shared parser), not legacy.
 		assertThat(request.grantedScope()).startsWith("FB=");

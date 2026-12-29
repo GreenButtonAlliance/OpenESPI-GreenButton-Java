@@ -16,6 +16,9 @@
 
 package org.greenbuttonalliance.espi.common.service;
 
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
+
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -74,13 +77,18 @@ public interface SubscriptionProvisioningService {
 	 * @param retailCustomerId         the UUID v5 id of the {@code RetailCustomer} that authenticated (#368)
 	 * @param selectedUsagePointIds    usage points the customer chose to share with this TP; may be
 	 *                                 empty for grants that include only customer/PII scope
+	 * @param authorizedPeriod         the customer's grant term (start epoch seconds, duration seconds,
+	 *                                 duration {@code 0} = no end); required, never inferred (#415)
+	 * @param expiresAt                the first access token's expiry; a replay may only move it later
 	 */
 	record SubscriptionProvisionCommand(
 			String correlationId,
 			String clientId,
 			String grantedScope,
 			UUID retailCustomerId,
-			List<UUID> selectedUsagePointIds
+			List<UUID> selectedUsagePointIds,
+			DateTimeInterval authorizedPeriod,
+			Instant expiresAt
 	) {}
 
 	/**

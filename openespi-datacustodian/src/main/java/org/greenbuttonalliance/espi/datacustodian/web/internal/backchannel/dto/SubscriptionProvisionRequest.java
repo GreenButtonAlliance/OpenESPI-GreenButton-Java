@@ -17,10 +17,13 @@
 package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -39,6 +42,9 @@ import java.util.UUID;
  * @param retailCustomerId      DC primary key of the authenticated customer
  * @param selectedUsagePointIds UUIDs of the usage points the customer chose to share with this TP;
  *                              may be empty for grants that include only customer/PII scope
+ * @param authorizedPeriod      the customer's grant term, already converted to a start and duration
+ *                              by the AS (#415)
+ * @param expiresAt             expiry of the access token the AS is minting (ISO-8601 instant)
  */
 public record SubscriptionProvisionRequest(
 		@JsonProperty("correlation_id")
@@ -54,5 +60,21 @@ public record SubscriptionProvisionRequest(
 		@NotNull UUID retailCustomerId,
 
 		@JsonProperty("selected_usage_point_ids")
-		List<UUID> selectedUsagePointIds
-) {}
+		List<UUID> selectedUsagePointIds,
+
+		@JsonProperty("authorized_period")
+		@NotNull @Valid AuthorizedPeriod authorizedPeriod,
+
+		@JsonProperty("expires_at")
+		@NotNull Instant expiresAt
+) {
+
+	/**
+	 * The customer's grant term (#415): {@code start} epoch seconds, {@code duration} seconds, where
+	 * {@code 0} means no end (espi.xsd). Both are required: an absent term is not "no end".
+	 */
+	public record AuthorizedPeriod(
+			@NotNull @PositiveOrZero Long start,
+			@NotNull @PositiveOrZero Long duration
+	) {}
+}
