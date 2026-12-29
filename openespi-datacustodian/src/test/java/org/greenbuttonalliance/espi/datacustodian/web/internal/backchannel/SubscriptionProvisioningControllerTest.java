@@ -108,6 +108,19 @@ class SubscriptionProvisioningControllerTest {
 	}
 
 	@Test
+	void provision_withAnUnsupportedContentType_isTheFixed400Body() throws Exception {
+		String body = mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.TEXT_PLAIN).content("{}"))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(objectMapper.readTree(body)).isEqualTo(objectMapper.readTree(
+				"{\"error\":\"invalid_request\",\"error_description\":\"The request is not valid\"}"));
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
 	void provision_withoutCredentials_returns401AndDoesNotCallService() throws Exception {
 		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
 						.contentType(MediaType.APPLICATION_JSON)

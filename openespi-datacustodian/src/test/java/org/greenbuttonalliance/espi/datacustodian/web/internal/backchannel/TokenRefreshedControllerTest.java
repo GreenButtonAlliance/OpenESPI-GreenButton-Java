@@ -119,6 +119,17 @@ class TokenRefreshedControllerTest {
 	}
 
 	@Test
+	void anUnsupportedContentTypeIsTheFixed400Body() throws Exception {
+		String body = mockMvc.perform(post(URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.TEXT_PLAIN).content(VALID_BODY))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(MAPPER.readTree(body)).isEqualTo(MAPPER.readTree(FIXED_400));
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
 	void theServiceIsAskedWithTheCurrentTime() throws Exception {
 		when(provisioningService.recordTokenRefresh(any(), any(), any())).thenReturn(true);
 		Instant before = Instant.now();

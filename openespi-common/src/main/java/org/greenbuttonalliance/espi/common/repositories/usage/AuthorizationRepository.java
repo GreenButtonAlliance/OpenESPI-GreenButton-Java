@@ -101,6 +101,21 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 	/** Back-channel idempotency lookup (#202): the Authorization provisioned for an AS grant. */
 	Optional<AuthorizationEntity> findByCorrelationId(String correlationId);
 
+	/**
+	 * Moves a live customer grant's access-token expiry later, never earlier (#415), in one statement that writes
+	 * only {@code expires_in}. The caller never flushes a loaded entity for this, so a revoke committed in between
+	 * is not overwritten back to ACTIVE, and two racing refreshes cannot store the earlier expiry.
+	 *
+	 * @param expiresIn epoch milliseconds
+	 * @return 1 when the correlation id names an ACTIVE customer grant (whether or not the expiry moved), else 0
+	 */
+	@Modifying
+	@Query("UPDATE AuthorizationEntity a SET a.expiresIn = CASE WHEN a.expiresIn IS NULL OR a.expiresIn < :expiresIn"
+			+ " THEN :expiresIn ELSE a.expiresIn END"
+			+ " WHERE a.correlationId = :correlationId AND a.status = '" + AuthorizationEntity.STATUS_ACTIVE + "'"
+			+ " AND a.retailCustomer IS NOT NULL")
+	int extendCustomerGrantExpiry(@Param("correlationId") String correlationId, @Param("expiresIn") long expiresIn);
+
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.scope = :scope AND a.retailCustomer.id = :retailCustomerId")
 	Optional<AuthorizationEntity> findByScope(@Param("scope") String scope, @Param("retailCustomerId") UUID retailCustomerId);
 

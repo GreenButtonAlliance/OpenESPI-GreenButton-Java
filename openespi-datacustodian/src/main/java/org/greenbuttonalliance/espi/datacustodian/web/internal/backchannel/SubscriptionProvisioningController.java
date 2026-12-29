@@ -28,6 +28,8 @@ import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.S
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -83,7 +85,8 @@ public class SubscriptionProvisioningController {
 	 * A request that fails bean validation or cannot be read gets one fixed body: never Boot's {@code /error},
 	 * which quotes the exception message and so the rejected value, and never a hint which field failed.
 	 */
-	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
+			HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class})
 	public ResponseEntity<Map<String, String>> handleMalformedRequest(Exception e) {
 		log.debug("Back-channel provisioning rejected: malformed request ({})", e.getClass().getSimpleName());
 		return ResponseEntity.badRequest().body(Map.of(

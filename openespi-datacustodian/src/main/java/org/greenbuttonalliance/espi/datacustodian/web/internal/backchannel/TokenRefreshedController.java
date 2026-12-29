@@ -25,6 +25,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -62,7 +64,8 @@ public class TokenRefreshedController {
 	}
 
 	/** A request that fails validation or cannot be read gets one fixed body, never Boot's {@code /error}. */
-	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
+			HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class})
 	public ResponseEntity<Map<String, String>> handleMalformedRequest(Exception e) {
 		log.debug("Back-channel token-refreshed rejected: malformed request ({})", e.getClass().getSimpleName());
 		return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(Map.of(

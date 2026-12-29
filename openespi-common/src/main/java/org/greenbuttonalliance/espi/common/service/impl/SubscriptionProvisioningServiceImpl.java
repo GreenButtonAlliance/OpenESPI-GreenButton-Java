@@ -173,7 +173,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 			throw new IllegalArgumentException(
 					"correlation_id is already bound to another grant");
 		}
-		existing.extendExpiry(command.expiresAt());
+		// the atomic update, never a write of the loaded entity (a concurrent revoke must not be overwritten)
+		authorizationRepository.extendCustomerGrantExpiry(command.correlationId(),
+				clampToTerm(command.expiresAt(), stored).toEpochMilli());
 		UUID resourceSubscriptionId = EspiBatchUri.subscriptionId(existing.getResourceURI())
 				.map(UUID::fromString).orElse(null);
 		UUID customerSubscriptionId = existing.getSubscriptions().stream()
@@ -212,8 +214,22 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 			log.debug("Token refresh not recorded: authorization {} is not a live customer grant", grant.getId());
 			return false;
 		}
-		grant.extendExpiry(expiresAt);
-		return true;
+		// one statement that writes only expires_in: the loaded entity is never changed, so it is never flushed
+		// over a revoke committed meanwhile (the update itself requires ACTIVE)
+		return authorizationRepository.extendCustomerGrantExpiry(correlationId,
+				clampToTerm(expiresAt, grant.getAuthorizedPeriod()).toEpochMilli()) > 0;
+	}
+
+	/**
+	 * Defence in depth (#415): the AS already caps a token at the term's end, so a later {@code expires_at} is
+	 * stored as the end instead. Never a refusal. No end (duration 0) clamps nothing.
+	 */
+	private static Instant clampToTerm(Instant expiresAt, DateTimeInterval term) {
+		if (term == null || term.getStart() == null || term.getDuration() == null || term.getDuration() <= 0) {
+			return expiresAt;
+		}
+		Instant end = Instant.ofEpochSecond(term.getStart() + term.getDuration());
+		return expiresAt.isAfter(end) ? end : expiresAt;
 	}
 
 	private void validate(SubscriptionProvisionCommand command) {
@@ -284,7 +300,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		authorization.setCorrelationId(command.correlationId());
 		authorization.setAuthorizedPeriod(new DateTimeInterval(
 				command.authorizedPeriod().getDuration(), command.authorizedPeriod().getStart()));
-		authorization.extendExpiry(command.expiresAt());
+		authorization.extendExpiry(clampToTerm(command.expiresAt(), authorization.getAuthorizedPeriod()));
 		if (includesPii) {
 			// Build the canonical ESPI Batch/RetailCustomer URI from the retail-customer id DC already
 			// holds (#160). DC owns this value end-to-end; it is never round-tripped through the AS.

@@ -528,7 +528,7 @@ class SubscriptionProvisioningServiceImplTest {
 	}
 
 	@Test
-	void aReplayWithALaterExpiryMovesItAndAnEarlierOneDoesNot() {
+	void aReplayExtendsTheExpiryThroughTheAtomicUpdateAndNeverWritesTheLoadedEntity() {
 		UUID upId = stubUsagePoint(customer);
 		stubGrantParties();
 		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
@@ -537,11 +537,36 @@ class SubscriptionProvisioningServiceImplTest {
 
 		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
 				new DateTimeInterval(31_536_000L, TERM_START), EXPIRES_AT.plusSeconds(3600)));
-		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+
+		org.mockito.Mockito.verify(authorizationRepository).extendCustomerGrantExpiry(CORRELATION_ID,
+				EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void aReplayWithAnExpiryBeyondTheTermIsClampedToTheTermsEnd() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
+		AuthorizationEntity persisted = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(persisted));
 
 		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
-				new DateTimeInterval(31_536_000L, TERM_START), EXPIRES_AT.minusSeconds(3600)));
-		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+				new DateTimeInterval(31_536_000L, TERM_START), Instant.ofEpochSecond(TERM_START + 40_000_000L)));
+
+		org.mockito.Mockito.verify(authorizationRepository).extendCustomerGrantExpiry(CORRELATION_ID,
+				(TERM_START + 31_536_000L) * 1000L);
+	}
+
+	@Test
+	void aNewGrantWithAnExpiryBeyondTheTermIsStoredClampedToTheTermsEnd() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(31_536_000L, TERM_START), Instant.ofEpochSecond(TERM_START + 40_000_000L)));
+
+		assertThat(captureSavedAuthorization().getExpiresIn()).isEqualTo((TERM_START + 31_536_000L) * 1000L);
 	}
 
 	@Test
@@ -573,23 +598,40 @@ class SubscriptionProvisioningServiceImplTest {
 	}
 
 	@Test
-	void recordTokenRefresh_ofALiveGrant_movesTheExpiryLaterAndReturnsTrue() {
+	void recordTokenRefresh_ofALiveGrant_usesTheAtomicUpdateAndNeverWritesTheLoadedEntity() {
 		AuthorizationEntity grant = provisionedGrant();
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(1);
 
 		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW);
 
 		assertThat(recorded).isTrue();
-		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+		org.mockito.Mockito.verify(authorizationRepository).extendCustomerGrantExpiry(CORRELATION_ID,
+				EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli()); // the entity is not touched
 	}
 
 	@Test
-	void recordTokenRefresh_withAnEarlierExpiry_keepsTheLaterOneButStillReturnsTrue() {
-		AuthorizationEntity grant = provisionedGrant();
+	void recordTokenRefresh_whenTheUpdateFindsNoLiveGrant_returnsFalse() {
+		provisionedGrant(); // revoked between the read and the update
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(0);
 
-		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.minusSeconds(3600), REFRESH_NOW);
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW)).isFalse();
+	}
+
+	@Test
+	void recordTokenRefresh_withAnExpiryBeyondTheTerm_isClampedToTheTermsEndNotRefused() {
+		provisionedGrant();
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(1);
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID,
+				Instant.ofEpochSecond(TERM_START + 40_000_000L), REFRESH_NOW);
 
 		assertThat(recorded).isTrue();
-		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+		org.mockito.Mockito.verify(authorizationRepository).extendCustomerGrantExpiry(CORRELATION_ID,
+				(TERM_START + 31_536_000L) * 1000L);
 	}
 
 	@Test
@@ -630,6 +672,8 @@ class SubscriptionProvisioningServiceImplTest {
 		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), afterTheTerm)).isFalse();
 		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), beforeTheTerm)).isFalse();
 		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong());
 	}
 
 	@Test
@@ -641,11 +685,15 @@ class SubscriptionProvisioningServiceImplTest {
 		AuthorizationEntity grant = captureSavedAuthorization();
 		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(grant));
 
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(1);
+
 		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600),
 				Instant.ofEpochSecond(TERM_START + 400_000_000L));
 
 		assertThat(recorded).isTrue();
-		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+		org.mockito.Mockito.verify(authorizationRepository).extendCustomerGrantExpiry(CORRELATION_ID,
+				EXPIRES_AT.plusSeconds(3600).toEpochMilli()); // no end: nothing to clamp to
 	}
 
 	private UUID stubUsagePoint(RetailCustomerEntity owner) {
