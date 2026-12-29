@@ -28,6 +28,8 @@ import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
 
+import java.time.Instant;
+
 /**
  * MapStruct mapper for converting between AuthorizationEntity and AuthorizationDto.
  *
@@ -53,7 +55,7 @@ public interface AuthorizationMapper {
     // XSD-compliant fields
     @Mapping(target = "authorizedPeriod", source = "authorizedPeriod")
     @Mapping(target = "publishedPeriod", source = "publishedPeriod")
-    @Mapping(target = "status", expression = "java(espiStatusCode(entity))") // reads the expiry too
+    @Mapping(target = "status", expression = "java(espiStatusCode(entity))") // reads the term or the expiry too
     @Mapping(target = "expiresIn", source = "expiresIn", qualifiedByName = "epochMillisToSeconds")
     @Mapping(target = "grantType", source = "grantType")
     @Mapping(target = "scope", source = "scope")
@@ -116,10 +118,18 @@ public interface AuthorizationMapper {
     short ESPI_DENIED = 2;
 
     /**
-     * The ESPI code of an Authorization (#412). An expired one exports as Revoked, the Authorization no longer
-     * being valid; its past {@code expires_at} tells a Third Party why (owner, 2026-12-10). That covers a stored
-     * EXPIRED and an ACTIVE one whose {@code expiresIn} has passed, since nothing stores EXPIRED when a grant
-     * lapses. PENDING has no code: a PENDING Authorization is not a granted one and is never exported.
+     * The ESPI code of an Authorization (#412, #415). A stored REVOKED or EXPIRED exports as Revoked. For an ACTIVE
+     * one the rule depends on whose Authorization it is:
+     * <ul>
+     *   <li>A customer grant (with a RetailCustomer) is Active while it is inside its term
+     *       ({@link AuthorizationEntity#insideTerm}) and Revoked outside it or with no term (owner, 2026-12-29). Its
+     *       {@code expiresIn} is only the current access token's (short) expiry, refreshed by the AS, so a grant
+     *       between refreshes is still Active.</li>
+     *   <li>A client access token Authorization (no RetailCustomer) exports as Revoked once its {@code expiresIn}
+     *       has passed, the Authorization no longer being valid; its past {@code expires_at} tells a Third Party
+     *       why (owner, 2026-12-10, #412). Nothing stores EXPIRED when it lapses.</li>
+     * </ul>
+     * PENDING has no code: a PENDING Authorization is not a granted one and is never exported.
      */
     @Named("espiStatusCode")
     default Short espiStatusCode(AuthorizationEntity authorization) {
@@ -128,10 +138,18 @@ public interface AuthorizationMapper {
             return null;
         }
         return switch (status) {
-            case AuthorizationEntity.STATUS_ACTIVE -> authorization.isExpired() ? ESPI_REVOKED : ESPI_ACTIVE;
+            case AuthorizationEntity.STATUS_ACTIVE -> activeCode(authorization);
             case AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity.STATUS_EXPIRED -> ESPI_REVOKED;
             default -> throw new IllegalArgumentException("Authorization status has no ESPI AuthorizationStatus code");
         };
+    }
+
+    /** The ESPI code of an ACTIVE Authorization: by its term for a customer grant, by its expiry otherwise. */
+    private static short activeCode(AuthorizationEntity authorization) {
+        boolean valid = authorization.getRetailCustomer() != null
+                ? authorization.insideTerm(Instant.now())
+                : !authorization.isExpired();
+        return valid ? ESPI_ACTIVE : ESPI_REVOKED;
     }
 
     /** The stored status of an ESPI code (#412). Denied is stored as REVOKED: neither grants access. */

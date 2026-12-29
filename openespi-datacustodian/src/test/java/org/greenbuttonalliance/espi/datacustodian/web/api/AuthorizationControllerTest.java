@@ -307,6 +307,54 @@ class AuthorizationControllerTest {
 		@Autowired private UsagePointRepository usagePointRepository;
 
 		@Test
+		@DisplayName("entry between refreshes (access token lapsed, inside the term): status 1 (Active), still valid ESPI")
+		void entryBetweenRefreshesIsActive() throws Exception {
+			long start = Instant.now().getEpochSecond() - 60;
+			UUID id = provisionGrant("authz-export-415-between", start, Instant.now().plusSeconds(3_600));
+			AuthorizationEntity grant = authorizationRepository.findById(id).orElseThrow();
+			long lapsed = Instant.now().minusSeconds(120).truncatedTo(ChronoUnit.SECONDS).toEpochMilli();
+			grant.setExpiresIn(lapsed);
+			authorizationRepository.saveAndFlush(grant);
+
+			String xml = mockMvc.perform(get("/espi/1_1/resource/Authorization/" + id)
+							.with(opaqueToken().authorities(new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))))
+					.andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString();
+
+			assertThat(xml).contains("<espi:status>1</espi:status>",
+					"<espi:expires_at>" + lapsed / 1000 + "</espi:expires_at>");
+			EspiXmlSchemaValidator.Result validation = EspiXmlSchemaValidator.instance().validate(xml);
+			assertThat(validation.issues())
+					.as(String.join("\n", EspiXmlSchemaValidator.describe(validation)))
+					.filteredOn(issue -> issue.severity() != EspiXmlSchemaValidator.Severity.WARNING)
+					.isEmpty();
+		}
+
+		/** A customer grant provisioned through the back-channel service, a 1-year term from {@code start}. */
+		private UUID provisionGrant(String correlationId, long start, Instant expiresAt) {
+			ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
+			application.setClientId(CUSTOMER_CLIENT);
+			application.setDataCustodianId("data_custodian");
+			application.setGrantTypes(new HashSet<>(Set.of(GrantType.AUTHORIZATION_CODE)));
+			applicationInformationRepository.saveAndFlush(application);
+			RetailCustomerEntity customer = retailCustomerFactory.customer("authz-party-415", "authz415",
+					"Sample", "Customer", "authz415@example.com");
+			customer.setPassword("not-used");
+			customer.setEnabled(Boolean.TRUE);
+			customer = retailCustomerRepository.save(customer);
+			UsagePointEntity usagePoint = new UsagePointEntity();
+			usagePoint.setId(POINT);
+			usagePoint.setDescription("Authorization export test service");
+			usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
+			usagePoint.setRetailCustomer(customer);
+			usagePointRepository.saveAndFlush(usagePoint);
+			return subscriptionProvisioning.provisionFromGrant(new SubscriptionProvisionCommand(
+					correlationId, CUSTOMER_CLIENT, "FB=1_3_4_5_15;IntervalDuration=3600;BlockDuration=daily",
+					customer.getId(), List.of(POINT), new DateTimeInterval(31_536_000L, start), expiresAt))
+					.authorizationId();
+		}
+
+		@Test
 		@DisplayName("entry: valid ESPI with authorizedPeriod and expires_at in epoch seconds, status 1 (Active)")
 		void entryIsValidEspiWithTermAndExpiry() throws Exception {
 			ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
