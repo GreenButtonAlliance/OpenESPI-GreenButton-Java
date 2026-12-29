@@ -89,6 +89,20 @@ public final class UsageFunctionBlockAuthorities {
 		return kinds;
 	}
 
+	/**
+	 * The same for a set of Function Block ids, such as a stored grant's parsed scope (#256): the token path above
+	 * and a stored grant use one rule.
+	 */
+	public static Set<ServiceKind> serviceKinds(Set<Integer> functionBlocks) {
+		Set<ServiceKind> kinds = EnumSet.noneOf(ServiceKind.class);
+		for (Integer fb : functionBlocks) {
+			if (fb != null && SERVICE_COMMODITY.contains("FB_" + fb)) {
+				FunctionBlock.serviceKindOf(fb).ifPresent(kinds::add);
+			}
+		}
+		return kinds;
+	}
+
 	private static List<String> authorities(Set<Integer> fbIds) {
 		return fbIds.stream().sorted().map(id -> "FB_" + id).toList();
 	}

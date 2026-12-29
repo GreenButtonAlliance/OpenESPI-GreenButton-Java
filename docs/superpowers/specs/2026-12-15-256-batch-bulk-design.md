@@ -2,7 +2,7 @@
 
 **Issue:** #256
 **Date:** 2026-12-15
-**Status:** design, awaiting owner approval. Owner decisions: a customer is in a Bulk only when their
+**Status:** approved (PR #426, 2026-12-28); implemented on `feature/256-batch-bulk-api`. Owner decisions: a customer is in a Bulk only when their
 Authorization grants FB_35 (2026-12-15); build on the `Batch/Subscription` feed builder (2026-12-15); a
 token reads only the Bulk ids in its own URIs (2026-12-15).
 
@@ -137,8 +137,9 @@ string holds what was granted. No seed has an FB_35 or FB_67 customer today; tes
   id only), never `Grants.all()`.
 - **Links:** each entry's `related` links name only what that customer's Reader may read, as today.
 - **Admin feed only:** each customer's part starts with that grant's `Authorization` entry, built as
-  `GET Authorization/{id}` builds it (the ESPI Authorization resource; its links name the Third Party's
-  ApplicationInformation).
+  `GET Authorization/{id}` builds it (the ESPI Authorization resource: its scope, status and URIs). The Third
+  Party is the Bulk's own, the same for every part; the Authorization resource has no link to its
+  ApplicationInformation.
 - **Feed:** `usageExportService.buildFeedOf(feedHref, "Bulk", "Green Button Bulk Feed", entries)`; the feed
   self link is the request URL with its query, so the feed id is v5 of it, as `Batch/Subscription`.
 - **Order:** customers by Authorization id, then each Subscription's entries in today's order. Empty

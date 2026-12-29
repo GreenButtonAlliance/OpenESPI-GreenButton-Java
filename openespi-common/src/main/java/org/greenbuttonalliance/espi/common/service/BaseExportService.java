@@ -341,6 +341,15 @@ public abstract class BaseExportService {
         return buildEntry(feedEntry(Objects.requireNonNull(feedHref, "feedHref"), entity, toContent));
     }
 
+    /**
+     * The entry {@link #buildFeed(String, String, List, Function)} writes for a resource of the feed at
+     * {@code feedHref}, to place in a feed of mixed resources ({@link #buildFeedOf(String, String, String, List)}).
+     */
+    public <E extends IdentifiedObject> FeedEntry feedEntryOf(String feedHref, E entity,
+                                                              Function<? super E, ?> toContent) {
+        return feedEntry(Objects.requireNonNull(feedHref, "feedHref"), entity, toContent);
+    }
+
     /** A resource's entry in the feed at {@code feedHref}: stored self/up links if absolute, else derived. */
     private static <E extends IdentifiedObject> FeedEntry feedEntry(String feedHref, E entity,
                                                                     Function<? super E, ?> toContent) {

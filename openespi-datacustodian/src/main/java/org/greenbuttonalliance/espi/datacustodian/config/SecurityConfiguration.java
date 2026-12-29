@@ -230,10 +230,15 @@ public class SecurityConfiguration {
                 // --- Batch/RetailCustomer (#313): FB_51, or admin. Before the usage rule's Batch/**. ---
                 .requestMatchers(HttpMethod.GET, shapes(RESOURCE + "/Batch/RetailCustomer"))
                     .access(customerSubscription)
+                // --- Batch/Bulk (#256): a Third Party's client access token, or admin; never a customer token, the
+                // registration access token or ThirdParty_Admin_Access alone. Before the usage rule's Batch/**.
+                // Which Bulk ids, and whose data, BulkAccess decides. ---
+                .requestMatchers(HttpMethod.GET, shapes(RESOURCE + "/Batch/Bulk")).access(adminOrClientAccessToken)
                 // Nothing is served below a Batch id: a deeper path is admin only, not open on the Batch's FBs.
                 .requestMatchers(HttpMethod.GET,
                     RESOURCE + "/Batch/Subscription/**",
-                    RESOURCE + "/Batch/RetailCustomer/**").access(admin)
+                    RESOURCE + "/Batch/RetailCustomer/**",
+                    RESOURCE + "/Batch/Bulk/**").access(admin)
 
                 // --- Usage data (GET, read-only) : FB_4 + commodity, or admin ---
                 .requestMatchers(HttpMethod.GET,

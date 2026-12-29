@@ -35,7 +35,9 @@ import org.greenbuttonalliance.espi.common.repositories.usage.ReadingTypeReposit
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsageSummaryRepository;
+import org.greenbuttonalliance.espi.common.domain.usage.enums.ServiceKind;
 import org.greenbuttonalliance.espi.common.scope.EspiResource;
+import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.scope.ResourceFbPolicy;
 import org.greenbuttonalliance.espi.datacustodian.config.GrantedFunctionBlocks;
 import org.greenbuttonalliance.espi.datacustodian.config.UsageFunctionBlockAuthorities;
@@ -129,12 +131,39 @@ public class SubscriptionAccess {
 		} catch (IllegalArgumentException ex) {
 			throw new AccessDeniedException("Unreadable ESPI scope");
 		}
-		Set<Integer> fbs = GrantedFunctionBlocks.of(authentication);
-		return new Grants(
-				UsageFunctionBlockAuthorities.serviceKinds(authentication),
+		return grants(UsageFunctionBlockAuthorities.serviceKinds(authentication),
+				GrantedFunctionBlocks.of(authentication), historyLength);
+	}
+
+	/**
+	 * What a stored customer grant releases (#256: each member of a Bulk), by the same rule as its token: the
+	 * UsagePoints its commodity Function Blocks cover, the summaries its summary Function Blocks grant, no further
+	 * back than its HistoryLength. Never {@link Grants#all()}.
+	 */
+	public Grants grants(EspiScope scope) {
+		return grants(UsageFunctionBlockAuthorities.serviceKinds(scope.functionBlocks()), scope.functionBlocks(),
+				ScopeResolver.historyLengthSeconds(List.of(scope)).orElse(null));
+	}
+
+	private Grants grants(Set<ServiceKind> serviceKinds, Set<Integer> fbs, Long historyLength) {
+		return new Grants(serviceKinds,
 				policy.isAuthorized(EspiResource.USAGE_SUMMARY, fbs),
 				policy.isAuthorized(EspiResource.ELECTRIC_POWER_QUALITY_SUMMARY, fbs),
 				historyLength);
+	}
+
+	/**
+	 * The reader of one stored customer grant (#256: a member of a Bulk): the rows of its Subscription that its
+	 * {@code grants} release, exactly as that customer's own token reads them.
+	 *
+	 * @throws IllegalArgumentException for a Subscription with no RetailCustomer (a Bulk Subscription), which is
+	 *                                  no customer's grant; null arguments are refused too
+	 */
+	public Reader reader(SubscriptionEntity subscription, Grants grants) {
+		if (subscription == null || subscription.getRetailCustomer() == null || grants == null) {
+			throw new IllegalArgumentException("a customer Subscription and its grants are required");
+		}
+		return new Reader(subscription, grants, clock.instant());
 	}
 
 	/** 403 unless the caller is the DataCustodian admin: for the customer (PII) root resources (#291). */

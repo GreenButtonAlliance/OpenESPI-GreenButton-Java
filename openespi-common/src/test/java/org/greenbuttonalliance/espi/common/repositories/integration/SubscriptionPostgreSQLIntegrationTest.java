@@ -25,7 +25,9 @@ import org.greenbuttonalliance.espi.common.domain.usage.SubscriptionEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
+import org.greenbuttonalliance.espi.common.test.BulkCandidatesScenario;
 import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,16 @@ class SubscriptionPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegratio
 
     @Autowired
     private ApplicationInformationRepository applicationInformationRepository;
+
+    @Autowired
+    private RetailCustomerRepository retailCustomerRepository;
+
+    @Test
+    @DisplayName("Should select a Bulk's candidates: the application's ACTIVE customer grants only (#256)")
+    void shouldSelectBulkCandidates() {
+        BulkCandidatesScenario.verify(authorizationRepository, applicationInformationRepository,
+                retailCustomerRepository, entityManager);
+    }
 
     @Test
     @DisplayName("Should save a Bulk subscription without a retail customer")

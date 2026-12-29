@@ -48,9 +48,10 @@ import java.util.UUID;
  * <ol>
  *   <li>DataCustodian admin authority → {@link ResourceScope#unfiltered()} (unfiltered).</li>
  *   <li>Token {@code resourceURI} or {@code customerResourceURI} = {@code …/Batch/Bulk/{id}} → {@link
- *       ResourceScope#denied()}. A Third Party client access token carries Bulk URIs (#202); what a Bulk token
- *       reads is defined with #256, and until then it reads no row, so wiring this resolver into a controller can
- *       never hand a Third Party every customer's data.</li>
+ *       ResourceScope#denied()}. A Third Party client access token carries Bulk URIs (#202); it reads usage data
+ *       only through {@code Batch/Bulk/{bulkId}} (#256, {@link #bulkIds}), one customer at a time under each
+ *       customer's own grant, so wiring this resolver into a controller can never hand a Third Party every
+ *       customer's data.</li>
  *   <li>Token {@code resourceURI} = {@code …/Batch/Subscription/{id}} → the subscription's granted
  *       UsagePoint ids (energy scope), parsed via {@link EspiBatchUri} and loaded from the DC's own
  *       store ({@link SubscriptionRepository#findUsagePointIdsBySubscriptionId}). Read by
@@ -95,7 +96,7 @@ public class ScopeResolver {
 
         String resourceUri = stringAttribute(principal, "resourceURI");
         String customerResourceUri = stringAttribute(principal, "customerResourceURI");
-        // A Bulk token reads nothing until #256 defines what it may read: fail closed (#202).
+        // A Bulk token reads no resource through this scope: only Batch/Bulk (#256), per customer grant. Fail closed.
         if (isBulk(resourceUri) || isBulk(customerResourceUri)) {
             return ResourceScope.denied();
         }
@@ -152,6 +153,29 @@ public class ScopeResolver {
     }
 
     /**
+     * The Bulk ids a Third Party's client access token may read with {@code Batch/Bulk/{bulkId}} (#256): those of
+     * its own introspected {@code resourceURI} (energy Bulk) and {@code customerResourceURI} (Retail Customer Bulk),
+     * and no other, so a token never reads a Bulk id it was not issued, not even another of the same Third
+     * Party's. Empty for any other token, the DataCustodian admin included (it is not bound to a token's URIs).
+     * What a Bulk id grants is then checked in the DC's own database ({@code BulkAccess}).
+     */
+    public Set<UUID> bulkIds(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || !hasAuthority(authentication, EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN)
+                || !(authentication.getPrincipal() instanceof OAuth2AuthenticatedPrincipal principal)) {
+            return Set.of();
+        }
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (String name : List.of("resourceURI", "customerResourceURI")) {
+            String uri = stringAttribute(principal, name);
+            if (uri != null) {
+                EspiBatchUri.bulkId(uri).flatMap(ScopeResolver::parseUuid).ifPresent(ids::add);
+            }
+        }
+        return Set.copyOf(ids);
+    }
+
+    /**
      * Every ESPI scope of the token (each {@code FB=...} scope string, with its {@code HistoryLength} and other
      * terms), except the client access token scopes ({@link ClientAccessTokenScope}: {@code FB=34_35},
      * {@code FB=66_67}, {@code FB=34_35_66_67}), which are never customer scopes; empty for a token without one.
@@ -186,7 +210,15 @@ public class ScopeResolver {
      * @throws IllegalArgumentException if an FB scope does not parse (see {@link #espiScopes})
      */
     public Optional<Long> historyLengthSeconds(Authentication authentication) {
-        return espiScopes(authentication).stream()
+        return historyLengthSeconds(espiScopes(authentication));
+    }
+
+    /**
+     * The same rule for parsed scopes, such as a stored grant's scope (#256): the shortest {@code HistoryLength}
+     * among the scopes that grant a usage-data Function Block.
+     */
+    public static Optional<Long> historyLengthSeconds(Collection<EspiScope> scopes) {
+        return scopes.stream()
                 .filter(scope -> scope.functionBlocks().stream()
                         .anyMatch(fb -> UsageFunctionBlockAuthorities.USAGE_DATA.contains("FB_" + fb)))
                 .map(EspiScope::historyLength)
