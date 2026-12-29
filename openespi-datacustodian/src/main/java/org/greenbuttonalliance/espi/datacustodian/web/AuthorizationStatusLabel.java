@@ -24,10 +24,11 @@ import java.time.Instant;
  * The status label the portal pages show for an Authorization: REVOKED, EXPIRED, ACTIVE or PENDING. One rule for the
  * customer's page ({@code CustomerAuthorizationController}) and the custodian's ({@code OAuthTokenController}).
  *
- * <p>A customer grant (with a RetailCustomer) that is ACTIVE is shown ACTIVE only while it is live
- * ({@link AuthorizationEntity#isLive}, #415: inside its term and its access token's expiry not passed), else EXPIRED,
- * so a grant whose term has ended, or that has no term, is never shown ACTIVE. A client access token's Authorization
- * (#202) has no term and keeps the expiry rule alone.</p>
+ * <p>A customer grant (with a RetailCustomer) that is ACTIVE is shown ACTIVE while it is live
+ * ({@link AuthorizationEntity#isLiveCustomerGrant}, #415: inside its term), else EXPIRED, so a grant whose term has
+ * ended, or that has no term, is never shown ACTIVE. Its access token's expiry decides nothing (owner ruling A′,
+ * 2026-12-29): a grant between refreshes is ACTIVE. A client access token's Authorization (#202) has no term and keeps
+ * the expiry rule alone.</p>
  */
 public final class AuthorizationStatusLabel {
 
@@ -50,7 +51,7 @@ public final class AuthorizationStatusLabel {
 		}
 		boolean active = AuthorizationEntity.STATUS_ACTIVE.equals(status);
 		if (active && authorization.getRetailCustomer() != null) {
-			return authorization.isLive(now) ? ACTIVE : EXPIRED;
+			return authorization.isLiveCustomerGrant(now) ? ACTIVE : EXPIRED;
 		}
 		Long expiresIn = authorization.getExpiresIn();
 		if (expiresIn != null && now.toEpochMilli() > expiresIn) {
@@ -62,8 +63,9 @@ public final class AuthorizationStatusLabel {
 	/**
 	 * Whether the grant is over, so the customer's page offers no revoke (#415). From the stored state, never from
 	 * the label: stored REVOKED or EXPIRED, or outside its term ({@link AuthorizationEntity#insideTerm}, which
-	 * includes "no term"). A grant ACTIVE and inside its term whose last access token has lapsed between refreshes
-	 * shows EXPIRED but keeps its revoke button: its refresh token may still mint a new one.
+	 * includes "no term"). For an ACTIVE grant this is exactly "not {@link AuthorizationEntity#isLiveCustomerGrant}
+	 * live": a grant inside its term whose last access token has lapsed between refreshes is ACTIVE and keeps its
+	 * revoke button, its refresh token living for the term.
 	 */
 	public static boolean terminal(AuthorizationEntity authorization, Instant now) {
 		String status = authorization.getStatus();

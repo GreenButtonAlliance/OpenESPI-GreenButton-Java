@@ -178,9 +178,10 @@ public class SubscriptionAccess {
 
 	/**
 	 * The reader for this request: the admin, or a customer access token's own subscription. 403 for any other
-	 * token, for a token whose subscription the DC does not hold, and (#415) for a token whose grant is not ACTIVE
-	 * (revoked at the DC) or is outside its term ({@link AuthorizationEntity#insideTerm}: after the term's end, before
-	 * its start, or with no term at all), even while introspection still says the token is active. The stored
+	 * token, for a token whose subscription the DC does not hold, and (#415) for a token whose grant is not live
+	 * ({@link AuthorizationEntity#isLiveCustomerGrant}: not ACTIVE, i.e. revoked at the DC, or outside its term: after
+	 * the term's end, before its start, or with no term at all), even while introspection still says the token is
+	 * active. The stored
 	 * access-token expiry is not checked here: introspection already refuses an expired token, and comparing it
 	 * again would only add an AS/DC clock-skew failure in a token's last seconds.
 	 */
@@ -193,7 +194,7 @@ public class SubscriptionAccess {
 				.flatMap(subscriptionRepository::findById)
 				.orElseThrow(() -> new AccessDeniedException("No subscription for this token"));
 		AuthorizationEntity grant = subscription.getAuthorization();
-		if (grant == null || !AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus()) || !grant.insideTerm(now)) {
+		if (grant == null || !grant.isLiveCustomerGrant(now)) {
 			// The same refusal as any other: the client learns nothing about the grant's status or term
 			throw new AccessDeniedException("No subscription for this token");
 		}

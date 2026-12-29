@@ -171,6 +171,8 @@ class BatchBulkIntegrationTest {
 				point(POINT_REVOKED, ServiceCategory.ELECTRICITY));
 		AuthorizationEntity expired = grant(GRANT_EXPIRED, tp1, "FB=1_3_4_5_35", AuthorizationEntity.STATUS_ACTIVE,
 				point(POINT_EXPIRED, ServiceCategory.ELECTRICITY));
+		// expired by its term (A′: the token's expiry alone never ends a customer grant)
+		expired.setAuthorizedPeriod(new DateTimeInterval(DAY, now - 2 * DAY));
 		expired.setExpiresIn(System.currentTimeMillis() - 60_000L);
 		grant(GRANT_PENDING, tp1, "FB=1_3_4_5_35", AuthorizationEntity.STATUS_PENDING,
 				point(POINT_PENDING, ServiceCategory.ELECTRICITY));
@@ -415,8 +417,8 @@ class BatchBulkIntegrationTest {
 	}
 
 	/**
-	 * The live-grant rule (#415) on grants provisioned the way the back-channel provisions them: a member is ACTIVE,
-	 * inside its {@code authorizedPeriod} and its access token's expiry has not passed.
+	 * The live-grant rule (#415, owner ruling A′ 2026-12-29) on grants provisioned the way the back-channel provisions
+	 * them: a member is ACTIVE and inside its {@code authorizedPeriod}; its access token's expiry decides nothing.
 	 */
 	@Nested
 	@DisplayName("the live-grant rule (#415)")
@@ -437,23 +439,14 @@ class BatchBulkIntegrationTest {
 		}
 
 		@Test
-		@DisplayName("a passed expiry leaves it out; a refresh brings it back; an earlier expiry never moves it back")
-		void expiry_passed_then_refreshed() throws Exception {
-			provisioned(new DateTimeInterval(YEAR, now - 7_200), Instant.now().minusSeconds(60));
+		@DisplayName("a passed access-token expiry inside the term keeps it a member: a grant between refreshes is live (A′)")
+		void expiry_passed_inside_term_is_a_member() throws Exception {
+			UUID id = provisioned(new DateTimeInterval(YEAR, now - 7_200), Instant.now().minusSeconds(60));
 
 			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
-					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString());
-
-			assertThat(subscriptionProvisioning.recordTokenRefresh(CORRELATION_ID, Instant.now().plusSeconds(3_600),
-					Instant.now())).isTrue();
-			reload();
-			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
-
-			// a racing refresh that lost: its earlier expiry is not stored
-			assertThat(subscriptionProvisioning.recordTokenRefresh(CORRELATION_ID, Instant.now().minusSeconds(30),
-					Instant.now())).isTrue();
-			reload();
-			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
+					.contains(POINT_A.toString(), POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_PROVISIONED.toString(), "/Authorization/" + id);
 		}
 
 		@Test

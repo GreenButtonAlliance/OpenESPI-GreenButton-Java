@@ -121,10 +121,10 @@ public interface AuthorizationMapper {
      * The ESPI code of an Authorization (#412, #415). A stored REVOKED or EXPIRED exports as Revoked. For an ACTIVE
      * one the rule depends on whose Authorization it is:
      * <ul>
-     *   <li>A customer grant (with a RetailCustomer) is Active while it is inside its term
-     *       ({@link AuthorizationEntity#insideTerm}) and Revoked outside it or with no term (owner, 2026-12-29). Its
-     *       {@code expiresIn} is only the current access token's (short) expiry, refreshed by the AS, so a grant
-     *       between refreshes is still Active.</li>
+     *   <li>A customer grant (with a RetailCustomer) is Active while it is live
+     *       ({@link AuthorizationEntity#isLiveCustomerGrant}: ACTIVE and inside its term) and Revoked outside its
+     *       term or with no term (owner ruling A′, 2026-12-29). Its {@code expiresIn} is only the current access
+     *       token's (short) expiry, refreshed by the AS, so a grant between refreshes is still Active.</li>
      *   <li>A client access token Authorization (no RetailCustomer) exports as Revoked once its {@code expiresIn}
      *       has passed, the Authorization no longer being valid; its past {@code expires_at} tells a Third Party
      *       why (owner, 2026-12-10, #412). Nothing stores EXPIRED when it lapses.</li>
@@ -147,7 +147,7 @@ public interface AuthorizationMapper {
     /** The ESPI code of an ACTIVE Authorization: by its term for a customer grant, by its expiry otherwise. */
     private static short activeCode(AuthorizationEntity authorization) {
         boolean valid = authorization.getRetailCustomer() != null
-                ? authorization.insideTerm(Instant.now())
+                ? authorization.isLiveCustomerGrant(Instant.now())
                 : !authorization.isExpired();
         return valid ? ESPI_ACTIVE : ESPI_REVOKED;
     }

@@ -56,11 +56,11 @@ import java.util.UUID;
  * Bulk that passes the other checks. Anything else is empty (404), with no hint which check failed.</p>
  *
  * <p><b>The members</b> ({@link #members}): the application's live customer grants, by Authorization id. A grant is
- * live ({@link AuthorizationEntity#isLive}, #415) when it has a RetailCustomer, is ACTIVE, {@code now} lies inside
- * its {@code authorizedPeriod} (duration 0: no end) and the expiry of its latest access token, which the
- * back-channel records at provisioning and on every refresh, has not passed. It fails closed: a grant with no
- * {@code authorizedPeriod} (no term, which is not "no end") or no stored expiry is left out, since the DC could not
- * tell a grant that has ended at the AS from a live one. Each grant comes with its own Subscription
+ * live ({@link AuthorizationEntity#isLiveCustomerGrant}, #415) when it has a RetailCustomer, is ACTIVE and
+ * {@code now} lies inside its {@code authorizedPeriod} (duration 0: no end). The expiry of its latest access token
+ * decides nothing (owner ruling A′, 2026-12-29, RFC 6749 §1.5 / OAuth 2.1 §4.3): a grant between refreshes is live,
+ * its refresh token living for the term. It fails closed: a grant with no {@code authorizedPeriod} (no term, which is
+ * not "no end") is left out. Each grant comes with its own Subscription
  * ({@code subscriptionId(…, ENERGY)} or {@code (…, CUSTOMER)}). In the Third Party's view a grant is in only when its parsed scope grants the Bulk's
  * Function Block (FB_35 energy, FB_67 Retail Customer: parsed, never a substring match) and the Function Blocks
  * its own token needs for that Subscription ({@link ResourceFbPolicy#usageSubscription},
@@ -163,9 +163,9 @@ public class BulkAccess {
 		Instant now = clock.instant(); // one instant for every grant of this request
 		List<Member> members = new ArrayList<>();
 		for (AuthorizationEntity grant : authorizationRepository.findActiveCustomerGrants(applicationId)) {
-			// The live-grant rule (#415): ACTIVE, inside its term and its access token's expiry not passed. Fails
-			// closed: a grant with no term (no authorizedPeriod, not "no end") or no stored expiry is left out.
-			if (!grant.isLive(now)) {
+			// The live-grant rule (#415, A′): ACTIVE and inside its term; the access-token expiry decides nothing.
+			// Fails closed: a grant with no term (no authorizedPeriod, not "no end") is left out.
+			if (!grant.isLiveCustomerGrant(now)) {
 				continue;
 			}
 			EspiScope scope;

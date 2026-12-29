@@ -212,9 +212,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		}
 		AuthorizationEntity grant = found.get();
 		// one answer for every refusal (the caller learns nothing about which check failed)
-		if (grant.getRetailCustomer() == null
-				|| !AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus())
-				|| !grant.insideTerm(now)) {
+		if (grant.getRetailCustomer() == null || !grant.isLiveCustomerGrant(now)) {
 			log.debug("Token refresh not recorded: authorization {} is not a live customer grant", grant.getId());
 			return false;
 		}

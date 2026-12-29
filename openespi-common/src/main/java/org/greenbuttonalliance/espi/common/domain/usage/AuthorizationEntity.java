@@ -375,15 +375,21 @@ public class AuthorizationEntity extends IdentifiedObject implements Persistable
     }
 
     /**
-     * Whether this customer grant is live: ACTIVE, inside its term, and its access token not yet expired.
-     * {@code expiresIn} is epoch milliseconds; a missing value is not live.
+     * The one live-grant rule for a customer grant (#415): ACTIVE and inside its chosen term ({@link #insideTerm}:
+     * duration 0 = no end; no term = not live). Used by the Bulk members, the ESPI status code, the portal labels,
+     * row-level access and the token-refresh back-channel.
+     *
+     * <p>The access-token expiry ({@code expiresIn}) never decides it (owner ruling A′, 2026-12-29): per RFC 6749
+     * §1.5 and OAuth 2.1 §4.3, an expired access token with a valid refresh token is still a live grant, and the
+     * AS keeps a customer grant's refresh token for its whole term. {@code expiresIn} is informational only (still
+     * stored, refreshed and exported as {@code expires_at}). A client access token's Authorization (no
+     * RetailCustomer, no term) is not judged by this rule: see {@link #isActive}.</p>
      *
      * @param now the instant to test
-     * @return true if the grant allows access at {@code now}
+     * @return true if the customer grant allows access at {@code now}
      */
-    public boolean isLive(Instant now) {
-        return STATUS_ACTIVE.equals(status) && insideTerm(now)
-                && expiresIn != null && now.toEpochMilli() < expiresIn;
+    public boolean isLiveCustomerGrant(Instant now) {
+        return STATUS_ACTIVE.equals(status) && insideTerm(now);
     }
 
     /**

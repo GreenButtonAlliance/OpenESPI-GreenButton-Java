@@ -58,10 +58,11 @@ class CustomerAuthorizationViewTest {
 	}
 
 	@Test
-	void aGrantBetweenRefreshesShowsExpiredButStaysRevocable() {
+	void aGrantBetweenRefreshesIsActiveAndRevocable() {
+		// owner ruling A′ (2026-12-29): its access token lapsed, but its refresh token lives for the term
 		AuthorizationView view = CustomerAuthorizationController.toView(
 				customerGrant(current(), NOW.minusSeconds(60), AuthorizationEntity.STATUS_ACTIVE), NOW);
-		assertThat(view).returns("EXPIRED", AuthorizationView::status).returns(false, AuthorizationView::terminal);
+		assertThat(view).returns("ACTIVE", AuthorizationView::status).returns(false, AuthorizationView::terminal);
 	}
 
 	@Test

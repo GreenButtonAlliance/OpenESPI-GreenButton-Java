@@ -62,10 +62,29 @@ class AuthorizationStatusLabelTest {
 	}
 
 	@Test
-	void anActiveCustomerGrantWithNoStoredExpiryIsExpired() {
+	void anActiveCustomerGrantWithNoStoredExpiryInsideItsTermIsActive() {
 		AuthorizationEntity grant = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 60), null,
 				AuthorizationEntity.STATUS_ACTIVE);
-		assertThat(AuthorizationStatusLabel.of(grant, NOW)).isEqualTo("EXPIRED");
+		assertThat(AuthorizationStatusLabel.of(grant, NOW)).isEqualTo("ACTIVE");
+	}
+
+	@Test
+	void anActiveCustomerGrantBetweenRefreshesIsActiveAndNotTerminal() {
+		// owner ruling A′ (2026-12-29): its access token lapsed, its refresh token still live for the term
+		AuthorizationEntity grant = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 7_200),
+				NOW.minusSeconds(60), AuthorizationEntity.STATUS_ACTIVE);
+		assertThat(grant)
+				.returns("ACTIVE", g -> AuthorizationStatusLabel.of(g, NOW))
+				.returns(false, g -> AuthorizationStatusLabel.terminal(g, NOW));
+	}
+
+	@Test
+	void anActiveCustomerGrantOutsideItsTermIsExpiredAndTerminal() {
+		AuthorizationEntity grant = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 2 * YEAR),
+				NOW.minusSeconds(60), AuthorizationEntity.STATUS_ACTIVE);
+		assertThat(grant)
+				.returns("EXPIRED", g -> AuthorizationStatusLabel.of(g, NOW))
+				.returns(true, g -> AuthorizationStatusLabel.terminal(g, NOW));
 	}
 
 	@Test
