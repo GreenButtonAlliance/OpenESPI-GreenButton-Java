@@ -35,8 +35,9 @@ CREATE TABLE oauth2_authorization (
     oidc_id_token_metadata blob DEFAULT NULL,
     oidc_id_token_claims varchar(2000) DEFAULT NULL,
     refresh_token_value blob DEFAULT NULL,
-    refresh_token_issued_at timestamp DEFAULT NULL,
-    refresh_token_expires_at timestamp DEFAULT NULL,
+    -- DATETIME(6), not TIMESTAMP (which ends 2038-01-19): a customer refresh token now lives for the grant's term (#415)
+    refresh_token_issued_at DATETIME(6) DEFAULT NULL,
+    refresh_token_expires_at DATETIME(6) DEFAULT NULL,
     refresh_token_metadata blob DEFAULT NULL,
     user_code_value blob DEFAULT NULL,
     user_code_issued_at timestamp DEFAULT NULL,

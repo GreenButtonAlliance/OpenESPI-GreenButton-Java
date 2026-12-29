@@ -32,6 +32,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
+import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.settings.OAuth2TokenFormat;
@@ -522,6 +525,35 @@ class MySqlTestcontainersIntegrationTest {
             // Then
             assertThat(allClientIds.size()).isGreaterThanOrEqualTo(clientCount + 3); // + default clients
             assertThat(endTime - startTime).isLessThan(5000); // Should complete within 5 seconds
+        }
+    }
+
+    @Nested
+    @DisplayName("Refresh-token columns (#415)")
+    class RefreshTokenColumnTests {
+
+        @Test
+        @DisplayName("a refresh token expiring in 2100 (a long grant term) is saved and read back unchanged")
+        void refreshTokenAfter2038RoundTrips() {
+            RegisteredClient client = createEspiTestClient("test-refresh-2100", "Refresh 2100 Client");
+            clientRepository.save(client);
+            JdbcOAuth2AuthorizationService authorizations = new JdbcOAuth2AuthorizationService(jdbcTemplate, clientRepository);
+            Instant issuedAt = Instant.parse("2026-12-29T12:00:00Z");
+            Instant expiresAt = Instant.parse("2100-01-01T00:00:00Z"); // past TIMESTAMP's 2038-01-19 end
+            OAuth2Authorization authorization = OAuth2Authorization.withRegisteredClient(client)
+                    .id("test-refresh-2100-" + UUID.randomUUID())
+                    .principalName("customer")
+                    .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                    .refreshToken(new OAuth2RefreshToken("refresh-2100-" + UUID.randomUUID(), issuedAt, expiresAt))
+                    .build();
+
+            authorizations.save(authorization);
+
+            OAuth2Authorization stored = authorizations.findById(authorization.getId());
+            assertThat(stored).isNotNull().extracting(a -> a.getRefreshToken().getToken())
+                    .returns(authorization.getRefreshToken().getToken().getTokenValue(), OAuth2RefreshToken::getTokenValue)
+                    .returns(issuedAt, OAuth2RefreshToken::getIssuedAt)
+                    .returns(expiresAt, OAuth2RefreshToken::getExpiresAt);
         }
     }
 
