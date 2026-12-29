@@ -19,8 +19,10 @@ package org.greenbuttonalliance.espi.authserver.grant;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.handoff.HandoffTerm;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
@@ -29,7 +31,10 @@ import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -92,7 +97,38 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 
 	@Override
 	public void save(OAuth2Authorization authorization) {
-		delegate.save(maybeEnrich(authorization));
+		delegate.save(capRefreshToken(maybeEnrich(authorization)));
+	}
+
+	/**
+	 * #415: a refresh token never outlives the grant's term. When the authorization has a term with an end and
+	 * its refresh token expires after that end (or never), the refresh token is saved expiring at the end: same
+	 * value, issue time and metadata. Done here rather than in a token generator so every Spring Authorization
+	 * Server default generator and customizer (DPoP {@code cnf} binding included) stays in place. A term with no
+	 * end, an authorization with no term (a refresh on one is refused elsewhere), or a refresh token that already
+	 * ends by then is saved as it is, so a second save changes nothing.
+	 */
+	static OAuth2Authorization capRefreshToken(OAuth2Authorization authorization) {
+		OAuth2Authorization.Token<OAuth2RefreshToken> refreshToken = authorization.getRefreshToken();
+		if (refreshToken == null) {
+			return authorization;
+		}
+		Optional<Instant> end = GrantTerm.from(authorization).flatMap(GrantTerm::end);
+		OAuth2RefreshToken token = refreshToken.getToken();
+		if (end.isEmpty() || (token.getExpiresAt() != null && !token.getExpiresAt().isAfter(end.get()))) {
+			return authorization;
+		}
+		if (token.getIssuedAt() != null && !end.get().isAfter(token.getIssuedAt())) {
+			// The term ended before the refresh token was issued; the access token customizer refuses this exchange
+			// first, so this is only a guard. Refuse rather than save a refresh token that outlives the term.
+			throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
+					"The grant's term has ended", null));
+		}
+		Map<String, Object> metadata = refreshToken.getMetadata();
+		return OAuth2Authorization.from(authorization)
+				.token(new OAuth2RefreshToken(token.getTokenValue(), token.getIssuedAt(), end.get()),
+						m -> m.putAll(metadata))
+				.build();
 	}
 
 	@Override

@@ -104,7 +104,8 @@ class DataCustodianBackchannelClientTest {
 				.andExpect(method(org.springframework.http.HttpMethod.POST))
 				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
 				// AS consumer must emit exactly the shared request contract.
-				.andExpect(content().json(readContract("backchannel-subscription-request.json")))
+				// STRICT (#415): authorized_period and expires_at are part of the pinned contract.
+				.andExpect(content().json(readContract("backchannel-subscription-request.json"), JsonCompareMode.STRICT))
 				.andRespond(withStatus(HttpStatus.CREATED)
 						.contentType(MediaType.APPLICATION_JSON)
 						// ...and correctly parse the shared response contract.
@@ -113,7 +114,9 @@ class DataCustodianBackchannelClientTest {
 		BackchannelResponse response = client.provision(new BackchannelRequest(
 				"corr-7f3a1c20", "third_party",
 				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
-				RETAIL_CUSTOMER_ID, List.of(UP_1)));
+				RETAIL_CUSTOMER_ID, List.of(UP_1),
+				new BackchannelRequest.AuthorizedPeriod(1_801_476_000L, 31_536_000L),
+				Instant.parse("2027-02-01T11:00:00Z")));
 
 		assertThat(response)
 				.extracting(BackchannelResponse::authorizationId,
@@ -141,7 +144,7 @@ class DataCustodianBackchannelClientTest {
 								"""));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "", RETAIL_CUSTOMER_ID, List.of())))
+				new BackchannelRequest("c", "tp", "", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("400")
 				.hasMessageContaining("granted_scope is missing");
@@ -156,7 +159,7 @@ class DataCustodianBackchannelClientTest {
 						.body("{\"error\":\"internal\"}"));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("500");
 	}
@@ -168,7 +171,7 @@ class DataCustodianBackchannelClientTest {
 				.andRespond(withRawStatus(418).body("no coffee"));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("418");
 	}

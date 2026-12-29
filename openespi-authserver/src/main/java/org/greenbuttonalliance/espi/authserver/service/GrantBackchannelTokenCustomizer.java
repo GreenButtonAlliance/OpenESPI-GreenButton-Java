@@ -26,6 +26,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchan
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -34,6 +35,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenClaimsContext;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenClaimsSet;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.stereotype.Service;
 
@@ -67,6 +69,10 @@ import java.util.UUID;
  *   <li>If an {@code authorization_code} grant has no grant-context attributes, returns silently
  *       &mdash; it didn't go through the customer Authorization Screen, and shouldn't trigger
  *       back-channel provisioning.</li>
+ *   <li>#415: reads the grant's term ({@link GrantTerm#from}); a grant with no term fails closed with
+ *       {@code server_error} and no back-channel call. Caps the token's {@code exp} at the term end
+ *       (unchanged for a term with no end), and sends the term as {@code authorized_period} and that
+ *       expiry as {@code expires_at}. A refresh's access token is capped the same way.</li>
  *   <li>Calls {@link DataCustodianBackchannelClient#provision} synchronously.</li>
  *   <li>Writes the response URIs as claims on the {@link OAuth2TokenClaimsContext}. These flow
  *       into the persisted access token's claim set, so {@code /oauth2/introspect} returns them
@@ -103,6 +109,12 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 
 	private static final String NO_CLIENT_ACCESS_TOKEN_EXPIRY = "The client access token has no expiry";
 
+	private static final String NO_TERM = "The grant has no term";
+
+	private static final String TERM_ENDED = "The grant's term has ended";
+
+	private static final String NO_ACCESS_TOKEN_EXPIRY = "The access token has no expiry";
+
 	private static final String INCOMPLETE_CLIENT_AUTHORIZATION =
 			"The Data Custodian returned an incomplete client access token Authorization";
 
@@ -130,6 +142,12 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 			// create another Authorization/Subscription at the DC); carry the URIs over from the access
 			// token being replaced so the refresh response and introspection stay consistent.
 			copyClaimsFromPreviousAccessToken(context, authorization);
+			// #415: the new access token never outlives the term either. A refresh on an authorization with no
+			// term is refused before it gets here (Task 7); this only caps.
+			Optional<GrantTerm> term = GrantTerm.from(authorization);
+			if (term.isPresent()) {
+				capAtTermEnd(context, term.get());
+			}
 			return;
 		}
 		if (!AuthorizationGrantType.AUTHORIZATION_CODE.equals(grantType)) {
@@ -153,6 +171,18 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				GrantContextEnrichingAuthorizationService.ATTR_SELECTED_USAGE_POINT_IDS);
 
 		String clientId = context.getRegisteredClient().getClientId();
+
+		// #415: a customer grant without a term fails closed, before the Data Custodian is called. "No end"
+		// (duration 0) is a term; "no term" is not.
+		Optional<GrantTerm> grantTerm = GrantTerm.from(authorization);
+		if (grantTerm.isEmpty()) {
+			log.error("Grant has no term at code exchange for client={}, correlation_id={}; not provisioning",
+					clientId, correlationId);
+			throw serverError(NO_TERM);
+		}
+		GrantTerm term = grantTerm.get();
+		Instant expiresAt = capAtTermEnd(context, term);
+
 		List<UUID> selectedUps = GrantContextEnrichingAuthorizationService
 				.parseUuids(selectedUpsSerialized);
 
@@ -161,7 +191,9 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				clientId,
 				grantedScope,
 				retailCustomerId,
-				selectedUps);
+				selectedUps,
+				new BackchannelRequest.AuthorizedPeriod(term.start().getEpochSecond(), term.durationSeconds()),
+				expiresAt);
 
 		BackchannelResponse response;
 		try {
@@ -246,6 +278,30 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		if (retailCustomerBulk) {
 			claims.claim(CLAIM_CUSTOMER_RESOURCE_URI, response.customerResourceUri());
 		}
+	}
+
+	/**
+	 * #415: sets the access token's {@code exp} to the earlier of its own expiry and the end of the term, and
+	 * returns it. Fails closed with {@code server_error} when the token has no expiry, or when the term ended at
+	 * or before the token's issue (Spring could not build such a token, and it would be useless).
+	 */
+	private static Instant capAtTermEnd(OAuth2TokenClaimsContext context, GrantTerm term) {
+		var claims = context.getClaims();
+		OAuth2TokenClaimsSet current = claims.build();
+		Instant expiresAt = current.getExpiresAt();
+		if (expiresAt == null) {
+			log.error("Customer access token for client={} has no expiry", context.getRegisteredClient().getClientId());
+			throw serverError(NO_ACCESS_TOKEN_EXPIRY);
+		}
+		Instant capped = term.cap(expiresAt);
+		Instant issuedAt = current.getIssuedAt();
+		if (issuedAt != null && !capped.isAfter(issuedAt)) {
+			log.error("Grant term has ended before the access token for client={}",
+					context.getRegisteredClient().getClientId());
+			throw serverError(TERM_ENDED);
+		}
+		claims.expiresAt(capped);
+		return capped;
 	}
 
 	private static OAuth2AuthenticationException serverError(String description) {
