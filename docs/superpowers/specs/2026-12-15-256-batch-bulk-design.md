@@ -107,6 +107,11 @@ view. The back-channel does not carry one yet (#415), and a revocation or expiry
 DC (#429), so without it the DC cannot tell a grant that has ended from a live one. Until #415, real Bulks are
 empty.
 
+**Every grant is standalone (owner, 2026-12-29, #430).** A customer may hold several grants for one Third
+Party (for example one per premise). A later grant, broader or narrower, does not replace, narrow or otherwise
+affect an earlier one: each is a member on its own, trimmed by its own scope, until it is revoked or expires.
+There is no "newest grant wins" rule; a customer narrows access by revoking the earlier grant.
+
 For a Retail Customer Bulk, the same rule with **FB_67** in place of FB_35: the customer Authorizations of
 the same `ApplicationInformation` that have a RetailCustomer, are active, and grant FB_67 (parsed, never a
 substring match: `FB=167` must not match), and, for each, its customer Subscription (id
