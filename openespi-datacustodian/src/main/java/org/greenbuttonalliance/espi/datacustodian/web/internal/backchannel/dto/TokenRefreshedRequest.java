@@ -35,5 +35,5 @@ public record TokenRefreshedRequest(
 		@NotBlank @Size(max = 64) String correlationId,
 
 		@JsonProperty("expires_at")
-		@NotNull Instant expiresAt
+		@NotNull @NotAfterYear9999 Instant expiresAt
 ) {}

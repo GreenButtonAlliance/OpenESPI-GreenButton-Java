@@ -119,6 +119,28 @@ class TokenRefreshedControllerTest {
 	}
 
 	@Test
+	void anExpiryAfterYear9999IsTheFixed400AndNeverReachesTheService() throws Exception {
+		String body = mockMvc.perform(post(URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"correlation_id\": \"corr-7f3a1c20\", \"expires_at\": \"+1000000000-01-01T00:00:00Z\"}"))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(MAPPER.readTree(body)).isEqualTo(MAPPER.readTree(FIXED_400));
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	void theLastSecondOfYear9999IsAccepted() throws Exception {
+		when(provisioningService.recordTokenRefresh(any(), any(), any())).thenReturn(true);
+
+		mockMvc.perform(post(URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"correlation_id\": \"corr-7f3a1c20\", \"expires_at\": \"9999-12-31T23:59:59Z\"}"))
+				.andExpect(status().isNoContent());
+	}
+
+	@Test
 	void anUnsupportedContentTypeIsTheFixed400Body() throws Exception {
 		String body = mockMvc.perform(post(URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
 						.contentType(MediaType.TEXT_PLAIN).content(VALID_BODY))

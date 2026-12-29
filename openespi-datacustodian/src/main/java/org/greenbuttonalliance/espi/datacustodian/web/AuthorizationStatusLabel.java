@@ -58,4 +58,16 @@ public final class AuthorizationStatusLabel {
 		}
 		return active ? ACTIVE : PENDING;
 	}
+
+	/**
+	 * Whether the grant is over, so the customer's page offers no revoke (#415). From the stored state, never from
+	 * the label: stored REVOKED or EXPIRED, or outside its term ({@link AuthorizationEntity#insideTerm}, which
+	 * includes "no term"). A grant ACTIVE and inside its term whose last access token has lapsed between refreshes
+	 * shows EXPIRED but keeps its revoke button: its refresh token may still mint a new one.
+	 */
+	public static boolean terminal(AuthorizationEntity authorization, Instant now) {
+		String status = authorization.getStatus();
+		return AuthorizationEntity.STATUS_REVOKED.equals(status) || AuthorizationEntity.STATUS_EXPIRED.equals(status)
+				|| !authorization.insideTerm(now);
+	}
 }

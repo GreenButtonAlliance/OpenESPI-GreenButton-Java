@@ -79,8 +79,9 @@ import java.util.stream.Stream;
  *       commodity Function Blocks cover and their MeterReadings, IntervalBlocks and ReadingTypes; and the summaries of
  *       those UsagePoints, or of any UsagePoint in the subscription for a token with summary Function Blocks only.
  *       IntervalBlocks and summaries must be within the token's HistoryLength (their interval ends after now minus
- *       HistoryLength seconds), the same ceiling as {@code Batch/Subscription}. Only while its grant is inside
- *       its term (#415): outside it, or with no term, the token gets 403 whatever introspection says.</li>
+ *       HistoryLength seconds), the same ceiling as {@code Batch/Subscription}. Only while its grant is ACTIVE and
+ *       inside its term (#415): revoked, outside its term or with no term, the token gets 403 whatever
+ *       introspection says.</li>
  *   <li>Any other token (no subscription, a Third Party's client access token) gets 403.</li>
  * </ul>
  * A root collection holds the reader's rows; a root entry it may not read is 404, whether it exists or not.
@@ -177,9 +178,11 @@ public class SubscriptionAccess {
 
 	/**
 	 * The reader for this request: the admin, or a customer access token's own subscription. 403 for any other
-	 * token, for a token whose subscription the DC does not hold, and (#415) for a token whose grant is outside its
-	 * term ({@link AuthorizationEntity#insideTerm}): after the term's end, before its start, or with no term at all,
-	 * even while introspection still says the token is active.
+	 * token, for a token whose subscription the DC does not hold, and (#415) for a token whose grant is not ACTIVE
+	 * (revoked at the DC) or is outside its term ({@link AuthorizationEntity#insideTerm}: after the term's end, before
+	 * its start, or with no term at all), even while introspection still says the token is active. The stored
+	 * access-token expiry is not checked here: introspection already refuses an expired token, and comparing it
+	 * again would only add an AS/DC clock-skew failure in a token's last seconds.
 	 */
 	public Reader reader(Authentication authentication) {
 		Instant now = clock.instant();
@@ -190,8 +193,8 @@ public class SubscriptionAccess {
 				.flatMap(subscriptionRepository::findById)
 				.orElseThrow(() -> new AccessDeniedException("No subscription for this token"));
 		AuthorizationEntity grant = subscription.getAuthorization();
-		if (grant == null || !grant.insideTerm(now)) {
-			// The same refusal as any other: the client learns nothing about the term
+		if (grant == null || !AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus()) || !grant.insideTerm(now)) {
+			// The same refusal as any other: the client learns nothing about the grant's status or term
 			throw new AccessDeniedException("No subscription for this token");
 		}
 		return new Reader(subscription, grants(authentication), now);

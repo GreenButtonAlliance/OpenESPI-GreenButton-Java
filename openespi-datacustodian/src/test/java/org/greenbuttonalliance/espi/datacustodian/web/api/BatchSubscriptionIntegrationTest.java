@@ -444,6 +444,21 @@ class BatchSubscriptionIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("a customer token whose grant is revoked at the DC is 403 at once, though introspection says active; the admin still reads it (#415)")
+	void revoked_grant_is_forbidden() throws Exception {
+		AuthorizationEntity authorization = subscriptionRepository.findById(SUBSCRIPTION_A).orElseThrow().getAuthorization();
+		authorization.setStatus(AuthorizationEntity.STATUS_REVOKED);
+		authorizationRepository.saveAndFlush(authorization);
+		RequestPostProcessor tokenA = customer(SUBSCRIPTION_A, "FB=1_3_4_5");
+
+		mockMvc.perform(get(BASE + "/Batch/Subscription/" + SUBSCRIPTION_A).with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+		mockMvc.perform(get(BASE + "/UsagePoint").with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+		assertThat(fetch(SUBSCRIPTION_A, admin())).contains(USAGE_POINT_A.toString());
+	}
+
+	@Test
 	@DisplayName("a customer token whose grant has no authorizedPeriod (no term, not \"no end\") is 403 (#415)")
 	void no_term_is_forbidden() throws Exception {
 		setTerm(SUBSCRIPTION_A, null);

@@ -67,7 +67,7 @@ public record SubscriptionProvisionRequest(
 		@NotNull @Valid AuthorizedPeriod authorizedPeriod,
 
 		@JsonProperty("expires_at")
-		@NotNull Instant expiresAt
+		@NotNull @NotAfterYear9999 Instant expiresAt
 ) {
 
 	/**

@@ -345,6 +345,13 @@ class SubscriptionProvisioningControllerTest {
 	}
 
 	@Test
+	void anExpiryAfterYear9999IsTheFixed400AndNeverReachesTheService() throws Exception {
+		expectFixedBadRequest(requestWith("{\"start\":1801476000,\"duration\":0}", "\"+1000000000-01-01T00:00:00Z\""),
+				"1000000000");
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
 	void aRequestWithoutATermOrWithoutAnExpiryIs400() throws Exception {
 		for (String body : List.of(requestWith(null, "\"2027-02-01T11:00:00Z\""),
 				requestWith("{\"start\":1801476000,\"duration\":31536000}", null),

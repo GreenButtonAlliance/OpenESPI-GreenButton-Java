@@ -96,15 +96,17 @@ public class CustomerAuthorizationController {
 		return "redirect:/customer/authorizations";
 	}
 
-	/** The live-grant rule (#415) decides the label ({@link AuthorizationStatusLabel}). */
-	private static AuthorizationView toView(AuthorizationEntity a, Instant now) {
-		String status = AuthorizationStatusLabel.of(a, now);
+	/**
+	 * The live-grant rule (#415) decides the label; the stored state and the term decide {@code terminal}
+	 * ({@link AuthorizationStatusLabel}), so a grant between refreshes stays revocable.
+	 */
+	static AuthorizationView toView(AuthorizationEntity a, Instant now) {
 		return new AuthorizationView(
 				a.getId() == null ? null : a.getId().toString(),
 				a.getThirdParty(),
 				a.getScope(),
-				status,
-				AuthorizationStatusLabel.REVOKED.equals(status) || AuthorizationStatusLabel.EXPIRED.equals(status));
+				AuthorizationStatusLabel.of(a, now),
+				AuthorizationStatusLabel.terminal(a, now));
 	}
 
 	/** Flat projection safe to render with OSIV disabled. {@code terminal} = cannot be revoked. */
