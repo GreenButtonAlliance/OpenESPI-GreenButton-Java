@@ -374,7 +374,22 @@ class AuthorizeScreenServiceTest {
 				.termOptions(EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + preferred
 						+ ";MinAuthEndDate=" + min), NOW, LOCALE, "Test Third Party");
 
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::value)
+				.containsExactly("P1M", "P3M", "P1Y", "P2Y");
+		assertThat(options).filteredOn(AuthorizeScreenViewModel.TermOption::selected)
+				.extracting(AuthorizeScreenViewModel.TermOption::value).containsExactly("P1Y");
 		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::warning).containsOnlyNulls();
+	}
+
+	@Test
+	void termOptions_keep_a_future_minimum_when_the_preferred_date_is_past() {
+		long min = epoch("2027-02-28T00:00:00Z");
+		List<AuthorizeScreenViewModel.TermOption> options = termService(AuthorizationTermProperties.defaults())
+				.termOptions(EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + epoch("2026-06-01T00:00:00Z")
+						+ ";MinAuthEndDate=" + min), NOW, LOCALE, "T");
+
+		assertThat(options).filteredOn(o -> o.warning() != null)
+				.extracting(AuthorizeScreenViewModel.TermOption::value).containsExactly("P1M");
 	}
 
 	@Test

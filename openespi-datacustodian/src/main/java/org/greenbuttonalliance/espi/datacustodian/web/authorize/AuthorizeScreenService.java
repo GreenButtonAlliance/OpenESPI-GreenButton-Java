@@ -91,16 +91,20 @@ public class AuthorizeScreenService {
 		return list;
 	}
 
+	/** A preferred date in the future; ignored (with the minimum) when the pair is inconsistent. */
 	private static Optional<Instant> usablePreferred(EspiScope scope, Instant now) {
-		return scope.preferredAuthEndDate().filter(p -> p.isAfter(now));
+		return scope.preferredAuthEndDate().filter(p -> p.isAfter(now)).filter(p -> !inconsistent(scope, now));
 	}
 
-	/** The minimum is ignored when past, or after a usable preferred date. */
+	/** A minimum in the future; ignored (with the preferred date) when the pair is inconsistent. */
 	private static Optional<Instant> usableMinimum(EspiScope scope, Instant now) {
-		Optional<Instant> preferred = usablePreferred(scope, now);
-		return scope.minAuthEndDate()
-				.filter(m -> m.isAfter(now))
-				.filter(m -> preferred.isEmpty() || !m.isAfter(preferred.get()));
+		return scope.minAuthEndDate().filter(m -> m.isAfter(now)).filter(m -> !inconsistent(scope, now));
+	}
+
+	/** A minimum after a future preferred date: ignore both dates and let the default apply. */
+	private static boolean inconsistent(EspiScope scope, Instant now) {
+		Optional<Instant> preferred = scope.preferredAuthEndDate().filter(p -> p.isAfter(now));
+		return preferred.isPresent() && scope.minAuthEndDate().filter(m -> m.isAfter(preferred.get())).isPresent();
 	}
 
 	private static String periodKey(Period period) {
