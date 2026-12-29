@@ -35,6 +35,6 @@ public final class GrantContexts {
 	public static GrantContext of(String correlationId, String clientId, String registeredClientId, String principal,
 								  String approvedScope, List<UUID> usagePoints, Instant expiresAt) {
 		return new GrantContext(correlationId, clientId, registeredClientId, principal, REPLAY,
-				principal, approvedScope, usagePoints, expiresAt);
+				principal, approvedScope, usagePoints, "P1Y", expiresAt);
 	}
 }

@@ -24,7 +24,9 @@ import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContext;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextSessionStore;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
+import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
 import org.greenbuttonalliance.espi.handoff.HandoffNonceService;
+import org.greenbuttonalliance.espi.handoff.HandoffTerm;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
@@ -152,6 +154,9 @@ public class AuthorizeContinueController {
 		}
 		requireNarrowingOfRequest(payload.approvedScope(), state.requestedScope());
 		String retailCustomerId = parseRetailCustomerId(payload.principal());
+		// #415: an allow without a term is no grant; a term that cannot be turned into an end (overflow, or an
+		// end already past) is refused before anything is kept. "No end" is a term; a missing one is not.
+		GrantTerm.of(HandoffTerm.parse(payload.term()), payload.issuedAt());
 		// /authorize/delegate always resolves one; refuse (400) before anything is kept rather than fail later.
 		if (!StringUtils.hasText(state.redirectUri())) {
 			throw new InvalidHandoffException("no redirect_uri for client " + state.clientId());
@@ -176,6 +181,7 @@ public class AuthorizeContinueController {
 				retailCustomerId,
 				payload.approvedScope(),
 				payload.selectedUsagePointIds(),
+				payload.term(),
 				Instant.now().plus(GrantContextSessionStore.TTL)));
 
 		// Redirect back to /oauth2/authorize with the original TP query params and the delegation's id. Each value

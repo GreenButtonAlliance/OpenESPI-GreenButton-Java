@@ -36,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
  * Verifies that the wrapper stamps the grant context the replay of its delegation took onto the
@@ -101,6 +102,43 @@ class GrantContextEnrichingAuthorizationServiceTest {
 				.satisfies(saved -> assertThat(GrantContextEnrichingAuthorizationService.parseUuids(saved.getAttribute(
 						GrantContextEnrichingAuthorizationService.ATTR_SELECTED_USAGE_POINT_IDS)))
 						.containsExactly(UP_1, UP_2));
+	}
+
+	@Test
+	@DisplayName("#415: stamps the term start and duration, which GrantTerm.from reads back")
+	void stampsTheTerm() {
+		Instant now = Instant.parse("2027-01-31T10:00:00Z");
+		service = new GrantContextEnrichingAuthorizationService(delegate, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
+		replayOf(context("corr-t1", GrantContexts.CUSTOMER, "FB_1", List.of()));
+
+		service.save(codeAuthorization("auth-t1"));
+
+		ArgumentCaptor<OAuth2Authorization> cap = ArgumentCaptor.forClass(OAuth2Authorization.class);
+		verify(delegate).save(cap.capture());
+		assertThat(GrantTerm.from(cap.getValue()))
+				.hasValueSatisfying(t -> assertThat(t).isEqualTo(new GrantTerm(now,
+						Instant.parse("2028-01-31T10:00:00Z").getEpochSecond() - now.getEpochSecond())));
+	}
+
+	@Test
+	@DisplayName("#415: an allowed no-end term is stamped as duration 0, a term that cannot apply never mints a code")
+	void noEndIsStampedAndABadTermFailsTheRequest() {
+		replayOf(withTerm(context("corr-t2", GrantContexts.CUSTOMER, "FB_1", List.of()), "no-end"));
+		service.save(codeAuthorization("auth-t2"));
+		ArgumentCaptor<OAuth2Authorization> cap = ArgumentCaptor.forClass(OAuth2Authorization.class);
+		verify(delegate).save(cap.capture());
+		assertThat(GrantTerm.from(cap.getValue())).hasValueSatisfying(t -> assertThat(t.durationSeconds()).isZero());
+
+		replayOf(withTerm(context("corr-t3", GrantContexts.CUSTOMER, "FB_1", List.of()), "until:1"));
+		assertThatThrownBy(() -> service.save(codeAuthorization("auth-t3")))
+				.isInstanceOf(org.springframework.security.oauth2.server.authorization.authentication
+						.OAuth2AuthorizationCodeRequestAuthenticationException.class);
+		verifyNoMoreInteractions(delegate);
+	}
+
+	private static GrantContext withTerm(GrantContext c, String term) {
+		return new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
+				c.retailCustomerId(), c.approvedScope(), c.selectedUsagePointIds(), term, c.expiresAt());
 	}
 
 	@Test

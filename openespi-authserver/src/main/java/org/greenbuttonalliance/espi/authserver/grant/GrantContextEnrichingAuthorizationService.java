@@ -17,6 +17,8 @@
 package org.greenbuttonalliance.espi.authserver.grant;
 
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.handoff.HandoffTerm;
+import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2Token;
@@ -26,6 +28,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -57,7 +60,8 @@ import java.util.stream.Collectors;
  * infrastructure.
  *
  * <h2>Serialization</h2>
- * All values stored as {@code String}. The JDBC store uses Jackson with a curated allow-list of
+ * All values stored as {@code String} (the term's epoch seconds and duration too, as decimal Strings: a JSON
+ * number comes back as an Integer or a Long as Jackson picks). The JDBC store uses Jackson with a curated allow-list of
  * types; sticking to {@code String} avoids needing custom mixins. Collections become
  * {@code ;}-delimited; consumers split at read time.
  *
@@ -75,9 +79,15 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	public static final String ATTR_CORRELATION_ID = "espi.correlation_id";
 
 	private final OAuth2AuthorizationService delegate;
+	private final Clock clock;
 
 	public GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate) {
+		this(delegate, Clock.systemUTC());
+	}
+
+	GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate, Clock clock) {
 		this.delegate = delegate;
+		this.clock = clock;
 	}
 
 	@Override
@@ -133,7 +143,22 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 		log.info("Stamping grant context on OAuth2Authorization id={}, correlation_id={}",
 				authorization.getId(), ctx.correlationId());
 
+		// #415: the customer's term starts now, when the code is issued (the continue controller already refused
+		// a term that cannot be turned into an end). A term that fails here, such as an "until" that has passed
+		// while the customer waited, never mints a code: same refusal as above.
+		GrantTerm term;
+		try {
+			term = GrantTerm.of(HandoffTerm.parse(ctx.term()), clock.instant());
+		}
+		catch (InvalidHandoffException e) {
+			log.warn("Code refused: the term of correlation_id={} cannot be applied", ctx.correlationId());
+			throw new OAuth2AuthorizationCodeRequestAuthenticationException(
+					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR), null);
+		}
+
 		OAuth2Authorization.Builder b = OAuth2Authorization.from(authorization)
+				.attribute(GrantTerm.ATTR_TERM_START, Long.toString(term.start().getEpochSecond()))
+				.attribute(GrantTerm.ATTR_TERM_DURATION, Long.toString(term.durationSeconds()))
 				.attribute(ATTR_RETAIL_CUSTOMER_ID, String.valueOf(ctx.retailCustomerId()))
 				.attribute(ATTR_GRANTED_SCOPE, ctx.approvedScope())
 				.attribute(ATTR_SELECTED_USAGE_POINT_IDS, serializeUuids(ctx.selectedUsagePointIds()))

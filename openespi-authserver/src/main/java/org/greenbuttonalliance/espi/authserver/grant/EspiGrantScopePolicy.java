@@ -101,6 +101,9 @@ public final class EspiGrantScopePolicy {
     /** Non-ESPI scopes a customer authorization request may carry. */
     private static final Set<String> CUSTOMER_IDENTITY_SCOPES = Set.of("openid", "profile");
 
+    /** Lowercased keys of the scope's date terms, ignored when comparing the other parameters of a narrowing. */
+    private static final Set<String> DATE_TERMS = Set.of("preferredauthenddate", "minauthenddate");
+
     private EspiGrantScopePolicy() {
     }
 
@@ -202,7 +205,9 @@ public final class EspiGrantScopePolicy {
             }
             int eq = term.indexOf('=');
             String key = (eq < 0 ? term : term.substring(0, eq)).trim().toLowerCase(Locale.ROOT);
-            if (!key.equals("fb")) {
+            // The two date terms (REQ.21.6.1.2.1) are the customer's own choice of end (#415): the Third Party
+            // may ask for them and the Data Custodian keeps them verbatim, so they never make a narrowing differ.
+            if (!key.equals("fb") && !DATE_TERMS.contains(key)) {
                 terms.add(eq < 0 ? key : key + "=" + term.substring(eq + 1).trim());
             }
         }

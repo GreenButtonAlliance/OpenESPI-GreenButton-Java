@@ -51,7 +51,7 @@ class DelegatedCustomerAuthenticationFilterTest {
 	private GrantContext delegation(MockHttpSession in) {
 		GrantContext ctx = new GrantContext("cid", "tp", "reg-tp", GrantContexts.CUSTOMER,
 				new GrantContext.Replay(GrantContexts.REDIRECT_URI, GrantContexts.STATE, CHALLENGE, "S256"),
-				GrantContexts.CUSTOMER, SCOPE, List.of(), Instant.now().plusSeconds(300));
+				GrantContexts.CUSTOMER, SCOPE, List.of(), "P1Y", Instant.now().plusSeconds(300));
 		grantContexts.put(in, ctx);
 		return ctx;
 	}
@@ -132,7 +132,7 @@ class DelegatedCustomerAuthenticationFilterTest {
 	void delegationWithoutRedirectUriMatchesOnlyAReplayWithoutIt() throws Exception {
 		GrantContext ctx = new GrantContext("cid", "tp", "reg-tp", GrantContexts.CUSTOMER,
 				new GrantContext.Replay(null, GrantContexts.STATE, CHALLENGE, "S256"),
-				GrantContexts.CUSTOMER, SCOPE, List.of(), Instant.now().plusSeconds(300));
+				GrantContexts.CUSTOMER, SCOPE, List.of(), "P1Y", Instant.now().plusSeconds(300));
 		grantContexts.put(session, ctx);
 		MockHttpServletRequest withRedirectUri = replay();
 		MockHttpServletRequest withoutRedirectUri = replay();
@@ -159,7 +159,7 @@ class DelegatedCustomerAuthenticationFilterTest {
 	@DisplayName("#305 review: a context without replay parameters (an earlier version's) matches nothing, no error")
 	void contextWithoutReplayParametersMatchesNothing() throws Exception {
 		grantContexts.put(session, new GrantContext("cid", "tp", "reg-tp", GrantContexts.CUSTOMER, null, GrantContexts.CUSTOMER, SCOPE, List.of(),
-				Instant.now().plusSeconds(300)));
+				"P1Y", Instant.now().plusSeconds(300)));
 
 		assertThat(during(replay())).isEqualTo(new Seen(null, null));
 	}

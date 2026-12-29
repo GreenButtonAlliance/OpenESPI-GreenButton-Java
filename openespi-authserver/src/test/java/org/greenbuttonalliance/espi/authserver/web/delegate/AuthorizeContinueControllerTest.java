@@ -278,6 +278,52 @@ class AuthorizeContinueControllerTest {
 		}
 
 		@Test
+		@DisplayName("#415: the customer's term is kept on the grant context")
+		void theTermIsKeptOnTheContext() throws Exception {
+			String cid = "corr-term-1";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", ESPI_SCOPE);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, ESPI_SCOPE, List.of(), PRINCIPAL, "no-end"))))
+					.andExpect(status().is3xxRedirection());
+
+			assertThat(grantContextSessionStore.peek(session, cid)).extracting(GrantContext::term).isEqualTo("no-end");
+		}
+
+		@Test
+		@DisplayName("#415: a requested scope with PreferredAuthEndDate and MinAuthEndDate is approved as it is")
+		void dateTermsInTheRequestedScopeStillNarrow() throws Exception {
+			String cid = "corr-term-2";
+			String withDates = ESPI_SCOPE + ";PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", withDates);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, withDates, List.of()))))
+					.andExpect(status().is3xxRedirection());
+
+			assertThat(grantContextSessionStore.peek(session, cid)).extracting(GrantContext::approvedScope)
+					.isEqualTo(withDates);
+		}
+
+		@Test
+		@DisplayName("#415: a term that overflows is the fixed 400, nothing kept")
+		void aTermThatCannotBecomeAnEndIs400() throws Exception {
+			String term = "P999999999Y";
+			String cid = "corr-term-3";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", ESPI_SCOPE);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, ESPI_SCOPE, List.of(), PRINCIPAL, term))))
+					.andExpect(status().isBadRequest())
+					.andExpect(view().name("error/400"));
+
+			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
+		}
+
+		@Test
 		@DisplayName("#305 review: an allow for a delegation without redirect_uri is a 400, nothing kept")
 		void allowWithoutRedirectUriIs400() throws Exception {
 			String cid = "corr-allow-no-uri";
@@ -579,6 +625,11 @@ class AuthorizeContinueControllerTest {
 
 	private static SignedHandoff.Return allowReturn(String cid, String approvedScope, List<UUID> usagePoints,
 													String principal) {
+		return allowReturn(cid, approvedScope, usagePoints, principal, "P1Y");
+	}
+
+	private static SignedHandoff.Return allowReturn(String cid, String approvedScope, List<UUID> usagePoints,
+													String principal, String term) {
 		Instant now = Instant.now();
 		return SignedHandoff.Return.of(
 				cid, now, now.plusSeconds(120),
@@ -587,7 +638,7 @@ class AuthorizeContinueControllerTest {
 				usagePoints,
 				SignedHandoff.Return.CONSENT_ALLOW,
 				approvedScope,
-				"P1Y");
+				term);
 	}
 
 	private static SignedHandoff.Return denyReturn(String cid) {

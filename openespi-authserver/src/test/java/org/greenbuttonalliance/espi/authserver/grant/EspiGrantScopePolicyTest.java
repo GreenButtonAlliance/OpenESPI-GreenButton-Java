@@ -191,6 +191,27 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = {
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600",
+			CUSTOMER_SCOPE + ";preferredauthenddate=1830297600",
+			"FB=4_5;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600"})
+	@DisplayName("isNarrowingOf (#415): PreferredAuthEndDate and MinAuthEndDate may be added to a scope")
+	void dateTermsMayBeAdded(String candidate) {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(candidate, CUSTOMER_SCOPE)).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;Extra=1",
+			CUSTOMER_SCOPE + ";AuthEndDate=1830297600",
+			"FB=1_4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600",
+			"FB=4_5;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600"})
+	@DisplayName("isNarrowingOf (#415): the date terms do not excuse any other added Function Block or changed parameter")
+	void dateTermsDoNotExcuseOtherChanges(String candidate) {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(candidate, CUSTOMER_SCOPE)).isFalse();
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"FB=1_4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
 			"FB=4_5;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000",
 			"FB=4_5;IntervalDuration=3600;BlockDuration=monthly", "FB=4_5_15",
