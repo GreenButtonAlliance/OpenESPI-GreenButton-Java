@@ -423,6 +423,15 @@ class AuthorizeScreenServiceTest {
 	}
 
 	@Test
+	void offeredTerm_accepts_a_warned_term_ending_before_the_minimum() {
+		// The warning informs the customer; it never takes the option away (spec, Tests).
+		EspiScope scope = EspiScope.parse("FB=4_5_15;MinAuthEndDate=" + epoch("2027-02-28T00:00:00Z"));
+
+		assertThat(termService(AuthorizationTermProperties.defaults()).offeredTerm("P1M", scope, NOW))
+				.contains(new org.greenbuttonalliance.espi.handoff.HandoffTerm.Lasting(Period.ofMonths(1)));
+	}
+
+	@Test
 	void computeApprovedScope_keeps_PreferredAuthEndDate_and_MinAuthEndDate_exactly() {
 		UUID elec = UUID.randomUUID();
 		String requested = "FB=4_5_15;PreferredAuthEndDate=1819000000;MinAuthEndDate=1800000000";

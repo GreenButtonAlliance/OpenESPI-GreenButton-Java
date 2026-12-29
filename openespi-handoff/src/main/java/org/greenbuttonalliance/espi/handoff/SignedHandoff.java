@@ -147,7 +147,7 @@ public sealed interface SignedHandoff permits SignedHandoff.Outbound, SignedHand
 			@JsonProperty("up") List<UUID> selectedUsagePointIds,
 			@JsonProperty("consent") String consent,
 			@JsonProperty("approved_scope") String approvedScope,
-				@JsonProperty("term") String term
+			@JsonProperty("term") String term
 	) implements SignedHandoff {
 
 		public static final String CONSENT_ALLOW = "allow";

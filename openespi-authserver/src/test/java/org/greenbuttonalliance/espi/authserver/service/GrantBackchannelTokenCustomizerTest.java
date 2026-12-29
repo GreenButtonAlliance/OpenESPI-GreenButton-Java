@@ -285,8 +285,10 @@ class GrantBackchannelTokenCustomizerTest {
 	void refreshDcGrantEndedIsInvalidGrant() {
 		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: detail", true))
 				.when(client).tokenRefreshed(any());
-		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
-				authorizationWithGrantContext("corr-r-404", CUSTOMER, "FB_1", "")),
+		Instant termEnd = ISSUED_AT.plusSeconds(600);
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(withTerm(
+				authorizationWithGrantContextNoTerm("corr-r-404", CUSTOMER, "FB_1", ""), TERM_START,
+				termEnd.getEpochSecond() - TERM_START.getEpochSecond())),
 				AuthorizationGrantType.REFRESH_TOKEN);
 
 		assertThatThrownBy(() -> customizer.customize(ctx))
@@ -294,6 +296,9 @@ class GrantBackchannelTokenCustomizerTest {
 						e -> assertThat(e.getError())
 								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
 								.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+		assertThat(sentRefresh())
+				.extracting(TokenRefreshedBackchannelRequest::correlationId, TokenRefreshedBackchannelRequest::expiresAt)
+				.containsExactly("corr-r-404", termEnd);
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
 	}
@@ -303,8 +308,10 @@ class GrantBackchannelTokenCustomizerTest {
 	void refreshDcFailureIsServerError() {
 		doThrow(new DataCustodianBackchannelException("DC back-channel 500 INTERNAL_SERVER_ERROR: secret detail"))
 				.when(client).tokenRefreshed(any());
-		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
-				authorizationWithGrantContext("corr-r-500", CUSTOMER, "FB_1", "")),
+		Instant termEnd = ISSUED_AT.plusSeconds(600);
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(withTerm(
+				authorizationWithGrantContextNoTerm("corr-r-500", CUSTOMER, "FB_1", ""), TERM_START,
+				termEnd.getEpochSecond() - TERM_START.getEpochSecond())),
 				AuthorizationGrantType.REFRESH_TOKEN);
 
 		assertThatThrownBy(() -> customizer.customize(ctx))
@@ -313,6 +320,9 @@ class GrantBackchannelTokenCustomizerTest {
 								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
 								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR,
 										"The Data Custodian could not record the refreshed access token"));
+		assertThat(sentRefresh())
+				.extracting(TokenRefreshedBackchannelRequest::correlationId, TokenRefreshedBackchannelRequest::expiresAt)
+				.containsExactly("corr-r-500", termEnd);
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
 	}

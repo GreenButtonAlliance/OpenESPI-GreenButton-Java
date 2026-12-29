@@ -94,4 +94,26 @@ class AuthorizationStatusLabelTest {
 		assertThat(AuthorizationStatusLabel.of(client, NOW)).isEqualTo("ACTIVE");
 		assertThat(AuthorizationStatusLabel.of(expired, NOW)).isEqualTo("EXPIRED");
 	}
+
+	@Test
+	void anActiveClientAuthorizationWithNoExpiryIsActive() {
+		AuthorizationEntity client = new AuthorizationEntity();
+		client.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		client.setExpiresIn(null);
+
+		assertThat(AuthorizationStatusLabel.of(client, NOW)).isEqualTo("ACTIVE");
+	}
+
+	@Test
+	void aPendingGrantIsPendingUntilItsExpiryPasses() {
+		AuthorizationEntity pending = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 60),
+				NOW.plusSeconds(3_600), AuthorizationEntity.STATUS_PENDING);
+		AuthorizationEntity pendingNoExpiry = customerGrant(null, null, AuthorizationEntity.STATUS_PENDING);
+		AuthorizationEntity pendingLapsed = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 60),
+				NOW.minusSeconds(3_600), AuthorizationEntity.STATUS_PENDING);
+
+		assertThat(AuthorizationStatusLabel.of(pending, NOW)).isEqualTo("PENDING");
+		assertThat(AuthorizationStatusLabel.of(pendingNoExpiry, NOW)).isEqualTo("PENDING");
+		assertThat(AuthorizationStatusLabel.of(pendingLapsed, NOW)).isEqualTo("EXPIRED");
+	}
 }

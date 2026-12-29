@@ -107,7 +107,7 @@ ESPI standard.
 - Request fields: `correlation_id` (the grant's, from which the DC derived its Authorization id),
   `expires_at` (ISO-8601 instant: the new access token's expiry, already capped at the term end).
 - **Consumer** (AS `DataCustodianBackchannelClient#tokenRefreshed`) — `DataCustodianBackchannelClientTest`.
-- **Provider** (DC, #415 Task 9) — binds the same file.
+- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
 
 ### DC → TP notification (BatchList, XML)
 

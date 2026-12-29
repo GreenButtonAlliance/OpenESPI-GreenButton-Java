@@ -245,6 +245,38 @@ class EspiScopeTest {
 					.returns(Optional.empty(), EspiScope::minAuthEndDate);
 		}
 
+		@Test
+		void last_second_of_year_9999_is_accepted() {
+			EspiScope scope = EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate=253402300799;MinAuthEndDate=253402300799");
+
+			assertThat(scope)
+					.returns(Optional.of(Instant.parse("9999-12-31T23:59:59Z")), EspiScope::preferredAuthEndDate)
+					.returns(Optional.of(Instant.parse("9999-12-31T23:59:59Z")), EspiScope::minAuthEndDate);
+		}
+
+		@Test
+		void a_signed_date_is_stored_in_canonical_form() {
+			EspiScope scope = EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate=+5;MinAuthEndDate=+0005");
+
+			assertThat(scope)
+					.returns(java.util.Map.of(EspiScope.PREFERRED_AUTH_END_DATE, "5",
+							EspiScope.MIN_AUTH_END_DATE, "5"), EspiScope::additionalParameters)
+					.returns(Optional.of(Instant.ofEpochSecond(5)), EspiScope::preferredAuthEndDate);
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {"253402300800", "99999999999999", "9223372036854775807"})
+		void a_date_after_year_9999_refuses_the_scope_naming_only_the_key(String value) {
+			assertThatIllegalArgumentException()
+					.isThrownBy(() -> EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate=" + value))
+					.withMessageContaining("PreferredAuthEndDate")
+					.withMessageNotContaining(value);
+			assertThatIllegalArgumentException()
+					.isThrownBy(() -> EspiScope.parse("FB=1_3_4_5;MinAuthEndDate=" + value))
+					.withMessageContaining("MinAuthEndDate")
+					.withMessageNotContaining(value);
+		}
+
 		@ParameterizedTest
 		@ValueSource(strings = {"abc", "-1", "99999999999999999999", ""})
 		void malformed_preferred_date_refuses_the_scope(String value) {

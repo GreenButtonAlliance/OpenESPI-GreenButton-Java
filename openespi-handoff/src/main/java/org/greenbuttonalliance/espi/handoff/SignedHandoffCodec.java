@@ -134,14 +134,14 @@ public class SignedHandoffCodec {
 	}
 
 	/**
-	 * On allow the term is required and must parse (an {@code until:} not before {@code iat}); on deny
-	 * it must be absent. Every refusal carries the same fixed message.
+	 * On allow the term is required and must parse (an {@code until:} after {@code iat}, as the AS's grant
+	 * term requires); on deny it must be absent. Every refusal carries the same fixed message.
 	 */
 	private void verifyTerm(SignedHandoff.Return payload) {
 		if (SignedHandoff.Return.CONSENT_ALLOW.equals(payload.consent())) {
 			HandoffTerm term = HandoffTerm.parse(payload.term());
 			if (term instanceof HandoffTerm.Until until
-					&& (payload.issuedAt() == null || until.end().isBefore(payload.issuedAt()))) {
+					&& (payload.issuedAt() == null || !until.end().isAfter(payload.issuedAt()))) {
 				throw new InvalidHandoffException(HandoffTerm.INVALID_MESSAGE);
 			}
 		}

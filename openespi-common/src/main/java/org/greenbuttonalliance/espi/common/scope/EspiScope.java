@@ -151,7 +151,16 @@ public record EspiScope(
 		return new EspiScope(scope, fbs, intervalDuration, blockDuration, historyLength, extras);
 	}
 
-	/** Validates a {@code timeType} (Int64UTC epoch seconds) term and returns it unchanged. */
+	/**
+	 * The last second of year 9999 (9999-12-31T23:59:59Z): the latest end date a Third Party may ask for, the
+	 * same bound as the Authorization Server's grant term and the back-channel's {@code authorized_period}.
+	 */
+	public static final long MAX_AUTH_END_EPOCH_SECOND = 253_402_300_799L;
+
+	/**
+	 * Validates a {@code timeType} (Int64UTC epoch seconds) term, from 0 to {@link #MAX_AUTH_END_EPOCH_SECOND},
+	 * and returns its canonical form ({@code +5} is stored as {@code 5}). The message names only the key.
+	 */
 	private static String epochSecondsTerm(String key, String value) {
 		long seconds;
 		try {
@@ -165,7 +174,11 @@ public record EspiScope(
 			throw new IllegalArgumentException(
 					"ESPI scope term '" + key + "' must not be negative epoch seconds");
 		}
-		return value;
+		if (seconds > MAX_AUTH_END_EPOCH_SECOND) {
+			throw new IllegalArgumentException(
+					"ESPI scope term '" + key + "' must not be later than the end of year 9999");
+		}
+		return Long.toString(seconds);
 	}
 
 	/**

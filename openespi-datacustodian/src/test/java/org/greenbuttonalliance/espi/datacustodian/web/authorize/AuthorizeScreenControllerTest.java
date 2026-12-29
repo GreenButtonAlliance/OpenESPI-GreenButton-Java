@@ -427,6 +427,44 @@ class AuthorizeScreenControllerTest {
 	}
 
 	@Test
+	void POST_allow_accepts_a_warned_term_ending_before_the_minimum() throws Exception {
+		// MinAuthEndDate two years out: P1Y ends before it and is shown with a warning, but stays allowed.
+		long min = Instant.now().plusSeconds(730L * 86400).getEpochSecond();
+		String token = codec.encode(SignedHandoff.Outbound.of(
+				"corr-15", Instant.now(), Instant.now().plusSeconds(120), UUID.randomUUID().toString(),
+				TP_CLIENT_ID, "FB=4_5_15;MinAuthEndDate=" + min, "https://as.example.com/continue"));
+
+		MvcResult result = mockMvc.perform(post("/oauth/authorize-screen")
+						.session(viewScreen(token))
+						.with(csrf())
+						.with(user(CUSTOMER_USERNAME).roles("USER"))
+						.param("handoff", token)
+						.param("decision", "allow")
+						.param("term", "P1Y")
+						.param("selected_usage_point_ids", electricityUpId.toString()))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+
+		String location = result.getResponse().getHeader("Location");
+		assertThat(codec.decodeReturn(location.substring(location.indexOf("handoff=") + 8)))
+				.extracting(SignedHandoff.Return::consent, SignedHandoff.Return::term)
+				.containsExactly(SignedHandoff.Return.CONSENT_ALLOW, "P1Y");
+	}
+
+	@Test
+	void GET_with_an_end_date_after_year_9999_returns_the_uniform_400_page() throws Exception {
+		String token = codec.encode(SignedHandoff.Outbound.of(
+				"corr-16", Instant.now(), Instant.now().plusSeconds(120), UUID.randomUUID().toString(),
+				TP_CLIENT_ID, "FB=4_5_15;PreferredAuthEndDate=99999999999999", "https://as.example.com/continue"));
+
+		mockMvc.perform(get("/oauth/authorize-screen")
+						.param("handoff", token)
+						.with(user(CUSTOMER_USERNAME).roles("USER")))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().string(org.hamcrest.Matchers.containsString("Bad Request")));
+	}
+
+	@Test
 	void GET_renders_the_term_choice_with_the_default_selected() throws Exception {
 		String token = codec.encode(SignedHandoff.Outbound.of(
 				"corr-14", Instant.now(), Instant.now().plusSeconds(120), UUID.randomUUID().toString(),

@@ -198,8 +198,10 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		try {
 			response = backchannelClient.provision(request);
 		} catch (DataCustodianBackchannelException e) {
-			log.error("DC back-channel failed at token mint for client={}, correlation_id={}: {}",
+			// The DC's status and body stay out of the OAuth2 error and out of every line above DEBUG.
+			log.debug("DC back-channel provisioning failure detail for client={}, correlation_id={}: {}",
 					clientId, correlationId, e.getMessage());
+			log.error("DC back-channel failed at token mint for client={}", clientId);
 			throw new OAuth2AuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
 							"Subscription provisioning failed at the Data Custodian", null), e);

@@ -260,6 +260,23 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	}
 
 	@Test
+	@DisplayName("#415: a refresh token that never expires (null expiresAt) is saved expiring at the term end")
+	void refreshTokenWithNoExpiryIsCappedAtTheTermEnd() {
+		long duration = 31_536_000L;
+		Instant termEnd = TERM_START.plusSeconds(duration);
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r8", TERM_START, duration), null);
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, termEnd))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"));
+	}
+
+	@Test
 	@DisplayName("#415: no end, no term, a non-customer authorization, or a refresh token ending before the term: untouched")
 	void refreshTokenOtherwiseUntouched() {
 		long longTerm = 500L * 86_400;

@@ -63,7 +63,7 @@ The JSON payload is a `SignedHandoff` polymorphic record. Two directions are def
 }
 ```
 
-The `term` field (contract `v` 2, #415) carries the term the customer chose on the consent screen. It is required when `consent` is `allow` and absent when `consent` is `deny`. Grammar: an ISO-8601 period (`P1M`, `P3M`, `P1Y`, `P2Y`, any positive `Period`) | `until:<epoch seconds>` (not before `iat`) | `no-end`. `HandoffTerm.parse(...)` reads it; the codec refuses a missing, malformed or misplaced term with a fixed `InvalidHandoffException` message. A `v` 1 token is refused. Only the AS converts a term to an end instant.
+The `term` field (contract `v` 2, #415) carries the term the customer chose on the consent screen. It is required when `consent` is `allow` and absent when `consent` is `deny`. Grammar: an ISO-8601 period (`P1M`, `P3M`, `P1Y`, `P2Y`, any positive `Period`) | `until:<epoch seconds>` (after `iat`) | `no-end`. `HandoffTerm.parse(...)` reads it; the codec refuses a missing, malformed or misplaced term with a fixed `InvalidHandoffException` message. A `v` 1 token is refused. Only the AS converts a term to an end instant.
 
 The `approved_scope` field carries the customer's **effective** scope after their checkbox decisions on the DC Authorization Screen — a (possibly narrowed) subset of the originally-requested scope. The AS mints the access token with `approved_scope`, NOT the original `scope`, so the third party receives exactly what the customer agreed to.
 

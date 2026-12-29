@@ -82,10 +82,21 @@ class SignedHandoffCodecTest {
 	}
 
 	@Test
-	void return_allowWithUntilAtOrAfterIssuedAt_decodes() {
+	void return_allowWithUntilAfterIssuedAt_decodes() {
+		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW,
+				"until:" + (NOW.getEpochSecond() + 1)));
+
+		assertThat(codec.decodeReturn(token).term()).isEqualTo("until:" + (NOW.getEpochSecond() + 1));
+	}
+
+	@Test
+	void return_allowWithUntilEqualToIssuedAt_isRefused() {
+		// Matches the AS's GrantTerm.of: a term that ends at the consent time is no term.
 		String token = codec.encode(returnWith(SignedHandoff.Return.CONSENT_ALLOW, "until:" + NOW.getEpochSecond()));
 
-		assertThat(codec.decodeReturn(token).term()).isEqualTo("until:" + NOW.getEpochSecond());
+		assertThatThrownBy(() -> codec.decodeReturn(token))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage("term is not valid");
 	}
 
 	@Test

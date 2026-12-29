@@ -352,6 +352,24 @@ class SubscriptionProvisioningControllerTest {
 	}
 
 	@Test
+	void anExpiryAtTheLastSecondOfYear9999IsAccepted() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith("{\"start\":1801476000,\"duration\":0}", "\"9999-12-31T23:59:59Z\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue())
+				.returns(Instant.parse("9999-12-31T23:59:59Z"), SubscriptionProvisionCommand::expiresAt);
+	}
+
+	@Test
 	void aRequestWithoutATermOrWithoutAnExpiryIs400() throws Exception {
 		for (String body : List.of(requestWith(null, "\"2027-02-01T11:00:00Z\""),
 				requestWith("{\"start\":1801476000,\"duration\":31536000}", null),
