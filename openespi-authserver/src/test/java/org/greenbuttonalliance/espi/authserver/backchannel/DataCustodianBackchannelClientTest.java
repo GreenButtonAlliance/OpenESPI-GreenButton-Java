@@ -312,6 +312,103 @@ class DataCustodianBackchannelClientTest {
 				.hasMessageContaining("empty response body");
 	}
 
+	// --- POST /internal/backchannel/v1/authorizations/token-refreshed (#415) ---------------------------------------
+
+	private static final String TOKEN_REFRESHED_URL =
+			"http://dc.example/internal/backchannel/v1/authorizations/token-refreshed";
+
+	private static TokenRefreshedBackchannelRequest tokenRefreshedRequest() {
+		return new TokenRefreshedBackchannelRequest("corr-7f3a1c20", Instant.parse("2027-02-01T11:00:00Z"));
+	}
+
+	@Test
+	@DisplayName("token-refreshed: posts exactly the pinned request JSON and accepts 204 No Content")
+	void tokenRefreshedWireContract() throws Exception {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(readContract("backchannel-token-refreshed-request.json"), JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+		client.tokenRefreshed(tokenRefreshedRequest());
+
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-refreshed: a 404 means the grant has ended at the DC (isGrantEnded)")
+	void tokenRefreshedNotFoundIsGrantEnded() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isTrue())
+				.hasMessageContaining("404");
+	}
+
+	@Test
+	@DisplayName("a 404 to the subscriptions call is a failure, not an ended grant (only token-refreshed reads 404 that way)")
+	void provisionNotFoundIsNotGrantEnded() {
+		server.expect(requestTo("http://dc.example/internal/backchannel/v1/subscriptions"))
+				.andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+		assertThatThrownBy(() -> client.provision(
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("404");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: 400, 409 and 500 are failures, not an ended grant")
+	void tokenRefreshedOtherErrorsAreNotGrantEnded() {
+		for (HttpStatus status : List.of(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT, HttpStatus.INTERNAL_SERVER_ERROR)) {
+			server.expect(requestTo(TOKEN_REFRESHED_URL)).andRespond(withStatus(status));
+		}
+
+		for (String code : List.of("400", "409", "500")) {
+			assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+					.as(code)
+					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+							e -> assertThat(e.isGrantEnded()).isFalse())
+					.hasMessageContaining(code);
+		}
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-refreshed: a 2xx other than 204 is a failure (the contract is 204)")
+	void tokenRefreshedOtherSuccessStatusIsFailure() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("200");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: an I/O failure is a failure, not an ended grant")
+	void tokenRefreshedTransportFailure() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(request -> {
+					throw new IOException("connection reset");
+				});
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("transport failure");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: the request's toString leaves the correlation id out")
+	void tokenRefreshedRequestToStringHidesCorrelationId() {
+		assertThat(tokenRefreshedRequest().toString()).doesNotContain("corr-7f3a1c20");
+	}
+
 	/** Reads a shared wire-contract fixture from the repo-root {@code contracts/} directory. */
 	private static String readContract(String name) throws Exception {
 		for (Path candidate : new Path[] { Path.of("..", "contracts"), Path.of("contracts") }) {

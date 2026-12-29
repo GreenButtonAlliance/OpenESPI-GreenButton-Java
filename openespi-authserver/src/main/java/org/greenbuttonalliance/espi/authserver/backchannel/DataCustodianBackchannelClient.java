@@ -34,13 +34,16 @@ import org.springframework.web.client.RestClientException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.function.Supplier;
 
 /**
  * AS&rarr;DC back-channel client. Calls {@code POST /internal/backchannel/v1/subscriptions} on the
  * Data Custodian with the grant context the AS gathered from the customer's Authorization Screen
  * choices; receives the canonical resource URIs the AS surfaces in the OAuth2 token response. For a
  * Third Party client access token ({@code client_credentials}, #202) it calls
- * {@code POST /internal/backchannel/v1/client-authorizations} instead ({@link #provisionClient}).
+ * {@code POST /internal/backchannel/v1/client-authorizations} instead ({@link #provisionClient}). Each refresh of a
+ * customer grant posts the new access token's expiry to
+ * {@code POST /internal/backchannel/v1/authorizations/token-refreshed} ({@link #tokenRefreshed}, #415).
  *
  * <h2>Transport</h2>
  * <ul>
@@ -68,6 +71,7 @@ public class DataCustodianBackchannelClient {
 	private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 	private static final String SUBSCRIPTIONS_PATH = "/internal/backchannel/v1/subscriptions";
 	private static final String CLIENT_AUTHORIZATIONS_PATH = "/internal/backchannel/v1/client-authorizations";
+	private static final String TOKEN_REFRESHED_PATH = "/internal/backchannel/v1/authorizations/token-refreshed";
 
 	private final RestClient restClient;
 
@@ -125,29 +129,60 @@ public class DataCustodianBackchannelClient {
 		return response;
 	}
 
+	/**
+	 * Record at the DC the expiry of the access token a refresh of a customer grant just minted (#415). Same
+	 * authentication, timeouts and error mapping as {@link #provision}; the DC answers {@code 204 No Content}.
+	 *
+	 * @throws DataCustodianBackchannelException with {@link DataCustodianBackchannelException#isGrantEnded()}
+	 *                                           {@code true} on a {@code 404} (the DC no longer has the grant), and
+	 *                                           {@code false} on any other failure: transport, any other error
+	 *                                           status, or a success status other than {@code 204}
+	 */
+	public void tokenRefreshed(TokenRefreshedBackchannelRequest request) {
+		HttpStatusCode status = call(() -> retrieve(TOKEN_REFRESHED_PATH, request, true)
+				.toBodilessEntity().getStatusCode());
+		if (status.value() != HttpStatus.NO_CONTENT.value()) {
+			throw new DataCustodianBackchannelException(
+					"DC back-channel token-refreshed answered " + status.value() + ", expected 204");
+		}
+		// No correlation id and no expiry above DEBUG.
+		log.debug("DC back-channel token-refreshed ok: correlation_id={}", request.correlationId());
+	}
+
 	private <T> T post(String path, Object request, Class<T> responseType) {
+		T response = call(() -> retrieve(path, request, false).body(responseType));
+		if (response == null) {
+			throw new DataCustodianBackchannelException(
+					"DC back-channel returned empty response body");
+		}
+		return response;
+	}
+
+	/**
+	 * POSTs {@code request} as JSON; an error status becomes a {@link DataCustodianBackchannelException}, marked
+	 * grant-ended for a {@code 404} only when {@code notFoundMeansGrantEnded}.
+	 */
+	private RestClient.ResponseSpec retrieve(String path, Object request, boolean notFoundMeansGrantEnded) {
+		return restClient.post()
+				.uri(path)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(request)
+				.retrieve()
+				.onStatus(HttpStatusCode::isError, (req, resp) -> {
+					int code = resp.getStatusCode().value();
+					HttpStatus status = HttpStatus.resolve(code);
+					String statusLabel = (status != null) ? status.toString() : String.valueOf(code);
+					String body = readBodySafely(resp);
+					throw new DataCustodianBackchannelException(
+							"DC back-channel " + statusLabel + ": " + body,
+							notFoundMeansGrantEnded && code == HttpStatus.NOT_FOUND.value());
+				});
+	}
+
+	/** Runs a back-channel exchange, turning every transport or client failure into the one exception type. */
+	private static <T> T call(Supplier<T> exchange) {
 		try {
-			T response = restClient.post()
-					.uri(path)
-					.contentType(MediaType.APPLICATION_JSON)
-					.body(request)
-					.retrieve()
-					.onStatus(HttpStatusCode::isError, (req, resp) -> {
-						HttpStatus status = HttpStatus.resolve(resp.getStatusCode().value());
-						String statusLabel = (status != null) ? status.toString()
-								: String.valueOf(resp.getStatusCode().value());
-						String body = readBodySafely(resp);
-						throw new DataCustodianBackchannelException(
-								"DC back-channel " + statusLabel + ": " + body);
-					})
-					.body(responseType);
-
-			if (response == null) {
-				throw new DataCustodianBackchannelException(
-						"DC back-channel returned empty response body");
-			}
-			return response;
-
+			return exchange.get();
 		} catch (ResourceAccessException e) {
 			// Network failure or read timeout
 			throw new DataCustodianBackchannelException(

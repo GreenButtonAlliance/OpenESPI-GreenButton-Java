@@ -16,6 +16,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBa
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
+import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
 import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -201,24 +203,177 @@ class GrantBackchannelTokenCustomizerTest {
 		verifyNoInteractions(client);
 	}
 
+	// --- #415 Task 7: every refresh of a customer grant tells the DC the new access-token expiry -------------------
+
+	private static final String REFRESH_REFUSED = "The authorization has ended or was revoked";
+
 	@Test
-	@DisplayName("#415: an access token minted on refresh is capped at the term end too; no end leaves it alone")
-	void refreshAccessTokenIsCapped() {
+	@DisplayName("#415 refresh: a customer grant with no term is invalid_grant, no DC call, no claims")
+	void refreshWithNoTermIsInvalidGrant() {
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
+				authorizationWithGrantContextNoTerm("corr-r-none", CUSTOMER, "FB_1", "")),
+				AuthorizationGrantType.REFRESH_TOKEN);
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+								.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+		verifyNoInteractions(client);
+		assertNoUriClaimsAndExpiryUnchanged(ctx);
+	}
+
+	@Test
+	@DisplayName("#415 refresh: a term ending at or before now is invalid_grant, no DC call, no claims")
+	void refreshAfterTermEndIsInvalidGrant() {
+		long endsNow = ISSUED_AT.getEpochSecond() - TERM_START.getEpochSecond();
+		for (long duration : new long[] { endsNow, endsNow - 1 }) {
+			OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(withTerm(
+					authorizationWithGrantContextNoTerm("corr-r-over", CUSTOMER, "FB_1", ""), TERM_START, duration)),
+					AuthorizationGrantType.REFRESH_TOKEN);
+
+			assertThatThrownBy(() -> customizer.customize(ctx))
+					.as("duration %d", duration)
+					.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+							e -> assertThat(e.getError())
+									.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+									.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+			assertNoUriClaimsAndExpiryUnchanged(ctx);
+		}
+		verifyNoInteractions(client);
+	}
+
+	@Test
+	@DisplayName("#415 refresh: a term ending in 10 minutes caps exp, sends the capped expiry to the DC, then copies the URI claims")
+	void refreshCapsAndRecordsTheExpiry() {
 		Instant termEnd = ISSUED_AT.plusSeconds(600);
 		long duration = termEnd.getEpochSecond() - TERM_START.getEpochSecond();
-		OAuth2TokenClaimsContext ending = buildContext(withTerm(
-				authorizationWithGrantContextNoTerm("corr-r1", CUSTOMER, "FB_1", ""), TERM_START, duration),
-				AuthorizationGrantType.REFRESH_TOKEN);
-		OAuth2TokenClaimsContext noEnd = buildContext(withTerm(
-				authorizationWithGrantContextNoTerm("corr-r2", CUSTOMER, "FB_1", ""), TERM_START, 0),
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(withTerm(
+				authorizationWithGrantContextNoTerm("corr-r1", CUSTOMER, "FB_1", ""), TERM_START, duration)),
 				AuthorizationGrantType.REFRESH_TOKEN);
 
-		customizer.customize(ending);
-		customizer.customize(noEnd);
+		customizer.customize(ctx);
+
+		assertThat(sentRefresh())
+				.extracting(TokenRefreshedBackchannelRequest::correlationId, TokenRefreshedBackchannelRequest::expiresAt)
+				.containsExactly("corr-r1", termEnd);
+		verify(client, never()).provision(any());
+		assertThat(ctx.getClaims().build())
+				.satisfies(claims -> assertThat(claims.getExpiresAt()).isEqualTo(termEnd))
+				.satisfies(claims -> assertThat(claims.getClaims()).containsAllEntriesOf(PRIOR_URI_CLAIMS));
+	}
+
+	@Test
+	@DisplayName("#415 refresh: a term with no end leaves exp alone and sends that expiry")
+	void refreshWithNoEndRecordsTheExpiry() {
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(withTerm(
+				authorizationWithGrantContextNoTerm("corr-r2", CUSTOMER, "FB_1", ""), TERM_START, 0)),
+				AuthorizationGrantType.REFRESH_TOKEN);
+
+		customizer.customize(ctx);
+
+		assertThat(sentRefresh())
+				.extracting(TokenRefreshedBackchannelRequest::correlationId, TokenRefreshedBackchannelRequest::expiresAt)
+				.containsExactly("corr-r2", TOKEN_EXPIRY);
+		assertThat(ctx.getClaims().build())
+				.satisfies(claims -> assertThat(claims.getExpiresAt()).isEqualTo(TOKEN_EXPIRY))
+				.satisfies(claims -> assertThat(claims.getClaims()).containsAllEntriesOf(PRIOR_URI_CLAIMS));
+	}
+
+	@Test
+	@DisplayName("#415 refresh: the DC answering 404 (grant ended there) is invalid_grant, no claims")
+	void refreshDcGrantEndedIsInvalidGrant() {
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: detail", true))
+				.when(client).tokenRefreshed(any());
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
+				authorizationWithGrantContext("corr-r-404", CUSTOMER, "FB_1", "")),
+				AuthorizationGrantType.REFRESH_TOKEN);
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+								.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+	}
+
+	@Test
+	@DisplayName("#415 refresh: any other DC failure is server_error without the DC's message, no claims")
+	void refreshDcFailureIsServerError() {
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500 INTERNAL_SERVER_ERROR: secret detail"))
+				.when(client).tokenRefreshed(any());
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
+				authorizationWithGrantContext("corr-r-500", CUSTOMER, "FB_1", "")),
+				AuthorizationGrantType.REFRESH_TOKEN);
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR,
+										"The Data Custodian could not record the refreshed access token"));
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+	}
+
+	@Test
+	@DisplayName("#415 refresh: a customer grant with no correlation id is server_error, no DC call, no claims")
+	void refreshWithoutCorrelationIdIsServerError() {
+		OAuth2Authorization auth = OAuth2Authorization.from(withPriorAccessToken(
+						authorizationWithGrantContext("corr-r-cid", CUSTOMER, "FB_1", "")))
+				.attributes(attributes -> attributes.remove(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID))
+				.build();
+		OAuth2TokenClaimsContext ctx = buildContext(auth, AuthorizationGrantType.REFRESH_TOKEN);
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.SERVER_ERROR));
+		verifyNoInteractions(client);
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+	}
+
+	@Test
+	@DisplayName("#415 refresh: a refresh with no customer grant context keeps today's behaviour (no DC call, claims copied)")
+	void refreshWithoutGrantContextIsUnchanged() {
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(blankAuthorization()),
+				AuthorizationGrantType.REFRESH_TOKEN);
+
+		customizer.customize(ctx);
 
 		verifyNoInteractions(client);
-		assertThat(ending.getClaims().build().getExpiresAt()).isEqualTo(termEnd);
-		assertThat(noEnd.getClaims().build().getExpiresAt()).isEqualTo(TOKEN_EXPIRY);
+		assertThat(ctx.getClaims().build())
+				.satisfies(claims -> assertThat(claims.getExpiresAt()).isEqualTo(TOKEN_EXPIRY))
+				.satisfies(claims -> assertThat(claims.getClaims()).containsAllEntriesOf(PRIOR_URI_CLAIMS));
+	}
+
+	private TokenRefreshedBackchannelRequest sentRefresh() {
+		ArgumentCaptor<TokenRefreshedBackchannelRequest> cap =
+				ArgumentCaptor.forClass(TokenRefreshedBackchannelRequest.class);
+		verify(client).tokenRefreshed(cap.capture());
+		return cap.getValue();
+	}
+
+	private static void assertNoUriClaimsAndExpiryUnchanged(OAuth2TokenClaimsContext ctx) {
+		assertThat(ctx.getClaims().build())
+				.satisfies(claims -> assertThat(claims.getExpiresAt()).isEqualTo(TOKEN_EXPIRY))
+				.satisfies(claims -> assertThat(claims.getClaims())
+						.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new)));
+	}
+
+	private static final Map<String, Object> PRIOR_URI_CLAIMS = Map.of(
+			GrantBackchannelTokenCustomizer.CLAIM_RESOURCE_URI, "https://dc.example/Batch/Subscription/" + RES_SUB_ID,
+			GrantBackchannelTokenCustomizer.CLAIM_AUTHORIZATION_URI, "https://dc.example/Authorization/" + AUTH_ID,
+			GrantBackchannelTokenCustomizer.CLAIM_CUSTOMER_RESOURCE_URI, "https://dc.example/Batch/RetailCustomer/" + CUSTOMER);
+
+	/** The access token being replaced, carrying the URI claims a refresh copies over. */
+	private static OAuth2Authorization withPriorAccessToken(OAuth2Authorization auth) {
+		OAuth2AccessToken prior = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "old-token",
+				ISSUED_AT.minusSeconds(3600), ISSUED_AT);
+		return OAuth2Authorization.from(auth)
+				.token(prior, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, PRIOR_URI_CLAIMS))
+				.build();
 	}
 
 	@Test
@@ -400,6 +555,7 @@ class GrantBackchannelTokenCustomizerTest {
 		customizer.customize(ctx);
 
 		verify(client, never()).provision(any());
+		verify(client).tokenRefreshed(any());
 		assertThat(ctx.getClaims().build().getClaims())
 				.containsEntry(GrantBackchannelTokenCustomizer.CLAIM_RESOURCE_URI,
 						"https://dc.example/Batch/Subscription/" + RES_SUB_ID)

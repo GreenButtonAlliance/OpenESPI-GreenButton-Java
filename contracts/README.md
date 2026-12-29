@@ -92,6 +92,23 @@ Subscription(s) (`POST {dc}/internal/backchannel/v1/client-authorizations`, HTTP
 - **Provider** (DC `ClientAuthorizationProvisioningController`) — `BackchannelWireContractTest`.
 - **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`.
 
+### AS → DC back-channel token refreshed (JSON)
+
+Each refresh of a customer grant tells the Data Custodian the expiry of the new access token
+(`POST {dc}/internal/backchannel/v1/authorizations/token-refreshed`, HTTP Basic, `204 No Content`
+on success; #415). A `404` means the DC no longer has the grant: the AS answers the refresh with
+`invalid_grant`. Any other failure is `server_error`. An implementation contract, not part of the
+ESPI standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-token-refreshed-request.json` | AS → DC request | AS consumer / DC provider |
+
+- Request fields: `correlation_id` (the grant's, from which the DC derived its Authorization id),
+  `expires_at` (ISO-8601 instant: the new access token's expiry, already capped at the term end).
+- **Consumer** (AS `DataCustodianBackchannelClient#tokenRefreshed`) — `DataCustodianBackchannelClientTest`.
+- **Provider** (DC, #415 Task 9) — binds the same file.
+
 ### DC → TP notification (BatchList, XML)
 
 When new/updated data is available, the Data Custodian POSTs an ESPI `BatchList` document to
