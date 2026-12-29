@@ -17,6 +17,7 @@
 package org.greenbuttonalliance.espi.datacustodian.web.authorize;
 
 import lombok.RequiredArgsConstructor;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
@@ -73,13 +74,17 @@ public class AuthorizeScreenService {
 	/**
 	 * The terms the screen offers (#415): the configured periods, {@code no-end} when enabled, and
 	 * {@code until:<preferred>} when the scope has a preferred end in the future. A past preferred
-	 * date is ignored.
+	 * date is ignored. No term lasting longer than espi.xsd's UInt32 duration
+	 * ({@link DateTimeInterval#MAX_DURATION_SECONDS}) is offered: the AS would refuse it.
 	 */
 	private List<Candidate> candidates(EspiScope scope, Instant now) {
 		Optional<Instant> preferred = usablePreferred(scope, now);
 		List<Candidate> list = new ArrayList<>();
 		for (Period period : termProperties.terms()) {
 			Instant end = now.atZone(ZoneOffset.UTC).plus(period).toInstant();
+			if (!withinMaxDuration(end, now)) {
+				continue;
+			}
 			boolean isDefault = preferred.isEmpty() && period.equals(termProperties.defaultTerm());
 			list.add(new Candidate(period.toString(), end, periodKey(period), periodAmount(period), isDefault));
 		}
@@ -91,9 +96,18 @@ public class AuthorizeScreenService {
 		return list;
 	}
 
-	/** A preferred date in the future; ignored (with the minimum) when the pair is inconsistent. */
+	/**
+	 * A preferred date in the future, no further out than espi.xsd's UInt32 duration; ignored (with the minimum)
+	 * when the pair is inconsistent. One further out is ignored like a past one, and the default applies.
+	 */
 	private static Optional<Instant> usablePreferred(EspiScope scope, Instant now) {
-		return scope.preferredAuthEndDate().filter(p -> p.isAfter(now)).filter(p -> !inconsistent(scope, now));
+		return scope.preferredAuthEndDate().filter(p -> p.isAfter(now)).filter(p -> withinMaxDuration(p, now))
+				.filter(p -> !inconsistent(scope, now));
+	}
+
+	/** Whether a term from {@code now} to {@code end} lasts no longer than espi.xsd's UInt32 duration. */
+	private static boolean withinMaxDuration(Instant end, Instant now) {
+		return end.getEpochSecond() - now.getEpochSecond() <= DateTimeInterval.MAX_DURATION_SECONDS;
 	}
 
 	/** A minimum in the future; ignored (with the preferred date) when the pair is inconsistent. */

@@ -553,9 +553,35 @@ class SubscriptionProvisioningServiceImplTest {
 		stubGrantParties();
 
 		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
-				new DateTimeInterval(253_402_300_799L - TERM_START, TERM_START), EXPIRES_AT));
+				new DateTimeInterval(3_600L, 253_402_300_799L - 3_600L), EXPIRES_AT));
 
 		assertThat(captureSavedAuthorization().getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void aTermLongerThanUInt32SecondsIsRefused() {
+		// espi.xsd DateTimeInterval.duration is UInt32 (#415): 4294967295 seconds at most
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(4_294_967_296L, TERM_START), EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("authorized_period is out of range");
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.save(any(AuthorizationEntity.class));
+	}
+
+	@Test
+	void aTermOfExactlyUInt32MaxSecondsIsAccepted() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(4_294_967_295L, TERM_START), EXPIRES_AT));
+
+		assertThat(captureSavedAuthorization().getAuthorizedPeriod())
+				.extracting(DateTimeInterval::getDuration, DateTimeInterval::getStart)
+				.containsExactly(4_294_967_295L, TERM_START);
 	}
 
 	@Test

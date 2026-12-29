@@ -23,6 +23,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 
 import java.time.Instant;
 import java.util.List;
@@ -72,12 +73,13 @@ public record SubscriptionProvisionRequest(
 
 	/**
 	 * The customer's grant term (#415): {@code start} epoch seconds, {@code duration} seconds, where
-	 * {@code 0} means no end (espi.xsd). Both are required: an absent term is not "no end". Neither may exceed
-	 * the last second of year 9999 ({@value #MAX_SECONDS}), so {@code start + duration} never overflows.
+	 * {@code 0} means no end (espi.xsd). Both are required: an absent term is not "no end". {@code start} may not
+	 * exceed the last second of year 9999 ({@value #MAX_SECONDS}), and {@code duration} not espi.xsd's UInt32
+	 * ({@value DateTimeInterval#MAX_DURATION_SECONDS}), so {@code start + duration} never overflows.
 	 */
 	public record AuthorizedPeriod(
 			@NotNull @PositiveOrZero @Max(MAX_SECONDS) Long start,
-			@NotNull @PositiveOrZero @Max(MAX_SECONDS) Long duration
+			@NotNull @PositiveOrZero @Max(DateTimeInterval.MAX_DURATION_SECONDS) Long duration
 	) {
 		/** The last second of year 9999, epoch seconds (as the AS's {@code GrantTerm}). */
 		public static final long MAX_SECONDS = 253_402_300_799L;

@@ -279,8 +279,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 				|| period.getStart() < 0 || period.getDuration() < 0) {
 			throw new IllegalArgumentException("authorized_period is required");
 		}
-		// No term ends after year 9999 (as the AS's GrantTerm), so start + duration never overflows anywhere
-		if (period.getStart() > LAST_SECOND_OF_9999 || period.getDuration() > LAST_SECOND_OF_9999
+		// No term ends after year 9999 (as the AS's GrantTerm), so start + duration never overflows anywhere, and
+		// none lasts longer than espi.xsd's UInt32 duration, so its export stays valid
+		if (period.getStart() > LAST_SECOND_OF_9999 || period.getDuration() > DateTimeInterval.MAX_DURATION_SECONDS
 				|| period.getStart() + period.getDuration() > LAST_SECOND_OF_9999) {
 			throw new IllegalArgumentException("authorized_period is out of range");
 		}

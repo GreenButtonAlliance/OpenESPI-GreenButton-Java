@@ -45,6 +45,9 @@ public record GrantTerm(Instant start, long durationSeconds) {
 	/** The last second of year 9999: no term ends later, so every conversion of an end stays in range. */
 	static final long MAX_END_EPOCH_SECOND = 253_402_300_799L;
 
+	/** espi.xsd types {@code DateTimeInterval.duration} as UInt32: no term lasts longer (about 136 years). */
+	static final long MAX_DURATION_SECONDS = 4_294_967_295L;
+
 	public GrantTerm {
 		if (start == null || durationSeconds < 0) {
 			throw new IllegalArgumentException("not a grant term");
@@ -54,7 +57,8 @@ public record GrantTerm(Instant start, long durationSeconds) {
 
 	/**
 	 * The term for the customer's choice, made at {@code consentTime}. Fails closed: a term that overflows,
-	 * ends after year 9999, or ends at or before the consent (a zero or negative duration would read as "no
+	 * ends after year 9999, lasts longer than {@value #MAX_DURATION_SECONDS} seconds (espi.xsd UInt32), or ends at
+	 * or before the consent (a zero or negative duration would read as "no
 	 * end" or wrap) is refused, never stored.
 	 *
 	 * @throws InvalidHandoffException with a fixed message, which the continue controller answers with its
@@ -76,7 +80,7 @@ public record GrantTerm(Instant start, long durationSeconds) {
 				}
 			};
 			boolean noEnd = term instanceof HandoffTerm.NoEnd;
-			if (!noEnd && (duration <= 0
+			if (!noEnd && (duration <= 0 || duration > MAX_DURATION_SECONDS
 					|| Math.addExact(start.getEpochSecond(), duration) > MAX_END_EPOCH_SECOND)) {
 				throw invalid();
 			}
@@ -110,7 +114,7 @@ public record GrantTerm(Instant start, long durationSeconds) {
 		Long start = readLong(authorization.getAttribute(ATTR_TERM_START));
 		Long duration = readLong(authorization.getAttribute(ATTR_TERM_DURATION));
 		if (start == null || duration == null || start < 0 || duration < 0
-				|| start > MAX_END_EPOCH_SECOND || duration > MAX_END_EPOCH_SECOND
+				|| start > MAX_END_EPOCH_SECOND || duration > MAX_DURATION_SECONDS
 				|| (duration > 0 && start + duration > MAX_END_EPOCH_SECOND)) {
 			return Optional.empty();
 		}

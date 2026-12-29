@@ -344,6 +344,31 @@ class SubscriptionProvisioningControllerTest {
 		verifyNoInteractions(provisioningService);
 	}
 
+	/** espi.xsd types the duration as UInt32 (#415): 4294967296 seconds is one too many. */
+	@Test
+	void aDurationBeyondUInt32IsTheFixed400AndNeverReachesTheService() throws Exception {
+		expectFixedBadRequest(requestWith("{\"start\":1801476000,\"duration\":4294967296}", "\"2027-02-01T11:00:00Z\""),
+				"4294967296");
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	void aDurationOfExactlyUInt32MaxIsAccepted() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith("{\"start\":1801476000,\"duration\":4294967295}", "\"2027-02-01T11:00:00Z\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue().authorizedPeriod()).returns(4_294_967_295L, DateTimeInterval::getDuration);
+	}
+
 	@Test
 	void anExpiryAfterYear9999IsTheFixed400AndNeverReachesTheService() throws Exception {
 		expectFixedBadRequest(requestWith("{\"start\":1801476000,\"duration\":0}", "\"+1000000000-01-01T00:00:00Z\""),

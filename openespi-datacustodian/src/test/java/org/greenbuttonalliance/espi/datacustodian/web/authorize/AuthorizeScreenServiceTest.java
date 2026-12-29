@@ -422,6 +422,41 @@ class AuthorizeScreenServiceTest {
 				.satisfies(o -> assertThat(o.warning()).isNull());
 	}
 
+	/** espi.xsd types the term's duration as UInt32 (#415): a preferred end further out is not offered. */
+	@Test
+	void termOptions_do_not_offer_or_select_a_preferred_end_beyond_the_uint32_duration() {
+		AuthorizeScreenService svc = termService(AuthorizationTermProperties.defaults());
+		EspiScope scope = EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=253402300799");
+
+		assertThat(svc.termOptions(scope, NOW, LOCALE, "T"))
+				.extracting(AuthorizeScreenViewModel.TermOption::value, AuthorizeScreenViewModel.TermOption::selected)
+				.containsExactly(org.assertj.core.api.Assertions.tuple("P1M", false),
+						org.assertj.core.api.Assertions.tuple("P3M", false),
+						org.assertj.core.api.Assertions.tuple("P1Y", true),
+						org.assertj.core.api.Assertions.tuple("P2Y", false));
+		assertThat(svc.offeredTerm("until:253402300799", scope, NOW)).isEmpty();
+	}
+
+	@Test
+	void termOptions_offer_a_preferred_end_exactly_at_the_uint32_duration() {
+		long preferred = NOW.getEpochSecond() + 4_294_967_295L;
+		EspiScope scope = EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + preferred);
+
+		assertThat(termService(AuthorizationTermProperties.defaults()).offeredTerm("until:" + preferred, scope, NOW))
+				.contains(new org.greenbuttonalliance.espi.handoff.HandoffTerm.Until(Instant.ofEpochSecond(preferred)));
+	}
+
+	@Test
+	void termOptions_do_not_offer_a_configured_period_beyond_the_uint32_duration() {
+		AuthorizeScreenService svc = termService(new AuthorizationTermProperties(
+				List.of(Period.ofYears(1), Period.ofYears(200)), Period.ofYears(1), false));
+		EspiScope scope = EspiScope.parse("FB=4_5_15");
+
+		assertThat(svc.termOptions(scope, NOW, LOCALE, "T"))
+				.extracting(AuthorizeScreenViewModel.TermOption::value).containsExactly("P1Y");
+		assertThat(svc.offeredTerm("P200Y", scope, NOW)).isEmpty();
+	}
+
 	@Test
 	void offeredTerm_accepts_only_what_the_screen_offers() {
 		AuthorizeScreenService svc = termService(AuthorizationTermProperties.defaults());

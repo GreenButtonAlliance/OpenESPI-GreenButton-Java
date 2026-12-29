@@ -96,6 +96,29 @@ class GrantTermTest {
 	}
 
 	@Test
+	@DisplayName("a term longer than espi.xsd's UInt32 duration (4294967295 s) is refused; exactly the maximum is kept")
+	void durationBeyondUInt32FailsClosed() {
+		assertThat(GrantTerm.of(new HandoffTerm.Until(CONSENT.plusSeconds(4_294_967_295L)), CONSENT))
+				.extracting(GrantTerm::durationSeconds).isEqualTo(4_294_967_295L);
+		assertThatThrownBy(() -> GrantTerm.of(new HandoffTerm.Until(CONSENT.plusSeconds(4_294_967_296L)), CONSENT))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage(HandoffTerm.INVALID_MESSAGE);
+		assertThatThrownBy(() -> GrantTerm.of(new HandoffTerm.Lasting(Period.ofYears(200)), CONSENT))
+				.isInstanceOf(InvalidHandoffException.class)
+				.hasMessage(HandoffTerm.INVALID_MESSAGE);
+	}
+
+	@Test
+	@DisplayName("from: a stored duration beyond UInt32 is no term; exactly the maximum reads")
+	void fromDurationBeyondUInt32IsNoTerm() {
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, "1800000000")
+				.attribute(GrantTerm.ATTR_TERM_DURATION, "4294967296").build())).isEmpty();
+		assertThat(GrantTerm.from(authorization().attribute(GrantTerm.ATTR_TERM_START, "1800000000")
+				.attribute(GrantTerm.ATTR_TERM_DURATION, "4294967295").build()))
+				.contains(new GrantTerm(Instant.ofEpochSecond(1_800_000_000L), 4_294_967_295L));
+	}
+
+	@Test
 	@DisplayName("from: an authorization without the attributes has no term, not a no-end term")
 	void noTerm() {
 		assertThat(GrantTerm.from(authorization().build())).isEmpty();
