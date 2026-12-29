@@ -27,10 +27,18 @@ import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointReposito
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.scope.FunctionBlock;
 import org.greenbuttonalliance.espi.common.scope.HistoryPeriod;
+import org.greenbuttonalliance.espi.handoff.HandoffTerm;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -50,12 +58,100 @@ import java.util.stream.Collectors;
  * logic). The service starts from an already-verified {@code grantedScope} string.</p>
  */
 @Service
+@EnableConfigurationProperties(AuthorizationTermProperties.class)
 @RequiredArgsConstructor
 public class AuthorizeScreenService {
 
 	private final ApplicationInformationRepository applicationInformationRepository;
 	private final UsagePointRepository usagePointRepository;
 	private final MessageSource messages;
+	private final AuthorizationTermProperties termProperties;
+
+	/** One term the screen could offer: its wire value, where it ends (null for no end) and its label. */
+	private record Candidate(String value, Instant end, String labelKey, Object labelArg, boolean preferred) {}
+
+	/**
+	 * The terms the screen offers (#415): the configured periods, {@code no-end} when enabled, and
+	 * {@code until:<preferred>} when the scope has a preferred end in the future. A past preferred
+	 * date is ignored.
+	 */
+	private List<Candidate> candidates(EspiScope scope, Instant now) {
+		Optional<Instant> preferred = usablePreferred(scope, now);
+		List<Candidate> list = new ArrayList<>();
+		for (Period period : termProperties.terms()) {
+			Instant end = now.atZone(ZoneOffset.UTC).plus(period).toInstant();
+			boolean isDefault = preferred.isEmpty() && period.equals(termProperties.defaultTerm());
+			list.add(new Candidate(period.toString(), end, periodKey(period), periodAmount(period), isDefault));
+		}
+		if (termProperties.noEndTermEnabled()) {
+			list.add(new Candidate(HandoffTerm.NO_END, null, "screen.term.no-end", null, false));
+		}
+		preferred.ifPresent(p -> list.add(new Candidate(
+				new HandoffTerm.Until(p).wire(), p, "screen.term.until", p, true)));
+		return list;
+	}
+
+	private static Optional<Instant> usablePreferred(EspiScope scope, Instant now) {
+		return scope.preferredAuthEndDate().filter(p -> p.isAfter(now));
+	}
+
+	/** The minimum is ignored when past, or after a usable preferred date. */
+	private static Optional<Instant> usableMinimum(EspiScope scope, Instant now) {
+		Optional<Instant> preferred = usablePreferred(scope, now);
+		return scope.minAuthEndDate()
+				.filter(m -> m.isAfter(now))
+				.filter(m -> preferred.isEmpty() || !m.isAfter(preferred.get()));
+	}
+
+	private static String periodKey(Period period) {
+		if (period.getDays() == 0 && period.toTotalMonths() % 12 == 0 && period.toTotalMonths() > 0) {
+			return "screen.term.years";
+		}
+		return period.getDays() == 0 ? "screen.term.months"
+				: period.toTotalMonths() == 0 ? "screen.term.days" : "screen.term.period";
+	}
+
+	private static Object periodAmount(Period period) {
+		return switch (periodKey(period)) {
+			case "screen.term.years" -> period.toTotalMonths() / 12;
+			case "screen.term.months" -> period.toTotalMonths();
+			case "screen.term.days" -> period.getDays();
+			default -> period.toString();
+		};
+	}
+
+	/**
+	 * The options of the term radio group: each offered term, the preferred one (else the default)
+	 * pre-selected, and a warning on each that ends before the Third Party's usable minimum end.
+	 * {@code no-end} never warns.
+	 */
+	public List<AuthorizeScreenViewModel.TermOption> termOptions(EspiScope scope, Instant now, Locale locale,
+																 String tpName) {
+		Optional<Instant> minimum = usableMinimum(scope, now);
+		DateTimeFormatter dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+				.withLocale(locale).withZone(ZoneOffset.UTC);
+		return candidates(scope, now).stream().map(c -> {
+			Object arg = c.labelArg() instanceof Instant i ? dates.format(i) : c.labelArg();
+			String label = messages.getMessage(c.labelKey(), arg == null ? null : new Object[] {arg},
+					c.labelKey(), locale);
+			String warning = minimum.isPresent() && c.end() != null && c.end().isBefore(minimum.get())
+					? messages.getMessage("screen.term.warning",
+							new Object[] {tpName, dates.format(minimum.get())}, "screen.term.warning", locale)
+					: null;
+			return new AuthorizeScreenViewModel.TermOption(c.value(), label, c.preferred(), warning);
+		}).toList();
+	}
+
+	/** The term for a posted value, empty unless it is one the screen offers for this scope now. */
+	public Optional<HandoffTerm> offeredTerm(String value, EspiScope scope, Instant now) {
+		if (value == null) {
+			return Optional.empty();
+		}
+		return candidates(scope, now).stream()
+				.filter(c -> c.value().equals(value))
+				.findFirst()
+				.map(c -> HandoffTerm.parse(c.value()));
+	}
 
 	/**
 	 * Validate the requesting third party and that the granted scope is a subset of what the third
@@ -90,7 +186,8 @@ public class AuthorizeScreenService {
 												   String grantedScope,
 												   UUID retailCustomerId,
 												   String handoffToken,
-												   Locale locale) {
+												   Locale locale,
+												   Instant now) {
 		EspiScope scope = parseScope(grantedScope);
 
 		List<UsagePointEntity> customerUsagePoints =
@@ -113,7 +210,8 @@ public class AuthorizeScreenService {
 				piiOptions,
 				implicitBaseLabels,
 				commoditySections.isEmpty() ? null : historyNote(scope, locale),
-				handoffToken);
+				handoffToken,
+				termOptions(scope, now, locale, resolveTpDisplayName(application)));
 	}
 
 	/**

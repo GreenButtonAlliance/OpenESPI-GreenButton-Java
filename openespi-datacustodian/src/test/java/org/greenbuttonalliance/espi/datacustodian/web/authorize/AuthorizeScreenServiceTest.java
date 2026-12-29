@@ -39,6 +39,11 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.context.support.StaticMessageSource;
 
+import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -62,6 +67,7 @@ class AuthorizeScreenServiceTest {
 	private static final Locale LOCALE = Locale.ENGLISH;
 	private static final UUID CUSTOMER_ID = UUID.fromString("89b48a80-4453-5af4-beec-f80e151886f9");
 	private static final String CLIENT_ID = "test-tp";
+	private static final Instant NOW = Instant.parse("2026-12-29T00:00:00Z");
 
 	@Mock private ApplicationInformationRepository applicationInformationRepository;
 	@Mock private UsagePointRepository usagePointRepository;
@@ -72,7 +78,8 @@ class AuthorizeScreenServiceTest {
 	@BeforeEach
 	void setUp() {
 		messages = staticMessages();
-		service = new AuthorizeScreenService(applicationInformationRepository, usagePointRepository, messages);
+		service = new AuthorizeScreenService(applicationInformationRepository, usagePointRepository, messages,
+				AuthorizationTermProperties.defaults());
 	}
 
 	@Test
@@ -117,7 +124,7 @@ class AuthorizeScreenServiceTest {
 				usagePoint(elec2, ServiceCategory.ELECTRICITY),
 				usagePoint(gas1, ServiceCategory.GAS)));
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		// TP only requested electricity → only one commodity section
 		assertThat(vm.commoditySections()).hasSize(1);
@@ -134,7 +141,7 @@ class AuthorizeScreenServiceTest {
 				usagePoint(UUID.randomUUID(), ServiceCategory.ELECTRICITY),
 				usagePoint(UUID.randomUUID(), ServiceCategory.GAS)));
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_10_15", CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_10_15", CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.commoditySections())
 				.extracting(AuthorizeScreenViewModel.CommoditySection::kind)
@@ -147,7 +154,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_emits_pii_option_per_requested_pii_fb() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_5_54_55_58");
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_54_55_58", CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_54_55_58", CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.piiOptions())
 				.extracting(AuthorizeScreenViewModel.PiiOption::fbId)
@@ -158,7 +165,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_omits_pii_section_when_no_pii_scope() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_5_15");
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.piiOptions()).isEmpty();
 	}
@@ -167,7 +174,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_PII_only_grant_emits_no_commodity_sections() {
 		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_54");
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_54", CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_54", CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.commoditySections()).isEmpty();
 		assertThat(vm.piiOptions()).extracting(AuthorizeScreenViewModel.PiiOption::fbId).containsExactly(54);
@@ -184,21 +191,19 @@ class AuthorizeScreenServiceTest {
 			"86400    | This application may receive energy data from up to the last day.",
 			"13       | This application may receive energy data from up to the last 13 seconds."})
 	void buildViewModel_shows_history_length_in_calendar_units(String historyLength, String expected) {
-		AuthorizeScreenService realMessages = new AuthorizeScreenService(
-				applicationInformationRepository, usagePointRepository, projectMessages());
+		AuthorizeScreenService realMessages = termService(AuthorizationTermProperties.defaults());
 		String scope = "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=" + historyLength;
 
-		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes(scope), scope, CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes(scope), scope, CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.historyNote()).isEqualTo(expected);
 	}
 
 	@Test
 	void buildViewModel_without_history_length_says_all_history() {
-		AuthorizeScreenService realMessages = new AuthorizeScreenService(
-				applicationInformationRepository, usagePointRepository, projectMessages());
+		AuthorizeScreenService realMessages = termService(AuthorizationTermProperties.defaults());
 
-		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes("FB=4_5_15"), "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = realMessages.buildViewModel(appWithRegisteredScopes("FB=4_5_15"), "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.historyNote()).isEqualTo("This application may receive all of your available energy data history.");
 	}
@@ -207,7 +212,7 @@ class AuthorizeScreenServiceTest {
 	void buildViewModel_PII_only_grant_has_no_history_note() {
 		String scope = "FB=4_51_54;HistoryLength=34128000";
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(appWithRegisteredScopes(scope), scope, CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(appWithRegisteredScopes(scope), scope, CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.historyNote()).isNull();
 	}
@@ -251,7 +256,7 @@ class AuthorizeScreenServiceTest {
 		List<UsagePointEntity> ups = List.of(usagePoint(elec, ServiceCategory.ELECTRICITY));
 		when(usagePointRepository.findAllByRetailCustomerId(CUSTOMER_ID)).thenReturn(ups);
 
-		AuthorizeScreenViewModel vm = service.buildViewModel(app, requested, CUSTOMER_ID, "tok", LOCALE);
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, requested, CUSTOMER_ID, "tok", LOCALE, NOW);
 
 		assertThat(vm.commoditySections()).singleElement()
 				.satisfies(sec -> assertThat(sec.usagePoints())
@@ -294,6 +299,122 @@ class AuthorizeScreenServiceTest {
 	@Test
 	void computeApprovedScope_returns_null_when_customer_grants_nothing() {
 		assertThat(service.computeApprovedScope("FB=4_5_15_54", Set.of(), Set.of(), List.of())).isNull();
+	}
+
+	// --- the grant's term (#415) ------------------------------------------------------------
+
+	private AuthorizeScreenService termService(AuthorizationTermProperties props) {
+		return new AuthorizeScreenService(applicationInformationRepository, usagePointRepository, projectMessages(), props);
+	}
+
+	private static long epoch(String instant) {
+		return Instant.parse(instant).getEpochSecond();
+	}
+
+	@Test
+	void termOptions_without_dates_offer_the_configured_periods_with_the_default_selected_and_no_warning() {
+		List<AuthorizeScreenViewModel.TermOption> options = termService(AuthorizationTermProperties.defaults())
+				.termOptions(EspiScope.parse("FB=4_5_15"), NOW, LOCALE, "Test Third Party");
+
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::value)
+				.containsExactly("P1M", "P3M", "P1Y", "P2Y");
+		assertThat(options).filteredOn(AuthorizeScreenViewModel.TermOption::selected)
+				.extracting(AuthorizeScreenViewModel.TermOption::value).containsExactly("P1Y");
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::warning).containsOnlyNulls();
+	}
+
+	@Test
+	void termOptions_list_and_select_the_preferred_end_date() {
+		long preferred = epoch("2027-09-15T00:00:00Z");
+		List<AuthorizeScreenViewModel.TermOption> options = termService(AuthorizationTermProperties.defaults())
+				.termOptions(EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + preferred), NOW, LOCALE, "Test Third Party");
+
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::value)
+				.containsExactly("P1M", "P3M", "P1Y", "P2Y", "until:" + preferred);
+		assertThat(options).filteredOn(AuthorizeScreenViewModel.TermOption::selected)
+				.extracting(AuthorizeScreenViewModel.TermOption::value).containsExactly("until:" + preferred);
+	}
+
+	@Test
+	void termOptions_warn_on_each_option_ending_before_the_minimum() {
+		long min = epoch("2027-02-28T00:00:00Z");   // two months out
+		List<AuthorizeScreenViewModel.TermOption> options = termService(AuthorizationTermProperties.defaults())
+				.termOptions(EspiScope.parse("FB=4_5_15;MinAuthEndDate=" + min), NOW, LOCALE, "Test Third Party");
+
+		String date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(LOCALE)
+				.withZone(ZoneOffset.UTC).format(Instant.ofEpochSecond(min));
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::value,
+						AuthorizeScreenViewModel.TermOption::warning)
+				.containsExactly(
+						org.assertj.core.api.Assertions.tuple("P1M",
+								"Test Third Party says its service needs access until at least " + date + "."),
+						org.assertj.core.api.Assertions.tuple("P3M", null),
+						org.assertj.core.api.Assertions.tuple("P1Y", null),
+						org.assertj.core.api.Assertions.tuple("P2Y", null));
+	}
+
+	@Test
+	void termOptions_ignore_a_past_preferred_date_and_a_past_minimum() {
+		List<AuthorizeScreenViewModel.TermOption> options = termService(AuthorizationTermProperties.defaults())
+				.termOptions(EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + epoch("2026-06-01T00:00:00Z")
+						+ ";MinAuthEndDate=" + epoch("2026-07-01T00:00:00Z")), NOW, LOCALE, "Test Third Party");
+
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::value)
+				.containsExactly("P1M", "P3M", "P1Y", "P2Y");
+		assertThat(options).filteredOn(AuthorizeScreenViewModel.TermOption::selected)
+				.extracting(AuthorizeScreenViewModel.TermOption::value).containsExactly("P1Y");
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::warning).containsOnlyNulls();
+	}
+
+	@Test
+	void termOptions_ignore_a_minimum_after_the_preferred_date() {
+		long preferred = epoch("2027-03-01T00:00:00Z");
+		long min = epoch("2027-06-01T00:00:00Z");
+		List<AuthorizeScreenViewModel.TermOption> options = termService(AuthorizationTermProperties.defaults())
+				.termOptions(EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + preferred
+						+ ";MinAuthEndDate=" + min), NOW, LOCALE, "Test Third Party");
+
+		assertThat(options).extracting(AuthorizeScreenViewModel.TermOption::warning).containsOnlyNulls();
+	}
+
+	@Test
+	void termOptions_offer_no_end_only_when_enabled_and_never_warn_on_it() {
+		long min = epoch("2030-01-01T00:00:00Z");
+		EspiScope scope = EspiScope.parse("FB=4_5_15;MinAuthEndDate=" + min);
+
+		assertThat(termService(AuthorizationTermProperties.defaults())
+				.termOptions(scope, NOW, LOCALE, "T"))
+				.extracting(AuthorizeScreenViewModel.TermOption::value).doesNotContain("no-end");
+		assertThat(termService(new AuthorizationTermProperties(
+				List.of(Period.ofMonths(1)), Period.ofMonths(1), true))
+				.termOptions(scope, NOW, LOCALE, "T"))
+				.filteredOn(o -> o.value().equals("no-end")).singleElement()
+				.satisfies(o -> assertThat(o.warning()).isNull());
+	}
+
+	@Test
+	void offeredTerm_accepts_only_what_the_screen_offers() {
+		AuthorizeScreenService svc = termService(AuthorizationTermProperties.defaults());
+		long preferred = epoch("2027-09-15T00:00:00Z");
+		EspiScope scope = EspiScope.parse("FB=4_5_15;PreferredAuthEndDate=" + preferred);
+
+		assertThat(svc.offeredTerm("P1Y", scope, NOW)).contains(new org.greenbuttonalliance.espi.handoff.HandoffTerm.Lasting(Period.ofYears(1)));
+		assertThat(svc.offeredTerm("until:" + preferred, scope, NOW))
+				.contains(new org.greenbuttonalliance.espi.handoff.HandoffTerm.Until(Instant.ofEpochSecond(preferred)));
+		assertThat(svc.offeredTerm("P5Y", scope, NOW)).isEmpty();
+		assertThat(svc.offeredTerm("no-end", scope, NOW)).isEmpty();
+		assertThat(svc.offeredTerm("until:1", scope, NOW)).isEmpty();
+		assertThat(svc.offeredTerm(null, scope, NOW)).isEmpty();
+	}
+
+	@Test
+	void computeApprovedScope_keeps_PreferredAuthEndDate_and_MinAuthEndDate_exactly() {
+		UUID elec = UUID.randomUUID();
+		String requested = "FB=4_5_15;PreferredAuthEndDate=1819000000;MinAuthEndDate=1800000000";
+
+		assertThat(service.computeApprovedScope(requested, Set.of(elec), Set.of(),
+				List.of(usagePoint(elec, ServiceCategory.ELECTRICITY))))
+				.isEqualTo(requested);
 	}
 
 	/** Every PII checkbox the consent screen can offer has a label and a description, never the raw key (FB_71, #369). */

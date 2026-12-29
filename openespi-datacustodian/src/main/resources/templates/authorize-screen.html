@@ -94,9 +94,27 @@
                                 </span>
                             </div>
 
+                            <!-- How long the grant lasts (#415): one required choice, warning beneath its option -->
+                            <fieldset class="mb-4" th:if="${not #lists.isEmpty(viewModel.termOptions)}">
+                                <legend class="h5" th:text="#{screen.term.heading(${viewModel.tpName})}">
+                                    How long may the application access your data?
+                                </legend>
+                                <div th:each="opt, stat : ${viewModel.termOptions}" class="form-check mb-2">
+                                    <input class="form-check-input" type="radio" name="term"
+                                           th:value="${opt.value}"
+                                           th:id="'term_' + ${stat.index}"
+                                           th:checked="${opt.selected}"
+                                           required>
+                                    <label class="form-check-label" th:for="'term_' + ${stat.index}"
+                                           th:text="${opt.label}">1 year</label>
+                                    <div th:if="${opt.warning != null}" class="small text-warning-emphasis"
+                                         th:text="${opt.warning}">Warning</div>
+                                </div>
+                            </fieldset>
+
                             <!-- Allow / Deny -->
                             <div class="d-flex justify-content-end gap-2">
-                                <button type="submit" name="decision" value="deny"
+                                <button type="submit" name="decision" value="deny" formnovalidate
                                         class="btn btn-outline-secondary"
                                         th:text="#{screen.deny}">Deny</button>
                                 <button type="submit" name="decision" value="allow"

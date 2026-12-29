@@ -42,6 +42,7 @@ import java.util.UUID;
  * @param handoffToken         The signed outbound handoff token, round-tripped through the form
  *                              as a hidden field so the POST handler can re-verify and rebuild the
  *                              return payload.
+ * @param termOptions           The terms the customer may choose from (#415), one pre-selected.
  */
 public record AuthorizeScreenViewModel(
 		String tpName,
@@ -49,8 +50,21 @@ public record AuthorizeScreenViewModel(
 		List<PiiOption> piiOptions,
 		List<String> implicitBaseLabels,
 		String historyNote,
-		String handoffToken
+		String handoffToken,
+		List<TermOption> termOptions
 ) {
+
+	/**
+	 * One term the customer may choose for the grant (#415).
+	 *
+	 * @param value     the wire value posted back as {@code term}: {@code P1Y}, {@code until:<epoch seconds>}
+	 *                  or {@code no-end}
+	 * @param label     localized label
+	 * @param selected  whether the radio is pre-selected
+	 * @param warning   localized warning when this term ends before the Third Party's stated minimum,
+	 *                  else {@code null}
+	 */
+	public record TermOption(String value, String label, boolean selected, String warning) {}
 
 	/**
 	 * One commodity (electricity / gas / water / temperature) section. The customer toggles
