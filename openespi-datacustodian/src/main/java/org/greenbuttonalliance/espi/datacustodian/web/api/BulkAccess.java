@@ -53,8 +53,10 @@ import java.util.UUID;
  * ({@link ScopeResolver#bulkIds}) whose application is the token's {@code client_id}; the DataCustodian admin any
  * Bulk that passes the other checks. Anything else is empty (404), with no hint which check failed.</p>
  *
- * <p><b>The members</b> ({@link #members}): the application's active customer grants (with a RetailCustomer, ACTIVE
- * and not expired), by Authorization id, each with its own Subscription ({@code subscriptionId(…, ENERGY)} or
+ * <p><b>The members</b> ({@link #members}): the application's active customer grants (with a RetailCustomer, ACTIVE,
+ * with a stored expiry that has not passed), by Authorization id. A grant with no stored expiry is left out (fail
+ * closed): the back-channel does not carry one yet (#415), and without it the DC cannot tell a grant that has ended
+ * at the AS from a live one. Each grant comes with its own Subscription ({@code subscriptionId(…, ENERGY)} or
  * {@code (…, CUSTOMER)}). In the Third Party's view a grant is in only when its parsed scope grants the Bulk's
  * Function Block (FB_35 energy, FB_67 Retail Customer: parsed, never a substring match) and the Function Blocks
  * its own token needs for that Subscription ({@link ResourceFbPolicy#usageSubscription},
@@ -152,7 +154,9 @@ public class BulkAccess {
 		UUID applicationId = bulk.clientAuthorization().getApplicationInformation().getId();
 		List<Member> members = new ArrayList<>();
 		for (AuthorizationEntity grant : authorizationRepository.findActiveCustomerGrants(applicationId)) {
-			if (!grant.isActive()) {
+			// Fail closed: a grant with no stored expiry (the back-channel carries none yet, #415) could have ended
+			// at the AS without the DC knowing, so it is left out until its expiry is stored.
+			if (grant.getExpiresIn() == null || !grant.isActive()) {
 				continue;
 			}
 			EspiScope scope;

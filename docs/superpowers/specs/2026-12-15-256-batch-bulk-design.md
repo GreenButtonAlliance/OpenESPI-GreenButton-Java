@@ -102,6 +102,11 @@ with FB_35 but no usage Subscription (no FB_4 and commodity FB) contributes noth
 A repository query selects the candidates by application and status; the FB_35 and expiry checks are done
 in Java on the parsed scope, so the rule lives in one place and is unit-tested.
 
+**Fail closed on a missing expiry (owner, 2026-12-28).** A grant with no stored expiry is left out of every
+view. The back-channel does not carry one yet (#415), and a revocation or expiry at the AS does not reach the
+DC (#429), so without it the DC cannot tell a grant that has ended from a live one. Until #415, real Bulks are
+empty.
+
 For a Retail Customer Bulk, the same rule with **FB_67** in place of FB_35: the customer Authorizations of
 the same `ApplicationInformation` that have a RetailCustomer, are active, and grant FB_67 (parsed, never a
 substring match: `FB=167` must not match), and, for each, its customer Subscription (id

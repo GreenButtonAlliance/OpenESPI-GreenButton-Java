@@ -41,6 +41,9 @@ import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioni
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationResult;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
+import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
+import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
+import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
 import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
 import org.greenbuttonalliance.espi.datacustodian.TestIds;
 import org.greenbuttonalliance.espi.datacustodian.config.EspiScopeOpaqueTokenIntrospector;
@@ -116,6 +119,7 @@ class BatchBulkIntegrationTest {
 	private static final UUID POINT_OTHER_TP = UUID.fromString("3b6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d08");
 	private static final UUID POINT_UNREADABLE = UUID.fromString("3c6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d09");
 	private static final UUID POINT_NO_ENERGY_FBS = UUID.fromString("3e6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d0b");
+	private static final UUID POINT_NO_EXPIRY = UUID.fromString("3f6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d0c");
 
 	private static final UUID METER_READING_A = UUID.fromString("4a7d3e4f-5061-5c7d-8e9f-a0b1c2d3e401");
 	private static final UUID READING_TYPE = UUID.fromString("4b7d3e4f-5061-5c7d-8e9f-a0b1c2d3e402");
@@ -143,6 +147,7 @@ class BatchBulkIntegrationTest {
 	@Autowired private SubscriptionRepository subscriptionRepository;
 	@Autowired private UsagePointRepository usagePointRepository;
 	@Autowired private ClientAuthorizationProvisioningService clientAuthorizations;
+	@Autowired private SubscriptionProvisioningService subscriptionProvisioning;
 	@Autowired private CustodianIdGenerator ids;
 
 	@BeforeEach
@@ -385,6 +390,39 @@ class BatchBulkIntegrationTest {
 		@DisplayName("a Retail Customer Bulk is an empty feed until #313")
 		void retail_customer_bulk_is_empty() throws Exception {
 			assertThat(fetch(tp1Client.customerResourceUri(), admin())).doesNotContain("<atom:entry");
+		}
+	}
+
+	@Nested
+	@DisplayName("fails closed on a grant with no stored expiry")
+	class NoStoredExpiry {
+
+		@Test
+		@DisplayName("a grant provisioned by the back-channel (no expiry yet, #415) is in neither view")
+		void provisioned_grant_without_expiry_is_left_out() throws Exception {
+			String key = "nexp" + POINT_NO_EXPIRY.toString().substring(0, 4);
+			RetailCustomerEntity customer = retailCustomerFactory.customer("bulk-party-" + key, "bulk" + key,
+					"Sample", "Customer", "bulk" + key + "@example.com");
+			customer.setPassword("not-used");
+			customer.setEnabled(Boolean.TRUE);
+			customer = retailCustomerRepository.save(customer);
+			UsagePointEntity usagePoint = point(POINT_NO_EXPIRY, ServiceCategory.ELECTRICITY);
+			usagePoint.setRetailCustomer(customer);
+			usagePointRepository.saveAndFlush(usagePoint);
+
+			SubscriptionProvisionResult result = subscriptionProvisioning.provisionFromGrant(
+					new SubscriptionProvisionCommand("bulk-no-expiry-grant", TP1, "FB=1_3_4_5_35", customer.getId(),
+							List.of(POINT_NO_EXPIRY)));
+			authorizationRepository.flush();
+
+			assertThat(authorizationRepository.findById(result.authorizationId())).hasValueSatisfying(grant ->
+					assertThat(grant).returns(null, AuthorizationEntity::getExpiresIn)
+							.returns(true, AuthorizationEntity::isActive));
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString()).doesNotContain(POINT_NO_EXPIRY.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_A.toString())
+					.doesNotContain(POINT_NO_EXPIRY.toString(), result.authorizationId().toString());
 		}
 	}
 
