@@ -559,6 +559,95 @@ class SubscriptionProvisioningServiceImplTest {
 		assertThat(persisted.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
 	}
 
+	// --- recordTokenRefresh (#415) ---------------------------------------------------------------------------
+
+	private static final Instant REFRESH_NOW = Instant.ofEpochSecond(TERM_START + 100);
+
+	private AuthorizationEntity provisionedGrant() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
+		AuthorizationEntity persisted = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(persisted));
+		return persisted;
+	}
+
+	@Test
+	void recordTokenRefresh_ofALiveGrant_movesTheExpiryLaterAndReturnsTrue() {
+		AuthorizationEntity grant = provisionedGrant();
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW);
+
+		assertThat(recorded).isTrue();
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+	}
+
+	@Test
+	void recordTokenRefresh_withAnEarlierExpiry_keepsTheLaterOneButStillReturnsTrue() {
+		AuthorizationEntity grant = provisionedGrant();
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.minusSeconds(3600), REFRESH_NOW);
+
+		assertThat(recorded).isTrue();
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void recordTokenRefresh_ofAnUnknownCorrelationId_returnsFalse() {
+		when(authorizationRepository.findByCorrelationId("nope")).thenReturn(Optional.empty());
+
+		assertThat(service.recordTokenRefresh("nope", EXPIRES_AT, REFRESH_NOW)).isFalse();
+	}
+
+	@Test
+	void recordTokenRefresh_ofAClientAuthorizationWithNoRetailCustomer_returnsFalseAndChangesNothing() {
+		AuthorizationEntity grant = provisionedGrant();
+		grant.setRetailCustomer(null);
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW);
+
+		assertThat(recorded).isFalse();
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void recordTokenRefresh_ofAGrantThatIsNotActive_returnsFalseAndChangesNothing() {
+		AuthorizationEntity grant = provisionedGrant();
+		grant.setStatus(AuthorizationEntity.STATUS_REVOKED);
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW);
+
+		assertThat(recorded).isFalse();
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void recordTokenRefresh_outsideTheTerm_returnsFalseAndChangesNothing() {
+		AuthorizationEntity grant = provisionedGrant();
+		Instant afterTheTerm = Instant.ofEpochSecond(TERM_START + 31_536_000L);
+		Instant beforeTheTerm = Instant.ofEpochSecond(TERM_START - 1);
+
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), afterTheTerm)).isFalse();
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), beforeTheTerm)).isFalse();
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void recordTokenRefresh_ofANoEndGrant_isAcceptedLongAfterTheStart() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(0L, TERM_START), EXPIRES_AT));
+		AuthorizationEntity grant = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(grant));
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600),
+				Instant.ofEpochSecond(TERM_START + 400_000_000L));
+
+		assertThat(recorded).isTrue();
+		assertThat(grant.getExpiresIn()).isEqualTo(EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+	}
+
 	private UUID stubUsagePoint(RetailCustomerEntity owner) {
 		UUID upId = UUID.randomUUID();
 		UsagePointEntity up = new UsagePointEntity();

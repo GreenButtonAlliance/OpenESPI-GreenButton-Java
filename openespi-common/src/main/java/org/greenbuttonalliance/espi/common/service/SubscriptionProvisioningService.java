@@ -66,6 +66,19 @@ public interface SubscriptionProvisioningService {
 	SubscriptionProvisionResult provisionFromGrant(SubscriptionProvisionCommand command);
 
 	/**
+	 * Records the expiry of an access token the AS minted on a refresh (#415). A later expiry replaces the
+	 * stored one; an earlier one never shortens it.
+	 *
+	 * @param correlationId the grant's correlation id
+	 * @param expiresAt     the new access token's expiry
+	 * @param now           the time the refresh is recorded; the grant must be ACTIVE and inside its term at it
+	 * @return true when the grant is a live customer grant (whether or not the expiry moved); false for an
+	 *         unknown correlation id, a client Authorization (no RetailCustomer), a grant that is not ACTIVE or
+	 *         one outside its term. The caller must not tell which.
+	 */
+	boolean recordTokenRefresh(String correlationId, Instant expiresAt, Instant now);
+
+	/**
 	 * Command-side payload for {@link #provisionFromGrant(SubscriptionProvisionCommand)}.
 	 *
 	 * @param correlationId            opaque AS-supplied id of the grant; persisted on the

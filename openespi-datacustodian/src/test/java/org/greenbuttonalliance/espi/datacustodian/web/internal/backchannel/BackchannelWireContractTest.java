@@ -24,6 +24,7 @@ import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationResponse;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenRefreshedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -164,6 +165,19 @@ class BackchannelWireContractTest {
 
 		assertThat(json).isEqualTo("""
 				{"authorization_id":"11111111-1111-5111-8111-111111111111","authorization_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111","resource_uri":null,"customer_resource_uri":"https://utilityapi.com/DataCustodian/espi/1_1/resource/Batch/Bulk/33333333-3333-5333-8333-333333333333"}""");
+	}
+
+	// --- POST /internal/backchannel/v1/authorizations/token-refreshed (#415) -----------------------------------
+
+	@Test
+	@DisplayName("token-refreshed: the DC reads the request's correlation_id and expires_at")
+	void consumesTokenRefreshedRequest() throws Exception {
+		String fixture = readFixture("backchannel-token-refreshed-request.json");
+		TokenRefreshedRequest request = MAPPER.readValue(fixture, TokenRefreshedRequest.class);
+
+		assertThat(request).isEqualTo(new TokenRefreshedRequest("corr-7f3a1c20", Instant.parse("2027-02-01T11:00:00Z")));
+		JsonNode written = MAPPER.valueToTree(request);
+		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
 	}
 
 	private static String readFixture(String name) throws Exception {

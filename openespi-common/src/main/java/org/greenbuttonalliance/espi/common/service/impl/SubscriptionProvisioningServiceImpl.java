@@ -39,6 +39,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -189,6 +190,30 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 				existing.getResourceURI(),
 				existing.getAuthorizationURI(),
 				existing.getCustomerResourceURI());
+	}
+
+	@Override
+	public boolean recordTokenRefresh(String correlationId, Instant expiresAt, Instant now) {
+		Objects.requireNonNull(expiresAt, "expiresAt");
+		Objects.requireNonNull(now, "now");
+		if (correlationId == null) {
+			return false;
+		}
+		Optional<AuthorizationEntity> found = authorizationRepository.findByCorrelationId(correlationId);
+		if (found.isEmpty()) {
+			log.debug("Token refresh not recorded: no authorization for correlation_id={}", correlationId);
+			return false;
+		}
+		AuthorizationEntity grant = found.get();
+		// one answer for every refusal (the caller learns nothing about which check failed)
+		if (grant.getRetailCustomer() == null
+				|| !AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus())
+				|| !grant.insideTerm(now)) {
+			log.debug("Token refresh not recorded: authorization {} is not a live customer grant", grant.getId());
+			return false;
+		}
+		grant.extendExpiry(expiresAt);
+		return true;
 	}
 
 	private void validate(SubscriptionProvisionCommand command) {
