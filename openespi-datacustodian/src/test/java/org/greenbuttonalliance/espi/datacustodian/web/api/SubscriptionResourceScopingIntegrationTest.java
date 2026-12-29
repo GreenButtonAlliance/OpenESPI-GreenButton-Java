@@ -522,6 +522,8 @@ class SubscriptionResourceScopingIntegrationTest {
 		AuthorizationEntity authorization = TestIds.withUniqueId(new AuthorizationEntity());
 		authorization.setAccessToken("token-" + id);
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		// A one-year term that began yesterday: the DC refuses a customer token outside its grant's term (#415)
+		authorization.setAuthorizedPeriod(new DateTimeInterval(365 * DAY, Instant.now().getEpochSecond() - DAY));
 
 		SubscriptionEntity subscription = new SubscriptionEntity(id);
 		subscription.setRetailCustomer(customer);

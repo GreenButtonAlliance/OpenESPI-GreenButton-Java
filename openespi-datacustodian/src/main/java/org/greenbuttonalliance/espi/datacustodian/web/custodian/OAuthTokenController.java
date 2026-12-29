@@ -22,12 +22,14 @@ package org.greenbuttonalliance.espi.datacustodian.web.custodian;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.service.AuthorizationService;
+import org.greenbuttonalliance.espi.datacustodian.web.AuthorizationStatusLabel;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -53,33 +55,23 @@ public class OAuthTokenController {
 	@GetMapping("/custodian/oauth/tokens")
 	@Transactional(readOnly = true)
 	public String index(Model model) {
+		Instant now = Instant.now(); // one instant for the whole page
 		List<TokenView> tokens = authorizationService.findAll().stream()
-				.map(OAuthTokenController::toView)
+				.map(authorization -> toView(authorization, now))
 				.toList();
 		model.addAttribute("tokens", tokens);
 		return "custodian/oauth/tokens";
 	}
 
-	private static TokenView toView(AuthorizationEntity a) {
+	private static TokenView toView(AuthorizationEntity a, Instant now) {
 		RetailCustomerEntity customer = a.getRetailCustomer();
 		String customerName = customer == null ? "—" : customer.getUsername();
-
-		String status;
-		if (a.isRevoked()) {
-			status = "REVOKED";
-		} else if (a.isExpired()) {
-			status = "EXPIRED";
-		} else if (a.isActive()) {
-			status = "ACTIVE";
-		} else {
-			status = "PENDING";
-		}
 
 		return new TokenView(
 				customerName,
 				a.getThirdParty(),
 				a.getScope(),
-				status,
+				AuthorizationStatusLabel.of(a, now), // the live-grant rule for a customer grant (#415)
 				a.getGrantType() == null ? "—" : a.getGrantType().toString(),
 				mask(a.getAccessToken()));
 	}

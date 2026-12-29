@@ -1,0 +1,61 @@
+/*
+ * Copyright 2026 Green Button Alliance, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.greenbuttonalliance.espi.datacustodian.web;
+
+import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
+
+import java.time.Instant;
+
+/**
+ * The status label the portal pages show for an Authorization: REVOKED, EXPIRED, ACTIVE or PENDING. One rule for the
+ * customer's page ({@code CustomerAuthorizationController}) and the custodian's ({@code OAuthTokenController}).
+ *
+ * <p>A customer grant (with a RetailCustomer) that is ACTIVE is shown ACTIVE only while it is live
+ * ({@link AuthorizationEntity#isLive}, #415: inside its term and its access token's expiry not passed), else EXPIRED,
+ * so a grant whose term has ended, or that has no term, is never shown ACTIVE. A client access token's Authorization
+ * (#202) has no term and keeps the expiry rule alone.</p>
+ */
+public final class AuthorizationStatusLabel {
+
+	public static final String REVOKED = "REVOKED";
+	public static final String EXPIRED = "EXPIRED";
+	public static final String ACTIVE = "ACTIVE";
+	public static final String PENDING = "PENDING";
+
+	private AuthorizationStatusLabel() {
+	}
+
+	/** The label of {@code authorization} at {@code now}. */
+	public static String of(AuthorizationEntity authorization, Instant now) {
+		String status = authorization.getStatus();
+		if (AuthorizationEntity.STATUS_REVOKED.equals(status)) {
+			return REVOKED;
+		}
+		if (AuthorizationEntity.STATUS_EXPIRED.equals(status)) {
+			return EXPIRED;
+		}
+		boolean active = AuthorizationEntity.STATUS_ACTIVE.equals(status);
+		if (active && authorization.getRetailCustomer() != null) {
+			return authorization.isLive(now) ? ACTIVE : EXPIRED;
+		}
+		Long expiresIn = authorization.getExpiresIn();
+		if (expiresIn != null && now.toEpochMilli() > expiresIn) {
+			return EXPIRED;
+		}
+		return active ? ACTIVE : PENDING;
+	}
+}

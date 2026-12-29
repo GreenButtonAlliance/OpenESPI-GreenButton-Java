@@ -528,6 +528,56 @@ class SubscriptionProvisioningServiceImplTest {
 	}
 
 	@Test
+	void aTermEndingAfterYear9999OrOverflowingIsRefused() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		long lastSecondOf9999 = 253_402_300_799L;
+
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(Long.MAX_VALUE, TERM_START), EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("authorized_period is out of range");
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(lastSecondOf9999 - TERM_START + 1, TERM_START),
+				EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("authorized_period is out of range");
+		assertThatThrownBy(() -> service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15",
+				CUSTOMER_ID, List.of(upId), new DateTimeInterval(0L, lastSecondOf9999 + 1), EXPIRES_AT)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("authorized_period is out of range");
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.save(any(AuthorizationEntity.class));
+	}
+
+	@Test
+	void aTermEndingInTheLastSecondOf9999IsAccepted() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+
+		service.provisionFromGrant(commandWith(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId),
+				new DateTimeInterval(253_402_300_799L - TERM_START, TERM_START), EXPIRES_AT));
+
+		assertThat(captureSavedAuthorization().getExpiresIn()).isEqualTo(EXPIRES_AT.toEpochMilli());
+	}
+
+	@Test
+	void clampToTerm_neverThrowsOnATermWhoseEndOverflows() {
+		// Unreachable through provisioning (refused above), but a stored row is not trusted: no overflow, no throw
+		assertThat(SubscriptionProvisioningServiceImpl.clampToTerm(EXPIRES_AT,
+				new DateTimeInterval(Long.MAX_VALUE, TERM_START))).isEqualTo(EXPIRES_AT);
+		assertThat(SubscriptionProvisioningServiceImpl.clampToTerm(EXPIRES_AT,
+				new DateTimeInterval(Long.MAX_VALUE / 2, Long.MAX_VALUE / 2))).isEqualTo(EXPIRES_AT);
+	}
+
+	@Test
+	void recordTokenRefresh_ofAStoredTermWhoseEndOverflows_returnsFalseAndChangesNothing() {
+		AuthorizationEntity grant = provisionedGrant();
+		grant.setAuthorizedPeriod(new DateTimeInterval(Long.MAX_VALUE, TERM_START));
+
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW)).isFalse();
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong());
+	}
+
+	@Test
 	void aReplayExtendsTheExpiryThroughTheAtomicUpdateAndNeverWritesTheLoadedEntity() {
 		UUID upId = stubUsagePoint(customer);
 		stubGrantParties();

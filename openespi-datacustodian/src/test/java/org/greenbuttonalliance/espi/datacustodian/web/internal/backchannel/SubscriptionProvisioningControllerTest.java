@@ -334,6 +334,16 @@ class SubscriptionProvisioningControllerTest {
 		verifyNoInteractions(provisioningService);
 	}
 
+	/** No value past the last second of year 9999 (253402300799), so start + duration can never overflow. */
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"start\":253402300800,\"duration\":0}", "{\"start\":1801476000,\"duration\":253402300800}",
+			"{\"start\":9223372036854775807,\"duration\":9223372036854775807}"})
+	void aTermValuePastYear9999Is400AndNeverReachesTheService(String period) throws Exception {
+		expectFixedBadRequest(requestWith(period, "\"2027-02-01T11:00:00Z\""), "253402300800");
+		verifyNoInteractions(provisioningService);
+	}
+
 	@Test
 	void aRequestWithoutATermOrWithoutAnExpiryIs400() throws Exception {
 		for (String body : List.of(requestWith(null, "\"2027-02-01T11:00:00Z\""),

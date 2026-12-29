@@ -78,6 +78,16 @@ class AuthorizationEntityLiveGrantTest {
 		}
 
 		@Test
+		void aTermWhoseEndOverflowsIsNotInsideTermAndNotLive() {
+			// start + duration overflows a long: fails closed, never wraps to a negative end or throws
+			AuthorizationEntity entity = grant(START.getEpochSecond(), Long.MAX_VALUE, AuthorizationEntity.STATUS_ACTIVE,
+					START.plus(Duration.ofDays(3650)).toEpochMilli());
+			assertThat(entity)
+					.returns(false, e -> e.insideTerm(START.plusSeconds(60)))
+					.returns(false, e -> e.isLive(START.plusSeconds(60)));
+		}
+
+		@Test
 		void revokedIsNotLive() {
 			AuthorizationEntity entity = grant(START.getEpochSecond(), YEAR, AuthorizationEntity.STATUS_REVOKED,
 					START.plus(Duration.ofDays(3650)).toEpochMilli());

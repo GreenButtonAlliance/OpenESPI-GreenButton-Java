@@ -18,6 +18,7 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -71,10 +72,14 @@ public record SubscriptionProvisionRequest(
 
 	/**
 	 * The customer's grant term (#415): {@code start} epoch seconds, {@code duration} seconds, where
-	 * {@code 0} means no end (espi.xsd). Both are required: an absent term is not "no end".
+	 * {@code 0} means no end (espi.xsd). Both are required: an absent term is not "no end". Neither may exceed
+	 * the last second of year 9999 ({@value #MAX_SECONDS}), so {@code start + duration} never overflows.
 	 */
 	public record AuthorizedPeriod(
-			@NotNull @PositiveOrZero Long start,
-			@NotNull @PositiveOrZero Long duration
-	) {}
+			@NotNull @PositiveOrZero @Max(MAX_SECONDS) Long start,
+			@NotNull @PositiveOrZero @Max(MAX_SECONDS) Long duration
+	) {
+		/** The last second of year 9999, epoch seconds (as the AS's {@code GrantTerm}). */
+		public static final long MAX_SECONDS = 253_402_300_799L;
+	}
 }

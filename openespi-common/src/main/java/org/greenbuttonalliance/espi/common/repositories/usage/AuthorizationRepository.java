@@ -54,8 +54,9 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 
 	/**
 	 * The candidates for a Third Party's Bulk (#256): the customer grants (with a RetailCustomer, so never a client
-	 * access token's own Authorization) of one application whose status is ACTIVE, by id. The caller still checks
-	 * expiry ({@link AuthorizationEntity#isActive()}) and the Function Blocks of the parsed scope: an FB is never
+	 * access token's own Authorization) of one application whose status is ACTIVE, by id. The caller still applies
+	 * the live-grant rule ({@link AuthorizationEntity#isLive}: term and access-token expiry, #415) and checks the
+	 * Function Blocks of the parsed scope: an FB is never
 	 * matched in SQL, where {@code FB=135} would contain {@code 35}.
 	 */
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.applicationInformation.id = :applicationInformationId"

@@ -348,7 +348,8 @@ public class AuthorizationEntity extends IdentifiedObject implements Persistable
      * Whether {@code now} lies inside the customer-chosen grant term ({@code authorizedPeriod}, epoch seconds).
      *
      * <p>A duration of {@code 0} means no end (espi.xsd: duration 0 = infinite). A null period, start or
-     * duration means no term was recorded and fails closed (false): "no end" is not "no term".
+     * duration means no term was recorded and fails closed (false): "no end" is not "no term". So does a term
+     * whose end ({@code start + duration}) overflows a {@code long}: it is never read as a wrapped end.
      *
      * @param now the instant to test
      * @return true if now is at or after the start and before the end (or the term has no end)
@@ -360,7 +361,17 @@ public class AuthorizationEntity extends IdentifiedObject implements Persistable
         long start = authorizedPeriod.getStart();
         long duration = authorizedPeriod.getDuration();
         long nowSeconds = now.getEpochSecond();
-        return nowSeconds >= start && (duration == 0 || nowSeconds < start + duration);
+        if (nowSeconds < start) {
+            return false;
+        }
+        if (duration == 0) {
+            return true;
+        }
+        try {
+            return nowSeconds < Math.addExact(start, duration);
+        } catch (ArithmeticException overflow) {
+            return false;
+        }
     }
 
     /**

@@ -21,6 +21,7 @@ package org.greenbuttonalliance.espi.datacustodian.web.api;
 
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.IdentifiedObject;
+import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.ElectricPowerQualitySummaryEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.IntervalBlockEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.MeterReadingEntity;
@@ -78,7 +79,8 @@ import java.util.stream.Stream;
  *       commodity Function Blocks cover and their MeterReadings, IntervalBlocks and ReadingTypes; and the summaries of
  *       those UsagePoints, or of any UsagePoint in the subscription for a token with summary Function Blocks only.
  *       IntervalBlocks and summaries must be within the token's HistoryLength (their interval ends after now minus
- *       HistoryLength seconds), the same ceiling as {@code Batch/Subscription}.</li>
+ *       HistoryLength seconds), the same ceiling as {@code Batch/Subscription}. Only while its grant is inside
+ *       its term (#415): outside it, or with no term, the token gets 403 whatever introspection says.</li>
  *   <li>Any other token (no subscription, a Third Party's client access token) gets 403.</li>
  * </ul>
  * A root collection holds the reader's rows; a root entry it may not read is 404, whether it exists or not.
@@ -175,16 +177,24 @@ public class SubscriptionAccess {
 
 	/**
 	 * The reader for this request: the admin, or a customer access token's own subscription. 403 for any other
-	 * token, and for a token whose subscription the DC does not hold.
+	 * token, for a token whose subscription the DC does not hold, and (#415) for a token whose grant is outside its
+	 * term ({@link AuthorizationEntity#insideTerm}): after the term's end, before its start, or with no term at all,
+	 * even while introspection still says the token is active.
 	 */
 	public Reader reader(Authentication authentication) {
+		Instant now = clock.instant();
 		if (scopeResolver.isAdmin(authentication)) {
-			return new Reader(null, Grants.all(), clock.instant());
+			return new Reader(null, Grants.all(), now);
 		}
 		SubscriptionEntity subscription = scopeResolver.subscriptionId(authentication)
 				.flatMap(subscriptionRepository::findById)
 				.orElseThrow(() -> new AccessDeniedException("No subscription for this token"));
-		return new Reader(subscription, grants(authentication), clock.instant());
+		AuthorizationEntity grant = subscription.getAuthorization();
+		if (grant == null || !grant.insideTerm(now)) {
+			// The same refusal as any other: the client learns nothing about the term
+			throw new AccessDeniedException("No subscription for this token");
+		}
+		return new Reader(subscription, grants(authentication), now);
 	}
 
 	/** The rows one request may read; see {@link SubscriptionAccess}. */

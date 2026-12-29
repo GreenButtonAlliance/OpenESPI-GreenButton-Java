@@ -34,6 +34,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -53,11 +55,13 @@ import java.util.UUID;
  * ({@link ScopeResolver#bulkIds}) whose application is the token's {@code client_id}; the DataCustodian admin any
  * Bulk that passes the other checks. Anything else is empty (404), with no hint which check failed.</p>
  *
- * <p><b>The members</b> ({@link #members}): the application's active customer grants (with a RetailCustomer, ACTIVE,
- * with a stored expiry that has not passed), by Authorization id. A grant with no stored expiry is left out (fail
- * closed): the back-channel does not carry one yet (#415), and without it the DC cannot tell a grant that has ended
- * at the AS from a live one. Each grant comes with its own Subscription ({@code subscriptionId(…, ENERGY)} or
- * {@code (…, CUSTOMER)}). In the Third Party's view a grant is in only when its parsed scope grants the Bulk's
+ * <p><b>The members</b> ({@link #members}): the application's live customer grants, by Authorization id. A grant is
+ * live ({@link AuthorizationEntity#isLive}, #415) when it has a RetailCustomer, is ACTIVE, {@code now} lies inside
+ * its {@code authorizedPeriod} (duration 0: no end) and the expiry of its latest access token, which the
+ * back-channel records at provisioning and on every refresh, has not passed. It fails closed: a grant with no
+ * {@code authorizedPeriod} (no term, which is not "no end") or no stored expiry is left out, since the DC could not
+ * tell a grant that has ended at the AS from a live one. Each grant comes with its own Subscription
+ * ({@code subscriptionId(…, ENERGY)} or {@code (…, CUSTOMER)}). In the Third Party's view a grant is in only when its parsed scope grants the Bulk's
  * Function Block (FB_35 energy, FB_67 Retail Customer: parsed, never a substring match) and the Function Blocks
  * its own token needs for that Subscription ({@link ResourceFbPolicy#usageSubscription},
  * {@link ResourceFbPolicy#customerSubscription}); in the DataCustodian admin's view (owner decision, 2026-12-28)
@@ -102,6 +106,7 @@ public class BulkAccess {
 	private final AuthorizationRepository authorizationRepository;
 	private final CustodianIdGenerator ids;
 	private final ResourceFbPolicy policy;
+	private final Clock clock = Clock.systemUTC();
 
 	public BulkAccess(ScopeResolver scopeResolver, SubscriptionAccess subscriptionAccess,
 					  SubscriptionRepository subscriptionRepository, AuthorizationRepository authorizationRepository,
@@ -155,11 +160,12 @@ public class BulkAccess {
 	public List<Member> members(Bulk bulk, boolean adminView) {
 		Kind kind = bulk.kind();
 		UUID applicationId = bulk.clientAuthorization().getApplicationInformation().getId();
+		Instant now = clock.instant(); // one instant for every grant of this request
 		List<Member> members = new ArrayList<>();
 		for (AuthorizationEntity grant : authorizationRepository.findActiveCustomerGrants(applicationId)) {
-			// Fail closed: a grant with no stored expiry (the back-channel carries none yet, #415) could have ended
-			// at the AS without the DC knowing, so it is left out until its expiry is stored.
-			if (grant.getExpiresIn() == null || !grant.isActive()) {
+			// The live-grant rule (#415): ACTIVE, inside its term and its access token's expiry not passed. Fails
+			// closed: a grant with no term (no authorizedPeriod, not "no end") or no stored expiry is left out.
+			if (!grant.isLive(now)) {
 				continue;
 			}
 			EspiScope scope;

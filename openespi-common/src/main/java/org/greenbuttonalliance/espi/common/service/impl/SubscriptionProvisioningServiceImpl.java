@@ -39,6 +39,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,6 +60,9 @@ import java.util.UUID;
 @Transactional
 @RequiredArgsConstructor
 public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisioningService {
+
+	/** The last second of year 9999 (epoch seconds): no term may start, last or end later (#415). */
+	static final long LAST_SECOND_OF_9999 = 253_402_300_799L;
 
 	private final AuthorizationRepository authorizationRepository;
 	private final ApplicationInformationRepository applicationInformationRepository;
@@ -223,12 +227,22 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 	/**
 	 * Defence in depth (#415): the AS already caps a token at the term's end, so a later {@code expires_at} is
 	 * stored as the end instead. Never a refusal. No end (duration 0) clamps nothing.
+	 *
+	 * <p>A term whose end overflows or lies past any {@link Instant} is no valid term: it has no end to clamp to,
+	 * and the expiry is returned unchanged. Such a grant is never live ({@link AuthorizationEntity#insideTerm}
+	 * fails closed on it), and provisioning refuses one ({@link #validate}), so the expiry stored for it grants
+	 * nothing.</p>
 	 */
-	private static Instant clampToTerm(Instant expiresAt, DateTimeInterval term) {
+	static Instant clampToTerm(Instant expiresAt, DateTimeInterval term) {
 		if (term == null || term.getStart() == null || term.getDuration() == null || term.getDuration() <= 0) {
 			return expiresAt;
 		}
-		Instant end = Instant.ofEpochSecond(term.getStart() + term.getDuration());
+		Instant end;
+		try {
+			end = Instant.ofEpochSecond(Math.addExact(term.getStart(), term.getDuration()));
+		} catch (ArithmeticException | DateTimeException outOfRange) {
+			return expiresAt;
+		}
 		return expiresAt.isAfter(end) ? end : expiresAt;
 	}
 
@@ -264,6 +278,11 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		if (period == null || period.getStart() == null || period.getDuration() == null
 				|| period.getStart() < 0 || period.getDuration() < 0) {
 			throw new IllegalArgumentException("authorized_period is required");
+		}
+		// No term ends after year 9999 (as the AS's GrantTerm), so start + duration never overflows anywhere
+		if (period.getStart() > LAST_SECOND_OF_9999 || period.getDuration() > LAST_SECOND_OF_9999
+				|| period.getStart() + period.getDuration() > LAST_SECOND_OF_9999) {
+			throw new IllegalArgumentException("authorized_period is out of range");
 		}
 		if (command.expiresAt() == null) {
 			throw new IllegalArgumentException("expires_at is required");
