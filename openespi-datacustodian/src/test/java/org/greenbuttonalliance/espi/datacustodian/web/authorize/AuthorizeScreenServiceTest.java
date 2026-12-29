@@ -239,6 +239,21 @@ class AuthorizeScreenServiceTest {
 	}
 
 	@Test
+	void computeApprovedScope_narrowed_keeps_signed_and_padded_end_dates_byte_for_byte() {
+		// The AS compares the date terms as strings (#415): a rebuilt scope must repeat them exactly as sent.
+		UUID elec = UUID.randomUUID();
+		UUID gas = UUID.randomUUID();
+
+		String approved = service.computeApprovedScope(
+				"FB=4_5_10_15;IntervalDuration=3600;PreferredAuthEndDate=+0001830297600;MinAuthEndDate=01798761600",
+				Set.of(elec), Set.of(),
+				List.of(usagePoint(elec, ServiceCategory.ELECTRICITY), usagePoint(gas, ServiceCategory.GAS)));
+
+		assertThat(approved).isEqualTo(
+				"FB=4_5_15;IntervalDuration=3600;PreferredAuthEndDate=+0001830297600;MinAuthEndDate=01798761600");
+	}
+
+	@Test
 	void computeApprovedScope_full_approval_returns_the_requested_scope_unchanged() {
 		UUID elec = UUID.randomUUID();
 		String requested = "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";

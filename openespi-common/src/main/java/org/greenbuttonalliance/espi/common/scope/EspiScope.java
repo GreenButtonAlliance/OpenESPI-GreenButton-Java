@@ -159,7 +159,9 @@ public record EspiScope(
 
 	/**
 	 * Validates a {@code timeType} (Int64UTC epoch seconds) term, from 0 to {@link #MAX_AUTH_END_EPOCH_SECOND},
-	 * and returns its canonical form ({@code +5} is stored as {@code 5}). The message names only the key.
+	 * and returns it as sent (already trimmed), so the approved scope rebuilt from the parsed terms repeats the
+	 * Third Party's value exactly ({@code +5} stays {@code +5}; the typed accessors parse it). The message names
+	 * only the key.
 	 */
 	private static String epochSecondsTerm(String key, String value) {
 		long seconds;
@@ -178,7 +180,8 @@ public record EspiScope(
 			throw new IllegalArgumentException(
 					"ESPI scope term '" + key + "' must not be later than the end of year 9999");
 		}
-		return Long.toString(seconds);
+		// Stored exactly as sent (trimmed), so a rebuilt approved scope matches the request byte for byte.
+		return value;
 	}
 
 	/**

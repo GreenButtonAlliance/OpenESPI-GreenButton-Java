@@ -328,6 +328,25 @@ class AuthorizeContinueControllerTest {
 		}
 
 		@Test
+		@DisplayName("#415: signed and zero-padded date terms the DC repeats as sent pass the narrowing check")
+		void signedAndPaddedDateTermsRoundTrip() throws Exception {
+			String cid = "corr-term-6";
+			String dates = ";PreferredAuthEndDate=+0001830297600;MinAuthEndDate=01798761600";
+			String requested = ESPI_SCOPE + dates;
+			// What the DC's AuthorizeScreenService.computeApprovedScope returns when the customer narrows it.
+			String approved = "FB=4_5;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000" + dates;
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", requested);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, approved, List.of()))))
+					.andExpect(status().is3xxRedirection());
+
+			assertThat(grantContextSessionStore.peek(session, cid)).extracting(GrantContext::approvedScope)
+					.isEqualTo(approved);
+		}
+
+		@Test
 		@DisplayName("#415: date terms in the request are compared case-insensitively on the key")
 		void dateTermsCompareLoosely() throws Exception {
 			String cid = "corr-term-5";

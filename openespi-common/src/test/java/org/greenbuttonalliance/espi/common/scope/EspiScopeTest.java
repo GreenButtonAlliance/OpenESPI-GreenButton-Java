@@ -255,13 +255,14 @@ class EspiScopeTest {
 		}
 
 		@Test
-		void a_signed_date_is_stored_in_canonical_form() {
-			EspiScope scope = EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate=+5;MinAuthEndDate=+0005");
+		void a_signed_or_padded_date_is_stored_as_sent_and_parsed_by_the_accessors() {
+			EspiScope scope = EspiScope.parse("FB=1_3_4_5;PreferredAuthEndDate= +5 ;MinAuthEndDate=+0005");
 
 			assertThat(scope)
-					.returns(java.util.Map.of(EspiScope.PREFERRED_AUTH_END_DATE, "5",
-							EspiScope.MIN_AUTH_END_DATE, "5"), EspiScope::additionalParameters)
-					.returns(Optional.of(Instant.ofEpochSecond(5)), EspiScope::preferredAuthEndDate);
+					.returns(java.util.Map.of(EspiScope.PREFERRED_AUTH_END_DATE, "+5",
+							EspiScope.MIN_AUTH_END_DATE, "+0005"), EspiScope::additionalParameters)
+					.returns(Optional.of(Instant.ofEpochSecond(5)), EspiScope::preferredAuthEndDate)
+					.returns(Optional.of(Instant.ofEpochSecond(5)), EspiScope::minAuthEndDate);
 		}
 
 		@ParameterizedTest
