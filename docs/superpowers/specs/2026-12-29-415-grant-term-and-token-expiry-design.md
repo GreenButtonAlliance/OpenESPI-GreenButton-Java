@@ -102,9 +102,18 @@ validates and the Bulk releases exactly the customers whose grants are live.
   Otherwise the access token's `exp` is capped at the term's end, and the AS calls the new back-channel endpoint
   with the grant's correlation id and the new expiry before the token is issued. A failure is `server_error`
   and no token (anti-goal 2). The URI claims are still copied from the previous token (#202).
-- The refresh token's own lifetime is also capped at the term's end (Spring AS `TokenSettings` are per client,
-  so this is done per authorization). It is capped in `GrantContextEnrichingAuthorizationService.save`, not by a
-  custom `OAuth2TokenGenerator` bean (owner ruling): replacing the generator would drop Spring's DPoP binding.
+- **A customer grant's refresh token lives for exactly the term, with no inactivity expiry** (owner ruling A′,
+  2026-12-29; RFC 6749 §1.5, OAuth 2.1 §4.3 and §4.3.3: a refresh token obtains new access tokens when the current
+  one expires, so the grant lives on while it is valid). Spring AS `TokenSettings` are per client, so this is done
+  per authorization: `GrantContextEnrichingAuthorizationService.save` sets the refresh token's `expiresAt` to the
+  term's end, extending it past the client's `refreshTokenTimeToLive` as well as capping it, and to `null` (never
+  expires) for a no-end term (duration 0). Spring AS 7.2 accepts a null refresh-token expiry:
+  `OAuth2Authorization.Token#isExpired` is false for it (the refresh provider's `isActive` check passes), and
+  `JdbcOAuth2AuthorizationService` writes and reads a NULL `refresh_token_expires_at`; the AS purge job never
+  deletes a row holding a token with no expiry. Value, issue time and metadata are kept. It runs on every save, so
+  it holds for `reuseRefreshTokens(true)` (the kept token is already at the term's end) and for rotation (each new
+  token is reset to the term). Not by a custom `OAuth2TokenGenerator` bean (owner ruling): replacing the generator
+  would drop Spring's DPoP binding.
 
 ### 4. Back-channel (DC `web/internal/backchannel/`)
 
@@ -122,10 +131,17 @@ validates and the Bulk releases exactly the customers whose grants are live.
 
 ### 5. DC reads
 
-- One rule for a live customer grant (ACTIVE, inside `authorizedPeriod`, `expiresIn` not passed), used by
-  `BulkAccess.members` and by the DC's checks on a customer token (`Batch/Subscription` and the usage resources
-  refuse after the term's end even if introspection still says active). The portal's status labels
-  (`CustomerAuthorizationController`, `OAuthTokenController`) use it too.
+- One rule for a live customer grant, `AuthorizationEntity.isLiveCustomerGrant(now)`: **ACTIVE and inside
+  `authorizedPeriod`** (duration 0 = no end; no term = not live). **The access-token expiry (`expiresIn`) never
+  decides it** (owner ruling A′, 2026-12-29, replacing "and `expiresIn` not passed"): per RFC 6749 §1.5 and
+  OAuth 2.1 §4.3, an expired access token with a valid refresh token is still a live grant, and the refresh token
+  lives for the term (§3). `expiresIn` stays informational: still stored, moved later on each refresh and exported
+  as `expires_at`. The rule is used by `BulkAccess.members`, the DC's checks on a customer token
+  (`SubscriptionAccess.reader`: `Batch/Subscription` and the usage resources refuse after the term's end even if
+  introspection still says active; an expired access token is introspection's to refuse), the token-refreshed
+  back-channel, `AuthorizationMapper`'s ESPI status code (a customer grant exports Active when live, else Revoked)
+  and the portal's status labels (`AuthorizationStatusLabel`: ACTIVE when live, EXPIRED outside the term, never
+  EXPIRED between refreshes). A client access token's Authorization keeps the #412 expiry rule.
 - `AuthorizationMapper` exports `expires_at` from `expiresIn` (already, #412) and `authorizedPeriod`.
 
 ### 6. Data
@@ -144,8 +160,8 @@ let a caller learn whether a correlation id exists.
 
 - DC: a customer Authorization provisioned through the back-channel exports an `espi:Authorization` that
   validates against espi.xsd (#415's "done when").
-- DC: Bulk membership: inside term + live token → member; token expired (no refresh) → not; term ended → not;
-  a refresh call moves `expiresIn` forward and brings the member back; an earlier expiry never moves it back.
+- DC: Bulk membership (A′): inside term → member, with a live or an expired access token; term ended → not;
+  no term → not; a refresh call moves `expiresIn` forward, an earlier expiry never moves it back.
 - DC: back-channel validation (missing / malformed `authorized_period` or `expires_at`, unknown or ended grant on
   refresh → fixed bodies).
 - AS: code exchange caps `exp` at the term's end and sends both values; a refresh calls the DC and fails closed
@@ -158,8 +174,11 @@ let a caller learn whether a correlation id exists.
 - AS scope check: a request adding `PreferredAuthEndDate` / `MinAuthEndDate` to a registered scope passes;
   any other added or changed term is still refused.
 - `EspiScope`: both terms parse as typed epoch seconds; malformed values refuse the scope.
-- "No end" (duration 0) grant: never capped at a term end, still needs an active token; a grant with no
+- "No end" (duration 0) grant: never capped at a term end, its refresh token never expires (A′); a grant with no
   `authorizedPeriod` fails closed.
+- AS scope check (round 2): a scope repeating `PreferredAuthEndDate` or `MinAuthEndDate` (any case) is
+  `invalid_scope`; the date terms are checked on every requested scope, an exactly registered one too, and a
+  malformed or repeated one is refused at registration (`ClientMetadataValidator.validateScopes`).
 
 ## Terms (owner, 2026-12-29)
 
@@ -167,7 +186,8 @@ let a caller learn whether a correlation id exists.
   utility. "No end" is not offered unless a utility enables it.
 - **"No end" is not the same as "no term".** "No end" is a chosen term, stored as `authorizedPeriod` duration 0
   (espi.xsd: "a duration value of 0 (zero) indicates an infinite duration period"): the grant has no term end,
-  and the AS caps nothing at a term end (access still needs an active token). **No term at all** (a missing
+  and the AS caps nothing at a term end: its refresh token never expires (A′), and each access token still
+  expires as usual. **No term at all** (a missing
   `authorizedPeriod`, e.g. a grant from before this change) fails closed: refused on refresh, never a Bulk
   member. The two are never confused in code: duration 0 is a value, null is absence.
 - **The Third Party's suggestion comes from the scope (REQ.21.6.1.2.1).** The scope EBNF's ValueTerms include
