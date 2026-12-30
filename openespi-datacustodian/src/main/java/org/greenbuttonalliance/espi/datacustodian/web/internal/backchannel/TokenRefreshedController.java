@@ -20,6 +20,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.GrantRevokedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenIssuedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenRefreshedRequest;
 import org.springframework.http.HttpStatus;
@@ -39,13 +40,16 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * AS&rarr;DC back-channel (#415) for a customer grant's tokens. Not part of the ESPI standard; same HTTP Basic chain as
+ * AS&rarr;DC back-channel (#415, #429) for a customer grant's tokens and end. Not part of the ESPI standard; same HTTP Basic chain as
  * the other {@code /internal/backchannel/} endpoints.
  * <ul>
  *   <li>{@code token-issued}: the AS saved the grant's first token, so the PENDING grant provisioning stored becomes
  *       ACTIVE. Until then the grant is never live: the AS can still refuse the token after provisioning.</li>
  *   <li>{@code token-refreshed}: the AS reports each refreshed access token's expiry so the DC's stored expiry follows
  *       the token (and activates a grant still PENDING, the retry of {@code token-issued}).</li>
+ *   <li>{@code revoked}: the AS revoked or removed the grant (the customer revoked it there, or an activation it
+ *       could not confirm was compensated), so the ACTIVE or PENDING grant becomes REVOKED. Idempotent: a grant
+ *       already ended answers 204.</li>
  * </ul>
  *
  * <p>Every refusal (unknown correlation id, a client Authorization, a grant revoked or ended, one outside its term)
@@ -72,6 +76,13 @@ public class TokenRefreshedController {
 			return ResponseEntity.noContent().build();
 		}
 		return notFound();
+	}
+
+	@PostMapping("/revoked")
+	public ResponseEntity<Map<String, String>> revoked(@Valid @RequestBody GrantRevokedRequest request) {
+		return provisioningService.revokeCustomerGrant(request.correlationId())
+				? ResponseEntity.noContent().build()
+				: notFound();
 	}
 
 	private static ResponseEntity<Map<String, String>> notFound() {

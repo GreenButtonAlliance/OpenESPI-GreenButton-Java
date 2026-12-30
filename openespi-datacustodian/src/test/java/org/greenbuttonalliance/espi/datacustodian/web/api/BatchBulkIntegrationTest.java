@@ -427,6 +427,9 @@ class BatchBulkIntegrationTest {
 		private static final long YEAR = 31_536_000L;
 		private static final String CORRELATION_ID = "bulk-live-grant-415";
 
+		/** The resourceURI of the grant the last {@link #provisionedPending} call provisioned. */
+		private String provisionedResourceUri;
+
 		@Test
 		@DisplayName("a provisioned grant inside its term with a live token is a member in both views")
 		void provisioned_live_grant_is_a_member() throws Exception {
@@ -508,6 +511,29 @@ class BatchBulkIntegrationTest {
 			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
 		}
 
+		@Test
+		@DisplayName("a grant the AS revoked (back-channel) leaves the Bulk, and its customer token reads 403 (#429)")
+		void revoked_grant_leaves_the_bulk() throws Exception {
+			UUID id = provisioned(new DateTimeInterval(YEAR, now - 60), Instant.now().plusSeconds(3_600));
+			RequestPostProcessor customerToken = opaqueToken()
+					.attributes(attributes -> attributes.put("resourceURI", provisionedResourceUri))
+					.authorities(new SimpleGrantedAuthority("FB_4"), new SimpleGrantedAuthority("FB_5"),
+							new SimpleGrantedAuthority("FB_35"));
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
+			mockMvc.perform(get(BASE + "/UsagePoint").with(customerToken)).andExpect(status().isOk());
+
+			assertThat(subscriptionProvisioning.revokeCustomerGrant(CORRELATION_ID)).isTrue();
+			reload();
+
+			assertThat(authorizationRepository.findById(id)).hasValueSatisfying(stored ->
+					assertThat(stored).returns(AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity::getStatus));
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.doesNotContain(POINT_PROVISIONED.toString(), id.toString());
+			mockMvc.perform(get(BASE + "/UsagePoint").with(customerToken)).andExpect(status().isForbidden());
+		}
+
 		/** A TP1 customer grant with FB_35, provisioned and activated (the AS saved its token); its Authorization id. */
 		private UUID provisioned(DateTimeInterval term, Instant expiresAt) {
 			UUID id = provisionedPending(term, expiresAt);
@@ -531,6 +557,7 @@ class BatchBulkIntegrationTest {
 			SubscriptionProvisionResult result = subscriptionProvisioning.provisionFromGrant(
 					new SubscriptionProvisionCommand(CORRELATION_ID, TP1, "FB=1_3_4_5_35", customer.getId(),
 							List.of(POINT_PROVISIONED), term, expiresAt));
+			provisionedResourceUri = result.resourceUri();
 			reload();
 			return result.authorizationId();
 		}

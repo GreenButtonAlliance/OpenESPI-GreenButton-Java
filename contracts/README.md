@@ -134,6 +134,21 @@ part of the ESPI standard.
 - **Consumer** (AS `DataCustodianBackchannelClient#tokenIssued`) — `DataCustodianBackchannelClientTest`.
 - **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
 
+When the AS revokes or removes a customer grant (#429), it tells the DC
+(`POST {dc}/internal/backchannel/v1/authorizations/revoked`, HTTP Basic, `204 No Content`), which
+makes the ACTIVE or PENDING grant REVOKED. It is idempotent: a grant already REVOKED or EXPIRED
+answers `204`. A `404` (one fixed body) means the DC has no such customer grant (unknown
+correlation id, or a client Authorization); a malformed request is a fixed `400`. An
+implementation contract, not part of the ESPI standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-revoked-request.json` | AS → DC request | AS consumer / DC provider |
+
+- Request field: `correlation_id` (the grant's).
+- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`; the AS consumer
+  is added with the AS side of #429.
+
 ### DC → TP notification (BatchList, XML)
 
 When new/updated data is available, the Data Custodian POSTs an ESPI `BatchList` document to
