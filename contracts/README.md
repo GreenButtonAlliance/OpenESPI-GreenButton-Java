@@ -119,9 +119,12 @@ other than `204`) leaves the outcome unknown, and the AS asks once more (activat
 an ACTIVE grant answers `204`). A failure does not take back the token when the authorization has a
 refresh token: unless the DC activated it, the grant stays PENDING until its first refresh, which
 activates it. Without a refresh token, the AS removes the authorization and answers the exchange
-`server_error` only when the DC certainly did not activate; an outcome still unknown keeps the
-token, so a grant is never live without a token behind it. An implementation contract, not part
-of the ESPI standard.
+`server_error` only when the DC appears certainly not to have activated; an outcome still unknown
+keeps the token. Known gap, deferred to #429 (PR #433 round 6): a retry after an unknown first
+call that fails with a refused connection, another 4xx, or a proxy's 404 still removes the
+authorization, which can leave a grant ACTIVE with no token; #429's compensating revoke closes it.
+A 404 is read from its status alone, not the DC's fixed body. An implementation contract, not
+part of the ESPI standard.
 
 | File | Direction | Bound by |
 |------|-----------|----------|
