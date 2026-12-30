@@ -113,8 +113,9 @@ The DC stores a customer grant it provisions as PENDING, never live: the AS can 
 token after provisioning. Once the AS has saved the grant's first token, it tells the DC
 (`POST {dc}/internal/backchannel/v1/authorizations/token-issued`, HTTP Basic, `204 No Content`
 on success; #415), which makes the grant ACTIVE. A `404` means the DC has no PENDING or ACTIVE
-grant for it (revoked meanwhile). A failure does not take back the token: the grant stays PENDING
-until its first refresh, which activates it. An implementation contract, not part of the ESPI
+grant for it (revoked meanwhile). A failure does not take back the token when the authorization
+has a refresh token: the grant stays PENDING until its first refresh, which activates it. Without a
+refresh token the AS removes the authorization and answers the exchange `server_error`. An implementation contract, not part of the ESPI
 standard.
 
 | File | Direction | Bound by |

@@ -74,6 +74,23 @@ class CustomerAuthorizationViewTest {
 	}
 
 	@Test
+	void aPendingGrantWhoseFirstTokenLapsedIsPendingAndRevocable() {
+		// #415: awaiting activation (the AS's token-issued failed; its first refresh will activate it). The stored
+		// expiry never makes it EXPIRED: it can still go live, so the customer must see it and be able to revoke it
+		AuthorizationView view = CustomerAuthorizationController.toView(
+				customerGrant(current(), NOW.minusSeconds(60), AuthorizationEntity.STATUS_PENDING), NOW);
+		assertThat(view).returns("PENDING", AuthorizationView::status).returns(false, AuthorizationView::terminal);
+	}
+
+	@Test
+	void aPendingGrantWhoseTermEndedIsExpiredAndTerminal() {
+		AuthorizationView view = CustomerAuthorizationController.toView(customerGrant(
+				new DateTimeInterval(YEAR, NOW.getEpochSecond() - 2 * YEAR), NOW.plusSeconds(3_600),
+				AuthorizationEntity.STATUS_PENDING), NOW);
+		assertThat(view).returns("EXPIRED", AuthorizationView::status).returns(true, AuthorizationView::terminal);
+	}
+
+	@Test
 	void aRevokedGrantIsRevokedAndTerminal() {
 		AuthorizationView view = CustomerAuthorizationController.toView(
 				customerGrant(current(), NOW.plusSeconds(3_600), AuthorizationEntity.STATUS_REVOKED), NOW);

@@ -53,6 +53,12 @@ public final class AuthorizationStatusLabel {
 		if (active && authorization.getRetailCustomer() != null) {
 			return authorization.isLiveCustomerGrant(now) ? ACTIVE : EXPIRED;
 		}
+		if (authorization.getRetailCustomer() != null && AuthorizationEntity.STATUS_PENDING.equals(status)) {
+			// #415: provisioned, its activation awaited (the AS's token-issued, or its first refresh). By the term only,
+			// never the stored access-token expiry: a lapsed first token does not end a grant that can still go live,
+			// and the customer must still see, and may still revoke, it.
+			return authorization.insideTerm(now) ? PENDING : EXPIRED;
+		}
 		Long expiresIn = authorization.getExpiresIn();
 		if (expiresIn != null && now.toEpochMilli() > expiresIn) {
 			return EXPIRED;

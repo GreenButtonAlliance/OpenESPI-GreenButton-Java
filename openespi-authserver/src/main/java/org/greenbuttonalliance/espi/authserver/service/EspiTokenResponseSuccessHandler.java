@@ -32,6 +32,9 @@ import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
@@ -154,9 +157,16 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 	 * PENDING (in {@link GrantBackchannelTokenCustomizer}, before the checks that can still refuse the token) ACTIVE.
 	 * A grant the AS never completed is never live there.
 	 *
-	 * <p>A failure here does not take back the token, which is saved and valid: the Third Party's reads are refused
-	 * (the grant is not live) until its first refresh, which activates the grant ({@code token-refreshed}). Logged,
-	 * with the DC's detail at DEBUG only.</p>
+	 * <p>A failure here does not take back the token of an authorization that holds a refresh token (every CMD-certified
+	 * Third Party registers {@code refresh_token}): the Third Party's reads are refused (the grant is not live) until its
+	 * first refresh, which activates the grant ({@code token-refreshed}). An authorization with no refresh token has no
+	 * such way back, so it fails closed: the AS authorization is removed (its access token with it) and the exchange
+	 * answers {@code server_error}; the DC's grant stays PENDING and never releases data. Logged, with the DC's detail
+	 * at DEBUG only.</p>
+	 *
+	 * @throws OAuth2AuthenticationException {@code server_error}, when activation fails for an authorization with no
+	 *                                       refresh token. Thrown from this handler, it reaches Spring Authorization
+	 *                                       Server's token endpoint failure handler (the standard OAuth2 error body).
 	 */
 	private void activateCustomerGrant(OAuth2Authorization authorization) {
 		String grantedScope = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE);
@@ -169,6 +179,20 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 		} catch (DataCustodianBackchannelException e) {
 			log.debug("DC back-channel token-issued failure detail for authorization id={}, correlation_id={}: {}",
 					authorization.getId(), correlationId, e.getMessage());
+			if (authorization.getRefreshToken() == null) {
+				// No refresh, so no later activation: never hand out a token whose grant can never become live
+				log.error("DC back-channel token-issued failed for authorization id={} with no refresh token;"
+						+ " removing it and refusing the exchange", authorization.getId());
+				try {
+					authorizationService.remove(authorization);
+				} catch (RuntimeException removeFailure) {
+					// The exchange is refused all the same: the token is never sent, and the DC's grant stays PENDING
+					log.error("Could not remove authorization id={} after the failed activation", authorization.getId(),
+							removeFailure);
+				}
+				throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
+						"The Data Custodian could not activate the grant", null), e);
+			}
 			if (e.isGrantEnded()) {
 				log.warn("The Data Custodian has no grant to activate for authorization id={} (revoked meanwhile?)",
 						authorization.getId());

@@ -124,15 +124,20 @@ class AuthorizationStatusLabelTest {
 	}
 
 	@Test
-	void aPendingGrantIsPendingUntilItsExpiryPasses() {
+	void aPendingCustomerGrantIsLabelledByItsTermNeverByItsStoredExpiry() {
+		// #415: a PENDING grant awaits activation (token-issued, or its first refresh) and can still go live, so a
+		// lapsed first access token never makes it EXPIRED; only its term does. No term fails closed, as for ACTIVE.
 		AuthorizationEntity pending = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 60),
 				NOW.plusSeconds(3_600), AuthorizationEntity.STATUS_PENDING);
-		AuthorizationEntity pendingNoExpiry = customerGrant(null, null, AuthorizationEntity.STATUS_PENDING);
 		AuthorizationEntity pendingLapsed = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 60),
 				NOW.minusSeconds(3_600), AuthorizationEntity.STATUS_PENDING);
+		AuthorizationEntity pendingTermEnded = customerGrant(new DateTimeInterval(YEAR, NOW.getEpochSecond() - 2 * YEAR),
+				NOW.plusSeconds(3_600), AuthorizationEntity.STATUS_PENDING);
+		AuthorizationEntity pendingNoTerm = customerGrant(null, null, AuthorizationEntity.STATUS_PENDING);
 
 		assertThat(AuthorizationStatusLabel.of(pending, NOW)).isEqualTo("PENDING");
-		assertThat(AuthorizationStatusLabel.of(pendingNoExpiry, NOW)).isEqualTo("PENDING");
-		assertThat(AuthorizationStatusLabel.of(pendingLapsed, NOW)).isEqualTo("EXPIRED");
+		assertThat(AuthorizationStatusLabel.of(pendingLapsed, NOW)).isEqualTo("PENDING");
+		assertThat(AuthorizationStatusLabel.of(pendingTermEnded, NOW)).isEqualTo("EXPIRED");
+		assertThat(AuthorizationStatusLabel.of(pendingNoTerm, NOW)).isEqualTo("EXPIRED");
 	}
 }

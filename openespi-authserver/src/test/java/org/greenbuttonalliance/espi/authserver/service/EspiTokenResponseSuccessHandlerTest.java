@@ -28,6 +28,10 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
@@ -41,11 +45,13 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -81,14 +87,25 @@ class EspiTokenResponseSuccessHandlerTest {
 				Set.of("FB=1_3_4_5_15"));
 	}
 
+	/** A customer grant's saved authorization, with a refresh token (every CMD-certified Third Party has one). */
 	private OAuth2Authorization customerGrant() {
+		return customerGrantBuilder()
+				.refreshToken(new OAuth2RefreshToken("opaque-refresh-token-value", Instant.now()))
+				.build();
+	}
+
+	/** A customer grant whose client registered no {@code refresh_token}. */
+	private OAuth2Authorization customerGrantWithoutRefreshToken() {
+		return customerGrantBuilder().build();
+	}
+
+	private OAuth2Authorization.Builder customerGrantBuilder() {
 		return OAuth2Authorization.withRegisteredClient(client)
 				.principalName("customer")
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 				.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB=1_3_4_5_15")
 				.attribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID, CORRELATION_ID)
-				.token(accessToken)
-				.build();
+				.token(accessToken);
 	}
 
 	private MockHttpServletResponse respond(String grantType) throws Exception {
@@ -143,7 +160,50 @@ class EspiTokenResponseSuccessHandlerTest {
 	}
 
 	@Test
-	@DisplayName("a failed or refused activation still returns the saved token (reads wait for the first refresh)")
+	@DisplayName("with no refresh token, a failed or refused activation removes the authorization and refuses the exchange")
+	void activationFailureWithoutARefreshTokenFailsClosed() {
+		OAuth2Authorization saved = customerGrantWithoutRefreshToken();
+		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500: boom"))
+				.doThrow(new DataCustodianBackchannelException("DC back-channel 404: gone", true))
+				.when(backchannelClient).tokenIssued(any());
+
+		for (int i = 0; i < 2; i++) {
+			assertThatThrownBy(() -> respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
+					.isInstanceOfSatisfying(OAuth2AuthenticationException.class, e -> assertThat(e.getError())
+							.returns(OAuth2ErrorCodes.SERVER_ERROR, OAuth2Error::getErrorCode)
+							.extracting(OAuth2Error::getDescription).asString().doesNotContain("boom", "gone"));
+		}
+		verify(authorizationService, times(2)).remove(saved);
+	}
+
+	@Test
+	@DisplayName("with no refresh token, the exchange is refused even when removing the authorization fails")
+	void activationFailureWithoutARefreshTokenFailsClosedWhenRemovalFails() {
+		OAuth2Authorization saved = customerGrantWithoutRefreshToken();
+		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500: boom"))
+				.when(backchannelClient).tokenIssued(any());
+		doThrow(new IllegalStateException("database down")).when(authorizationService).remove(saved);
+
+		assertThatThrownBy(() -> respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
+				.isInstanceOf(OAuth2AuthenticationException.class);
+	}
+
+	@Test
+	@DisplayName("with no refresh token, a successful activation returns the token")
+	void activationWithoutARefreshTokenReturnsTheToken() throws Exception {
+		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN))
+				.thenReturn(customerGrantWithoutRefreshToken());
+
+		MockHttpServletResponse response = respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
+
+		assertThat(response.getContentAsString()).contains(TOKEN_VALUE);
+		verify(authorizationService, never()).remove(any());
+	}
+
+	@Test
+	@DisplayName("with a refresh token, a failed or refused activation still returns the saved token (the first refresh activates)")
 	void activationFailureStillReturnsTheToken() throws Exception {
 		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(customerGrant());
 		doThrow(new DataCustodianBackchannelException("DC back-channel 500: boom"))
@@ -155,5 +215,6 @@ class EspiTokenResponseSuccessHandlerTest {
 			assertThat(response.getStatus()).isEqualTo(200);
 			assertThat(response.getContentAsString()).contains(TOKEN_VALUE).doesNotContain("boom", "gone");
 		}
+		verify(authorizationService, never()).remove(any());
 	}
 }

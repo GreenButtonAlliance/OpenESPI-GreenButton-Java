@@ -132,7 +132,11 @@ validates and the Bulk releases exactly the customers whose grants are live.
   an `authorization_code` exchange of a customer grant. The update is atomic and only from PENDING, so a revoke is
   never undone; 204, or the fixed 404 when the grant is neither PENDING nor ACTIVE. If the call fails, the token
   stands (it is saved and valid) and the Third Party's reads are refused until its first refresh: the refresh call
-  activates a grant still PENDING. PENDING grants are already outside every feed, Bulk and export (#412).
+  activates a grant still PENDING. That needs a refresh token, which every CMD-certified Third Party has (it must
+  support `authorization_code`, `client_credentials` and `refresh_token`); for an authorization without one the AS
+  removes it and answers `server_error` (owner ruling 1b, PR #433 round 4). PENDING grants are already outside every
+  feed, Bulk and export (#412); the portal labels one PENDING inside its term (revocable) and EXPIRED outside it,
+  never by its stored expiry. Aligning client registration with the CMD requirement is a follow-up issue.
 - New `POST /internal/backchannel/v1/authorizations/token-refreshed` (name left to the builder) with
   `correlation_id` and `expires_at`. The DC looks the Authorization up by correlation id, requires a customer
   grant that is ACTIVE (or PENDING, which it activates first) and inside its term, and sets `expiresIn` (never earlier than the stored value: refreshes
