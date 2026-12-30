@@ -44,12 +44,15 @@ import java.util.Map;
  * the other {@code /internal/backchannel/} endpoints.
  * <ul>
  *   <li>{@code token-issued}: the AS saved the grant's first token, so the PENDING grant provisioning stored becomes
- *       ACTIVE. Until then the grant is never live: the AS can still refuse the token after provisioning.</li>
- *   <li>{@code token-refreshed}: the AS reports each refreshed access token's expiry so the DC's stored expiry follows
- *       the token (and activates a grant still PENDING, the retry of {@code token-issued}).</li>
- *   <li>{@code revoked}: the AS revoked or removed the grant (the customer revoked it there, or an activation it
- *       could not confirm was compensated), so the ACTIVE or PENDING grant becomes REVOKED. Idempotent: a grant
- *       already ended answers 204.</li>
+ *       ACTIVE. Until then the grant is never live: the AS can still refuse the token after provisioning. The AS
+ *       sends it once per code exchange; on any failure it refuses the exchange and revokes the grant
+ *       ({@code revoked}).</li>
+ *   <li>{@code token-refreshed}: the refresh-time check. The AS reports each refreshed access token's expiry so the
+ *       DC's stored expiry follows the token, and a grant still PENDING is activated (a refresh is proof the AS issued
+ *       the token); a refusal here makes the AS refuse the refresh and remove its authorization.</li>
+ *   <li>{@code revoked}: the AS ended the grant (the Third Party or an administrator revoked its tokens, the client
+ *       was deleted, or the AS refused a code exchange or a refresh), so the ACTIVE or PENDING grant becomes REVOKED.
+ *       Idempotent: a grant already ended answers 204.</li>
  * </ul>
  *
  * <p>Every refusal (unknown correlation id, a client Authorization, a grant revoked or ended, one outside its term)

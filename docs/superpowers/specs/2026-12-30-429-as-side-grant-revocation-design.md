@@ -134,6 +134,12 @@ This is the token-issuing half of #434 (CMD: a Third Party supports `authorizati
 `refresh_token`); #434 keeps the registration-time checks and public clients. With it, no customer grant ever lacks a
 refresh token, so the outbox needs no "last token ended" rule.
 
+**Known gap, owned by #434 (owner, 2026-12-30).** #429 enforces this rule only when a token is issued. Registration
+still accepts `authorization_code` without `refresh_token` (RFC 7591 self-registration and the admin API), and an
+admin update can remove `refresh_token` from a client that already holds customer grants; #429 queues no revocation
+for that update, so the DC grants it leaves stay live for their term. Refusing such clients at registration and on update is #434, by owner decision.
+Reviews of #429 should not raise it as a gap in this PR.
+
 ## 5. Code exchange: refuse and revoke (owner, 2026-12-30)
 
 `EspiTokenResponseSuccessHandler.activateCustomerGrant` becomes one rule: **the Third Party receives a token only
