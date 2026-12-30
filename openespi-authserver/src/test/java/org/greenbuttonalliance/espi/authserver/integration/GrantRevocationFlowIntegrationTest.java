@@ -14,6 +14,7 @@ import com.jayway.jsonpath.JsonPath;
 import org.greenbuttonalliance.espi.authserver.AuthorizationServerApplication;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationSender;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegationStateService;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
@@ -30,6 +31,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
@@ -51,11 +55,15 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -98,6 +106,9 @@ class GrantRevocationFlowIntegrationTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private OAuth2AuthorizationService authorizationService;
 
 	@MockitoBean
 	private DataCustodianBackchannelClient backchannelClient;
@@ -247,6 +258,76 @@ class GrantRevocationFlowIntegrationTest {
 		assertThat(countRows()).isEqualTo(before + 2);
 	}
 
+	@Test
+	@DisplayName("a code exchange the DC does not activate is refused with server_error, its authorization removed and"
+			+ " exchange_refused queued")
+	void refusedExchangeQueuesExchangeRefused() throws Exception {
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500: dc-private-detail", false, 500))
+				.when(backchannelClient).tokenIssued(any());
+		String correlationId = "corr-429-" + UUID.randomUUID();
+		String code = authorizationCode(correlationId);
+
+		String body = mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "authorization_code")
+						.param("code", code)
+						.param("redirect_uri", REDIRECT_URI))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(body).doesNotContain("access_token", "dc-private-detail");
+		assertThat(JsonPath.<String>read(body, "$.error")).isEqualTo("server_error");
+		assertThat(JsonPath.<String>read(body, "$.error_description"))
+				.isEqualTo("The Data Custodian could not activate the grant");
+		verify(backchannelClient, times(1)).tokenIssued(any());
+		assertThat(authorizationService.findByToken(code, new OAuth2TokenType(OAuth2ParameterNames.CODE))).isNull();
+		assertThat(rows(new Grant(correlationId, code, null, null))).containsExactly(
+				Map.of("correlation_id", correlationId, "reason", "exchange_refused"));
+	}
+
+	@Test
+	@DisplayName("a refresh the DC refuses with its 404 is invalid_grant, removes the authorization and queues"
+			+ " refresh_refused; the same refresh token again is invalid_grant without a DC call")
+	void refreshRefusedByTheDcRemovesTheAuthorization() throws Exception {
+		Grant grant = grant();
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: dc-private-detail", true, 404))
+				.when(backchannelClient).tokenRefreshed(any());
+
+		for (int i = 0; i < 2; i++) {
+			mockMvc.perform(post("/oauth2/token")
+							.with(httpBasic(clientId, clientSecret))
+							.param("grant_type", "refresh_token")
+							.param("refresh_token", grant.refreshToken()))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.error").value("invalid_grant"))
+					.andExpect(jsonPath("$.access_token").doesNotExist());
+		}
+
+		verify(backchannelClient, times(1)).tokenRefreshed(any());
+		assertThat(authorizationService.findByToken(grant.refreshToken(), OAuth2TokenType.REFRESH_TOKEN)).isNull();
+		assertThat(rows(grant)).containsExactly(Map.of("correlation_id", grant.correlationId(),
+				"reason", "refresh_refused"));
+	}
+
+	@Test
+	@DisplayName("a refresh the DC fails with a 500 is server_error and keeps the authorization; nothing is queued")
+	void refreshFailedAtTheDcKeepsTheAuthorization() throws Exception {
+		Grant grant = grant();
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500: dc-private-detail", false, 500))
+				.when(backchannelClient).tokenRefreshed(any());
+
+		mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", grant.refreshToken()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("server_error"))
+				.andExpect(jsonPath("$.access_token").doesNotExist());
+
+		assertThat(authorizationService.findByToken(grant.refreshToken(), OAuth2TokenType.REFRESH_TOKEN)).isNotNull();
+		assertThat(rows(grant)).isEmpty();
+	}
+
 	// --- helpers ---------------------------------------------------------------------------------------------
 
 	private void register(String id, String secret, boolean reuseRefreshTokens) {
@@ -277,6 +358,20 @@ class GrantRevocationFlowIntegrationTest {
 	/** A customer grant for the current client: the DC return handoff, the code, then the code exchange. */
 	private Grant grant() throws Exception {
 		String correlationId = "corr-429-" + UUID.randomUUID();
+		String code = authorizationCode(correlationId);
+		String body = mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "authorization_code")
+						.param("code", code)
+						.param("redirect_uri", REDIRECT_URI))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		return new Grant(correlationId, code, JsonPath.read(body, "$.access_token"),
+				JsonPath.read(body, "$.refresh_token"));
+	}
+
+	/** The authorization code of a customer grant for the current client: the DC return handoff, then the replay. */
+	private String authorizationCode(String correlationId) throws Exception {
 		delegationStateService.save(correlationId, clientId, REDIRECT_URI, "tp-state-" + correlationId, SCOPE);
 		Instant now = Instant.now();
 		String handoff = codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
@@ -290,16 +385,7 @@ class GrantRevocationFlowIntegrationTest {
 						.session(session))
 				.andExpect(status().is3xxRedirection())
 				.andReturn().getResponse().getHeader("Location");
-		String code = UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("code");
-		String body = mockMvc.perform(post("/oauth2/token")
-						.with(httpBasic(clientId, clientSecret))
-						.param("grant_type", "authorization_code")
-						.param("code", code)
-						.param("redirect_uri", REDIRECT_URI))
-				.andExpect(status().isOk())
-				.andReturn().getResponse().getContentAsString();
-		return new Grant(correlationId, code, JsonPath.read(body, "$.access_token"),
-				JsonPath.read(body, "$.refresh_token"));
+		return UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("code");
 	}
 
 	private void revoke(String token, String hint) throws Exception {

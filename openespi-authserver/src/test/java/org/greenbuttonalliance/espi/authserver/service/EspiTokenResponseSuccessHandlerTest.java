@@ -16,13 +16,23 @@
 
 package org.greenbuttonalliance.espi.authserver.service;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.backchannel.TokenIssuedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -34,15 +44,16 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
-import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 
+import java.net.SocketTimeoutException;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,20 +67,28 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for {@link EspiTokenResponseSuccessHandler}'s activation of a customer grant (#415): after the code
- * exchange of a customer grant is saved, the DC is told {@code token-issued}; never for a refresh or another grant.
- * An unknown outcome is asked once more; only a certain refusal, for an authorization with no refresh token, takes back
- * the token.
+ * Unit tests for {@link EspiTokenResponseSuccessHandler}'s activation of a customer grant (#415, #429): after the code
+ * exchange of a customer grant is saved, the DC is told {@code token-issued} exactly once; never for a refresh or
+ * another grant. Owner ruling "refuse and revoke" (#429): the Third Party receives the token only after a {@code 204};
+ * any failure removes the AS authorization as {@code exchange_refused} (which queues the DC revocation) and refuses the
+ * exchange with {@code server_error}.
  */
 class EspiTokenResponseSuccessHandlerTest {
 
 	private static final String TOKEN_VALUE = "opaque-access-token-value";
 	private static final String CORRELATION_ID = "corr-7f3a1c20";
+	private static final String DC_DETAIL = "dc-private-detail";
+	private static final String NOT_ACTIVATED = "The Data Custodian could not activate the grant";
 
-	private final OAuth2AuthorizationService authorizationService = mock(OAuth2AuthorizationService.class);
+	private final GrantContextEnrichingAuthorizationService authorizationService =
+			mock(GrantContextEnrichingAuthorizationService.class);
 	private final DataCustodianBackchannelClient backchannelClient = mock(DataCustodianBackchannelClient.class);
 	private final EspiTokenResponseSuccessHandler handler =
 			new EspiTokenResponseSuccessHandler(authorizationService, backchannelClient);
+
+	private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+	private final Logger logger = (Logger) LoggerFactory.getLogger(EspiTokenResponseSuccessHandler.class);
+	private Level previousLevel;
 
 	private RegisteredClient client;
 	private OAuth2AccessToken accessToken;
@@ -86,27 +105,28 @@ class EspiTokenResponseSuccessHandlerTest {
 		Instant now = Instant.now();
 		accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, TOKEN_VALUE, now, now.plusSeconds(3600),
 				Set.of("FB=1_3_4_5_15"));
+		previousLevel = logger.getLevel();
+		logger.setLevel(Level.DEBUG);
+		logs.start();
+		logger.addAppender(logs);
 	}
 
-	/** A customer grant's saved authorization, with a refresh token (every CMD-certified Third Party has one). */
+	@AfterEach
+	void tearDown() {
+		logger.detachAppender(logs);
+		logger.setLevel(previousLevel);
+	}
+
+	/** A customer grant's saved authorization, with its refresh token (#429 §5a: every customer grant has one). */
 	private OAuth2Authorization customerGrant() {
-		return customerGrantBuilder()
-				.refreshToken(new OAuth2RefreshToken("opaque-refresh-token-value", Instant.now()))
-				.build();
-	}
-
-	/** A customer grant whose client registered no {@code refresh_token}. */
-	private OAuth2Authorization customerGrantWithoutRefreshToken() {
-		return customerGrantBuilder().build();
-	}
-
-	private OAuth2Authorization.Builder customerGrantBuilder() {
 		return OAuth2Authorization.withRegisteredClient(client)
 				.principalName("customer")
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 				.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB=1_3_4_5_15")
 				.attribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID, CORRELATION_ID)
-				.token(accessToken);
+				.token(accessToken)
+				.refreshToken(new OAuth2RefreshToken("opaque-refresh-token-value", Instant.now()))
+				.build();
 	}
 
 	private MockHttpServletResponse respond(String grantType) throws Exception {
@@ -121,7 +141,7 @@ class EspiTokenResponseSuccessHandlerTest {
 	}
 
 	@Test
-	@DisplayName("a customer grant's code exchange: token-issued with its correlation id, before the response is written")
+	@DisplayName("a customer grant's code exchange: one token-issued with its correlation id; a 204 returns the token and removes nothing")
 	void codeExchangeOfACustomerGrantActivatesIt() throws Exception {
 		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(customerGrant());
 
@@ -130,8 +150,11 @@ class EspiTokenResponseSuccessHandlerTest {
 		var order = inOrder(authorizationService, backchannelClient);
 		order.verify(authorizationService).findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN);
 		order.verify(backchannelClient).tokenIssued(new TokenIssuedBackchannelRequest(CORRELATION_ID));
-		assertThat(response.getStatus()).isEqualTo(200);
+		verify(backchannelClient, times(1)).tokenIssued(any());
+		verify(authorizationService, never()).remove(any());
+		verify(authorizationService, never()).remove(any(), any());
 		assertThat(response.getContentAsString()).contains(TOKEN_VALUE);
+		assertThat(response.getStatus()).isEqualTo(200);
 	}
 
 	@Test
@@ -160,125 +183,57 @@ class EspiTokenResponseSuccessHandlerTest {
 		verify(backchannelClient, never()).tokenIssued(any());
 	}
 
-	/** The DC refused the call: a 4xx answered, so it certainly did not activate. */
-	private static DataCustodianBackchannelException refused(String message) {
-		return new DataCustodianBackchannelException(message, false, true);
+	/** Every way {@code token-issued} can fail, each carrying the DC's text in its message. */
+	static Stream<Arguments> activationFailures() {
+		return Stream.of(
+				Arguments.of("the DC's own 404", new DataCustodianBackchannelException(
+						"DC back-channel 404 NOT_FOUND: " + DC_DETAIL, true, 404)),
+				Arguments.of("a 500", new DataCustodianBackchannelException(
+						"DC back-channel 500 INTERNAL_SERVER_ERROR: " + DC_DETAIL, false, 500)),
+				Arguments.of("a read timeout", new DataCustodianBackchannelException(
+						"DC back-channel transport failure: " + DC_DETAIL, new SocketTimeoutException("Read timed out"))),
+				Arguments.of("an unexpected 200", new DataCustodianBackchannelException(
+						"DC back-channel token-issued answered 200, expected 204 " + DC_DETAIL, false, 200)),
+				Arguments.of("any other runtime failure", new IllegalStateException(DC_DETAIL)));
 	}
 
-	/** The outcome is unknown: a read timeout or a reset after sending, a 5xx, or an unexpected 2xx. */
-	private static DataCustodianBackchannelException unknownOutcome(String message) {
-		return new DataCustodianBackchannelException(message);
-	}
-
-	@Test
-	@DisplayName("with no refresh token, a certain refusal (404, 400, no connection) removes the authorization and refuses the exchange, without a second call")
-	void certainRefusalWithoutARefreshTokenFailsClosed() {
-		OAuth2Authorization saved = customerGrantWithoutRefreshToken();
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("activationFailures")
+	@DisplayName("any token-issued failure: one call, the authorization removed as exchange_refused, server_error free of the DC's text")
+	void anyActivationFailureRefusesAndRevokes(String failure, RuntimeException dcFailure) {
+		OAuth2Authorization saved = customerGrant();
 		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
-		doThrow(new DataCustodianBackchannelException("DC back-channel 404: gone", true))
-				.doThrow(refused("DC back-channel 400: bad"))
-				.doThrow(new DataCustodianBackchannelException("DC back-channel transport failure: refused",
-						new java.net.ConnectException("refused"), true))
-				.when(backchannelClient).tokenIssued(any());
-
-		for (int i = 0; i < 3; i++) {
-			assertThatThrownBy(() -> respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
-					.isInstanceOfSatisfying(OAuth2AuthenticationException.class, e -> assertThat(e.getError())
-							.returns(OAuth2ErrorCodes.SERVER_ERROR, OAuth2Error::getErrorCode)
-							.extracting(OAuth2Error::getDescription).asString().doesNotContain("gone", "bad", "refused"));
-		}
-		verify(backchannelClient, times(3)).tokenIssued(any());
-		verify(authorizationService, times(3)).remove(saved);
-	}
-
-	@Test
-	@DisplayName("with no refresh token, an unknown outcome is asked once more; a 204 then returns the token")
-	void unknownOutcomeIsRetriedOnce() throws Exception {
-		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN))
-				.thenReturn(customerGrantWithoutRefreshToken());
-		doThrow(unknownOutcome("DC back-channel transport failure: Read timed out"))
-				.doNothing()
-				.when(backchannelClient).tokenIssued(any());
-
-		MockHttpServletResponse response = respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
-
-		assertThat(response.getContentAsString()).contains(TOKEN_VALUE);
-		verify(backchannelClient, times(2)).tokenIssued(new TokenIssuedBackchannelRequest(CORRELATION_ID));
-		verify(authorizationService, never()).remove(any());
-	}
-
-	@Test
-	@DisplayName("with no refresh token, an outcome still unknown after the second call keeps the token (the DC may have activated)")
-	void unknownOutcomeTwiceKeepsTheToken() throws Exception {
-		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN))
-				.thenReturn(customerGrantWithoutRefreshToken());
-		doThrow(unknownOutcome("DC back-channel 502: proxy"))
-				.doThrow(unknownOutcome("DC back-channel token-issued answered 200, expected 204"))
-				.when(backchannelClient).tokenIssued(any());
-
-		MockHttpServletResponse response = respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
-
-		assertThat(response.getStatus()).isEqualTo(200);
-		assertThat(response.getContentAsString()).contains(TOKEN_VALUE).doesNotContain("proxy");
-		verify(backchannelClient, times(2)).tokenIssued(any());
-		verify(authorizationService, never()).remove(any());
-	}
-
-	@Test
-	@DisplayName("with no refresh token, an unknown outcome then a certain refusal (revoked meanwhile) fails closed")
-	void unknownOutcomeThenRefusalFailsClosed() {
-		OAuth2Authorization saved = customerGrantWithoutRefreshToken();
-		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
-		doThrow(unknownOutcome("DC back-channel 500: boom"))
-				.doThrow(new DataCustodianBackchannelException("DC back-channel 404: gone", true))
-				.when(backchannelClient).tokenIssued(any());
+		doThrow(dcFailure).when(backchannelClient).tokenIssued(any());
 
 		assertThatThrownBy(() -> respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
-				.isInstanceOf(OAuth2AuthenticationException.class);
-		verify(backchannelClient, times(2)).tokenIssued(any());
-		verify(authorizationService).remove(saved);
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class, e -> assertThat(e.getError())
+						.returns(OAuth2ErrorCodes.SERVER_ERROR, OAuth2Error::getErrorCode)
+						.returns(NOT_ACTIVATED, OAuth2Error::getDescription));
+		verify(backchannelClient, times(1)).tokenIssued(new TokenIssuedBackchannelRequest(CORRELATION_ID));
+		verify(authorizationService).remove(saved, GrantRevocationReason.EXCHANGE_REFUSED);
+		verify(authorizationService, never()).remove(any());
+		assertThat(logs.list).filteredOn(e -> e.getLevel().isGreaterOrEqual(Level.INFO))
+				.isNotEmpty()
+				.allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain(CORRELATION_ID, DC_DETAIL));
 	}
 
 	@Test
-	@DisplayName("with no refresh token, the exchange is refused even when removing the authorization fails")
-	void activationFailureWithoutARefreshTokenFailsClosedWhenRemovalFails() {
-		OAuth2Authorization saved = customerGrantWithoutRefreshToken();
+	@DisplayName("the exchange is refused with server_error even when removing the authorization fails, logged at ERROR")
+	void activationFailureIsRefusedWhenRemovalFails() {
+		OAuth2Authorization saved = customerGrant();
 		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
-		doThrow(refused("DC back-channel 400: bad"))
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500: " + DC_DETAIL, false, 500))
 				.when(backchannelClient).tokenIssued(any());
-		doThrow(new IllegalStateException("database down")).when(authorizationService).remove(saved);
+		doThrow(new IllegalStateException("database down"))
+				.when(authorizationService).remove(saved, GrantRevocationReason.EXCHANGE_REFUSED);
 
 		assertThatThrownBy(() -> respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
-				.isInstanceOf(OAuth2AuthenticationException.class);
-	}
-
-	@Test
-	@DisplayName("with no refresh token, a successful activation returns the token")
-	void activationWithoutARefreshTokenReturnsTheToken() throws Exception {
-		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN))
-				.thenReturn(customerGrantWithoutRefreshToken());
-
-		MockHttpServletResponse response = respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
-
-		assertThat(response.getContentAsString()).contains(TOKEN_VALUE);
-		verify(authorizationService, never()).remove(any());
-	}
-
-	@Test
-	@DisplayName("with a refresh token, a failed or refused activation still returns the saved token (the first refresh activates)")
-	void activationFailureStillReturnsTheToken() throws Exception {
-		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(customerGrant());
-		doThrow(unknownOutcome("DC back-channel 500: boom"))
-				.doThrow(unknownOutcome("DC back-channel 500: boom"))
-				.doThrow(new DataCustodianBackchannelException("DC back-channel 404: gone", true))
-				.when(backchannelClient).tokenIssued(any());
-
-		for (int i = 0; i < 2; i++) {
-			MockHttpServletResponse response = respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
-			assertThat(response.getStatus()).isEqualTo(200);
-			assertThat(response.getContentAsString()).contains(TOKEN_VALUE).doesNotContain("boom", "gone");
-		}
-		verify(backchannelClient, times(3)).tokenIssued(any()); // the unknown outcome asked twice, the 404 once
-		verify(authorizationService, never()).remove(any());
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class, e -> assertThat(e.getError())
+						.returns(OAuth2ErrorCodes.SERVER_ERROR, OAuth2Error::getErrorCode)
+						.returns(NOT_ACTIVATED, OAuth2Error::getDescription));
+		verify(backchannelClient, times(1)).tokenIssued(any());
+		assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR)
+				.anySatisfy(e -> assertThat(e.getFormattedMessage()).contains("Could not remove"))
+				.allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain(CORRELATION_ID, DC_DETAIL));
 	}
 }

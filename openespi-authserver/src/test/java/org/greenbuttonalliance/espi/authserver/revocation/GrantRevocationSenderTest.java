@@ -91,7 +91,7 @@ class GrantRevocationSenderTest {
 	}
 
 	private static DataCustodianBackchannelException http(int status) {
-		return new DataCustodianBackchannelException("body must never be logged", false, false, status);
+		return new DataCustodianBackchannelException("body must never be logged", false, status);
 	}
 
 	@Test
@@ -110,7 +110,7 @@ class GrantRevocationSenderTest {
 	@DisplayName("the DC's own 404 deletes the row")
 	void grantEndedDeletes() {
 		when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 3, NOW.minusSeconds(60), null)));
-		doThrow(new DataCustodianBackchannelException("gone", true, true, 404)).when(client).revoked(any());
+		doThrow(new DataCustodianBackchannelException("gone", true, 404)).when(client).revoked(any());
 
 		sender.sendNow(ID);
 
@@ -164,7 +164,7 @@ class GrantRevocationSenderTest {
 	@DisplayName("last_error is HTTP n, unexpected n, or transport")
 	void lastErrorCodes() {
 		when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 0, NOW, null)));
-		doThrow(new DataCustodianBackchannelException("x", false, false, 200)).when(client).revoked(any());
+		doThrow(new DataCustodianBackchannelException("x", false, 200)).when(client).revoked(any());
 		sender.sendNow(ID);
 		verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "unexpected 200", null);
 
@@ -220,7 +220,7 @@ class GrantRevocationSenderTest {
 	@DisplayName("sendNow with the DC down leaves the row and throws nothing")
 	void sendNowNeverThrows() {
 		when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 0, NOW, null)));
-		doThrow(new DataCustodianBackchannelException("down", new RuntimeException("refused"), true))
+		doThrow(new DataCustodianBackchannelException("down", new RuntimeException("refused")))
 				.when(client).revoked(any());
 
 		sender.sendNow(ID);

@@ -17,62 +17,42 @@ package org.greenbuttonalliance.espi.authserver.backchannel;
  *
  * <p>Callers at token-mint time should translate this into an OAuth2 {@code server_error} so the
  * TP receives a standard error response and no token is issued. The exception message captures
- * the underlying cause for AS-side logging.</p>
+ * the underlying cause, including the DC's response body: it is logged at DEBUG only and never put in an OAuth2
+ * error description.</p>
  *
  * <p>#415, #429: a {@code 404} to {@code token-refreshed}, {@code token-issued} or {@code revoked} means the Data
  * Custodian no longer has the grant (it ended or was revoked there) only when its body is the DC's own
  * ({@code "error":"not_found"}); {@link #isGrantEnded()} is {@code true} only then, so a refresh can answer
  * {@code invalid_grant} instead of {@code server_error}. A bare {@code 404} from a proxy or a wrong path is a failure.</p>
- *
- * <p>#415: {@link #isNotApplied()} is {@code true} only when the Data Custodian certainly did not apply the call: it
- * answered a {@code 4xx} status, or the connection was never made, so nothing was sent. Every other failure (a read
- * timeout or a reset after the request was sent, a {@code 5xx}, which a proxy can answer after the DC committed, or a
- * success status the contract does not name) leaves the outcome unknown.</p>
  */
 public class DataCustodianBackchannelException extends RuntimeException {
 
 	private final boolean grantEnded;
-	private final boolean notApplied;
 	private final Integer status;
 
 	public DataCustodianBackchannelException(String message) {
 		this(message, false);
 	}
 
+	/** A failure with no answer from the DC (transport): no status. */
 	public DataCustodianBackchannelException(String message, Throwable cause) {
-		this(message, cause, false);
-	}
-
-	/** @param notApplied whether the DC certainly did not apply the call (the connection was never made) */
-	public DataCustodianBackchannelException(String message, Throwable cause, boolean notApplied) {
 		super(message, cause);
 		this.grantEnded = false;
-		this.notApplied = notApplied;
 		this.status = null;
 	}
 
-	/** @param grantEnded whether the DC answered that it no longer has the grant (a {@code 4xx}, so not applied) */
+	/** @param grantEnded whether the DC answered that it no longer has the grant */
 	public DataCustodianBackchannelException(String message, boolean grantEnded) {
-		this(message, grantEnded, grantEnded);
+		this(message, grantEnded, null);
 	}
 
 	/**
 	 * @param grantEnded whether the DC answered that it no longer has the grant
-	 * @param notApplied whether the DC certainly did not apply the call
-	 */
-	public DataCustodianBackchannelException(String message, boolean grantEnded, boolean notApplied) {
-		this(message, grantEnded, notApplied, null);
-	}
-
-	/**
-	 * @param grantEnded whether the DC answered that it no longer has the grant
-	 * @param notApplied whether the DC certainly did not apply the call
 	 * @param status     the HTTP status the DC answered, or {@code null} when it answered none (a transport failure)
 	 */
-	public DataCustodianBackchannelException(String message, boolean grantEnded, boolean notApplied, Integer status) {
+	public DataCustodianBackchannelException(String message, boolean grantEnded, Integer status) {
 		super(message);
 		this.grantEnded = grantEnded;
-		this.notApplied = notApplied;
 		this.status = status;
 	}
 
@@ -92,16 +72,8 @@ public class DataCustodianBackchannelException extends RuntimeException {
 		return (status >= 200 && status < 300) ? "unexpected " + status : "HTTP " + status;
 	}
 
-	/** {@code true} only when the Data Custodian answered that it no longer has the grant (a {@code 404}). */
+	/** {@code true} only when the Data Custodian answered that it no longer has the grant (its own {@code 404}). */
 	public boolean isGrantEnded() {
 		return grantEnded;
-	}
-
-	/**
-	 * {@code true} only when the Data Custodian certainly did not apply the call: it answered a {@code 4xx}, or the
-	 * connection was never made. {@code false} when the outcome is unknown.
-	 */
-	public boolean isNotApplied() {
-		return notApplied;
 	}
 }

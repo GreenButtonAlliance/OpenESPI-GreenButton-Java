@@ -28,6 +28,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackcha
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
 import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -98,7 +99,8 @@ import java.util.UUID;
  * still be refused (the FB_51 {@code customerResourceURI} check below, refresh-token generation, the AS's save of the
  * authorization). Only once Spring Authorization Server has saved the authorization does
  * {@link EspiTokenResponseSuccessHandler} tell the DC ({@code token-issued}) to make it ACTIVE; a refresh activates a
- * grant still PENDING too ({@code token-refreshed}). A refused exchange leaves a PENDING grant that never releases data.
+ * grant still PENDING too ({@code token-refreshed}). An exchange refused here leaves a PENDING grant that never
+ * releases data; one whose {@code token-issued} fails is refused and revoked by the handler (#429).
  */
 @Slf4j
 @Service
@@ -133,6 +135,9 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 			"The Data Custodian returned an incomplete client access token Authorization";
 
 	private final DataCustodianBackchannelClient backchannelClient;
+
+	/** #429: removes the authorization of a refresh the DC refused with its own {@code 404}. */
+	private final GrantContextEnrichingAuthorizationService authorizationService;
 
 	@Override
 	public void customize(OAuth2TokenClaimsContext context) {
@@ -234,9 +239,10 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 	 * <p>For a customer grant ({@code granted_scope} present) the checks run in this order, each failing closed
 	 * before any claim is written: no term &rarr; {@code invalid_grant}; the term ended at or before now &rarr;
 	 * {@code invalid_grant}; then {@code exp} is capped at the term end and the DC is told the new expiry
-	 * ({@code token-refreshed}); a DC {@code 404} (it no longer has the grant) &rarr; {@code invalid_grant}; any other
-	 * DC failure &rarr; {@code server_error}. Only then are the URI claims copied. A refresh with no customer grant
-	 * context only copies the claims, capped when it has a term.</p>
+	 * ({@code token-refreshed}); the DC's own {@code 404} (it no longer has the grant) &rarr; {@code invalid_grant},
+	 * and the AS authorization is removed (#429); any other DC failure &rarr; {@code server_error}, the authorization
+	 * kept. Only then are the URI claims copied. A refresh with no customer grant context only copies the claims,
+	 * capped when it has a term.</p>
 	 */
 	private void customizeRefresh(OAuth2TokenClaimsContext context, OAuth2Authorization authorization) {
 		String grantedScope = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE);
@@ -275,6 +281,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 					clientId, correlationId, e.getMessage());
 			if (e.isGrantEnded()) {
 				log.info("Refresh refused: the Data Custodian no longer has the grant, client={}", clientId);
+				removeRefusedAuthorization(authorization.getId(), clientId);
 				throw invalidGrant(e);
 			}
 			log.error("DC back-channel failed at refresh for client={}", clientId);
@@ -282,6 +289,27 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, REFRESH_NOT_RECORDED, null), e);
 		}
 		copyClaimsFromPreviousAccessToken(context, authorization);
+	}
+
+	/**
+	 * #429 §6: the DC refused a refresh with its own {@code 404}, so the AS ends its authorization too: the refused
+	 * refresh token stops working, and its retries stop reaching the DC. The stored authorization is read back by id
+	 * and removed with {@link GrantRevocationReason#REFRESH_REFUSED} (the row it queues is harmless: the DC answers its
+	 * {@code 404} and the row is deleted). Already gone, nothing to do; a failed removal is logged and the refresh is
+	 * refused all the same.
+	 */
+	private void removeRefusedAuthorization(String authorizationId, String clientId) {
+		try {
+			OAuth2Authorization stored = authorizationService.findById(authorizationId);
+			if (stored != null) {
+				authorizationService.remove(stored, GrantRevocationReason.REFRESH_REFUSED);
+			}
+		} catch (RuntimeException removeFailure) {
+			// Its message (a database error can quote the correlation id) at DEBUG only
+			log.debug("Removal failure detail for authorization id={}", authorizationId, removeFailure);
+			log.error("Could not remove authorization id={} after the Data Custodian refused its refresh ({}), client={}",
+					authorizationId, removeFailure.getClass().getSimpleName(), clientId);
+		}
 	}
 
 	private static OAuth2AuthenticationException invalidGrant() {
