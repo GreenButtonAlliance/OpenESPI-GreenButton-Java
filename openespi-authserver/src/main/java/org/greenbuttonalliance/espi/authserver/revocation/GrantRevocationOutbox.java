@@ -103,11 +103,18 @@ public class GrantRevocationOutbox {
 		return jdbcTemplate.query(CLAIM_SQL, MAPPER, correlationId).stream().findFirst();
 	}
 
+	/** Removes the row; runs inside the transaction that claimed it. */
+	@Transactional(propagation = Propagation.MANDATORY)
 	public void delete(String correlationId) {
 		jdbcTemplate.update(DELETE_SQL, correlationId);
 	}
 
-	/** Records an attempt's outcome; {@code failedAt} non-null stops further retries. */
+	/**
+	 * Records an attempt's outcome, inside the transaction that claimed the row. A row with {@code failedAt} set is
+	 * given up but kept, and is claimed again once its {@code nextAttemptAt} is due: the sender must push
+	 * {@code nextAttemptAt} out (to the longest backoff) when it sets {@code failedAt}.
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
 	public void reschedule(String correlationId, int attempts, Instant nextAttemptAt, String lastError,
 			Instant failedAt) {
 		jdbcTemplate.update(RESCHEDULE_SQL, attempts, utc(nextAttemptAt), lastError, failedAt == null ? null : utc(failedAt),

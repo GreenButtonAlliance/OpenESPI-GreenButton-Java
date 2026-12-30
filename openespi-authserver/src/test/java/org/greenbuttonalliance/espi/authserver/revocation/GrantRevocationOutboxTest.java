@@ -14,10 +14,14 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
@@ -91,20 +95,20 @@ class GrantRevocationOutboxTest {
 	void rescheduleAndDelete() {
 		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW));
 		Instant later = NOW.plusSeconds(600);
-		outbox.reschedule(ID, 2, later, "HTTP 503", null);
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 2, later, "HTTP 503", null));
 
 		assertThat(inTx(() -> outbox.claimDue(NOW.plusSeconds(10), 10))).isEmpty();
 		assertThat(inTx(() -> outbox.claimDue(later, 10))).singleElement()
 				.extracting(PendingRevocation::attempts).isEqualTo(2);
 		assertThat(jdbc.queryForObject("SELECT last_error FROM dc_grant_revocation", String.class)).isEqualTo("HTTP 503");
 
-		outbox.reschedule(ID, 3, later, "HTTP 400", later);
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 3, later, "HTTP 400", later));
 		// a given-up row is kept and still retried once due
 		assertThat(inTx(() -> outbox.claimDue(later, 10))).singleElement()
 				.extracting(PendingRevocation::failedAt).isEqualTo(later);
 		assertThat(inTx(() -> outbox.claim(ID))).hasValueSatisfying(p -> assertThat(p.failedAt()).isEqualTo(later));
 
-		outbox.delete(ID);
+		tx.executeWithoutResult(s -> outbox.delete(ID));
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dc_grant_revocation", Integer.class)).isZero();
 	}
 
@@ -117,12 +121,12 @@ class GrantRevocationOutboxTest {
 	}
 
 	@Test
-	@DisplayName("enqueue, claimDue and claim refuse to run outside a transaction")
+	@DisplayName("every method refuses to run outside a transaction")
 	void requiresTransaction() {
 		// MANDATORY is enforced by Spring's proxy
-		var ctx = new org.springframework.context.annotation.AnnotationConfigApplicationContext();
+		var ctx = new AnnotationConfigApplicationContext();
 		ctx.registerBean(JdbcTemplate.class, () -> jdbc);
-		ctx.registerBean(org.springframework.transaction.PlatformTransactionManager.class,
+		ctx.registerBean(PlatformTransactionManager.class,
 				() -> new DataSourceTransactionManager(jdbc.getDataSource()));
 		ctx.register(TxConfig.class, GrantRevocationOutbox.class);
 		ctx.refresh();
@@ -131,11 +135,15 @@ class GrantRevocationOutboxTest {
 		assertThatThrownBy(() -> proxied.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW))
 				.isInstanceOf(IllegalTransactionStateException.class);
 		assertThatThrownBy(() -> proxied.claimDue(NOW, 1)).isInstanceOf(IllegalTransactionStateException.class);
+		assertThatThrownBy(() -> proxied.claim(ID)).isInstanceOf(IllegalTransactionStateException.class);
+		assertThatThrownBy(() -> proxied.delete(ID)).isInstanceOf(IllegalTransactionStateException.class);
+		assertThatThrownBy(() -> proxied.reschedule(ID, 1, NOW, "transport", null))
+				.isInstanceOf(IllegalTransactionStateException.class);
 		ctx.close();
 	}
 
-	@org.springframework.context.annotation.Configuration
-	@org.springframework.transaction.annotation.EnableTransactionManagement
+	@Configuration
+	@EnableTransactionManagement
 	static class TxConfig {
 	}
 }

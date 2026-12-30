@@ -2,7 +2,8 @@
 -- Migration Version: V15.0.0
 --
 -- A row is written in the same transaction that ends a customer grant and is deleted once the DC
--- has acknowledged the revocation, or marked failed (failed_at) when the DC will never accept it.
+-- has acknowledged the revocation. When the sender gives up it sets failed_at and pushes next_attempt_at
+-- out; the row is kept and still claimed whenever next_attempt_at is due.
 -- last_error holds only "HTTP <status>", "unexpected <status>" or "transport", never a response body.
 
 CREATE TABLE dc_grant_revocation (
