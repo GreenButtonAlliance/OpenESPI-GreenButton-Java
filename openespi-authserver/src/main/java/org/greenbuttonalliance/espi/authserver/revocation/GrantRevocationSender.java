@@ -45,8 +45,22 @@ import java.util.function.Function;
  *
  * <p>The lease is {@code backoffMax} (5 minutes by default), far longer than one send: the back-channel client
  * gives up after a 5 second connect timeout and a 10 second read timeout. A {@code backoffMax} configured below
- * that could let a slow send overlap a retry; the DC answers a repeat with {@code 204} or its own {@code 404}, which
- * both delete the row.</p>
+ * that could let a slow send overlap a retry; the DC answers a repeat with {@code 204}, which deletes the row, or its
+ * own {@code 404}, which deletes it once the row is old enough (below).</p>
+ *
+ * <p>Outcomes: a {@code 204} deletes the row at once. The DC's own {@code 404} (it has no grant with that
+ * correlation id) deletes the row only when the row is at least {@code backoffMax} old ({@code now - createdAt >=
+ * backoffMax}); a younger row that gets it is rescheduled like any failure (attempts + 1, the normal backoff,
+ * {@code last_error} {@code HTTP 404}). The reason is a race with a code exchange in flight: an admin revokes a
+ * client's tokens while one of its code exchanges is waiting on the DC (the {@code subscriptions} provisioning call,
+ * then {@code token-issued}). The revocation can reach the DC before the DC has saved that grant, so the DC answers
+ * {@code 404}; if that deleted the row, the exchange would then complete, Spring Authorization Server would store
+ * the authorization again and {@code token-issued} would activate the grant: live on both sides, nothing pending. A
+ * young row's {@code 404} is therefore retried until the exchange has either finished (the DC then revokes the
+ * grant, {@code 204}) or can no longer finish. The window must exceed a code exchange's duration: each back-channel
+ * call gives up after a 5 second connect and a 10 second read timeout, two calls, so at most about 30 seconds;
+ * {@code backoffMax} (5 minutes by default) is well above that. Any other failure, the give-up rule and the lease
+ * are unchanged.</p>
  *
  * <p>Logging: only the failure code ({@code HTTP n}, {@code unexpected n}, {@code transport}) is ever logged or
  * stored, never the DC's response body; the correlation id is logged at DEBUG only.</p>
@@ -122,7 +136,7 @@ public class GrantRevocationSender {
 		return leased == null ? Optional.empty() : leased;
 	}
 
-	/** Steps 2 and 3. Never throws. @return true when the row was removed (delivered, or the DC no longer has the grant) */
+	/** Steps 2 and 3. Never throws. @return true when the row was removed (delivered, or an old enough row the DC has no grant for) */
 	private boolean sendAndApply(PendingRevocation row) {
 		boolean removed;
 		String failureCode = null;
@@ -131,7 +145,7 @@ public class GrantRevocationSender {
 			removed = true;
 		}
 		catch (DataCustodianBackchannelException e) {
-			removed = e.isGrantEnded();
+			removed = e.isGrantEnded() && oldEnoughToEnd(row);
 			failureCode = removed ? null : e.failureCode();
 		}
 		catch (RuntimeException e) {
@@ -154,6 +168,11 @@ public class GrantRevocationSender {
 					code(e));
 			return false;
 		}
+	}
+
+	/** Whether the DC's own {@code 404} ends this row: only once the row is {@code backoffMax} old (see the class). */
+	private boolean oldEnoughToEnd(PendingRevocation row) {
+		return Duration.between(row.createdAt(), clock.instant()).compareTo(properties.backoffMax()) >= 0;
 	}
 
 	private void fail(PendingRevocation row, String failureCode) {

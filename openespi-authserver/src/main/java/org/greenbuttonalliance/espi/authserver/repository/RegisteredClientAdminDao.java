@@ -191,8 +191,8 @@ public class RegisteredClientAdminDao {
      *
      * <p>Deliberately, a row is queued even for a grant already ended at the AS (its refresh token already
      * invalidated, or its term ended but not yet purged), unless one is still pending for it: the DC answers a grant
-     * it already revoked with {@code 204} and one it does not know with its fixed {@code 404}, and both delete the
-     * row. Telling those grants apart here would add a rule that could only ever skip a revocation.</p>
+     * it already revoked with {@code 204}, which deletes the row, and one it does not know with its fixed
+     * {@code 404}, which deletes it once the row is {@code backoff-max} old ({@code GrantRevocationSender}). Telling those grants apart here would add a rule that could only ever skip a revocation.</p>
      */
     private void revokeCustomerGrants(String id, GrantRevocationReason reason) {
         // Each row is parsed as it is read and only its correlation id is kept (about 100 bytes per customer grant),

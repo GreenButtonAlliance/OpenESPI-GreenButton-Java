@@ -75,7 +75,14 @@ Token handler on a failed `token-issued`: **R, refuse and revoke (owner, 2026-12
 - **Scheduled sender**, registered like `AuthorizationPurgeConfig` (fixed delay, own properties
   `espi.authserver.grant-revocation.*`, a `Clock` bean in tests): claims due rows with `SELECT ... FOR UPDATE SKIP
   LOCKED` (MySQL 8 and PostgreSQL) in small batches, posts each, and in the same transaction:
-  - `204`, or the DC's own fixed 404 body → delete the row (done: revoked, or nothing live to revoke);
+  - `204` → delete the row (done: revoked);
+  - the DC's own fixed 404 body → delete the row only when it is at least `backoff-max` old (`now − created_at ≥
+    backoff-max`, default 5 minutes): nothing live to revoke. A younger row is rescheduled like a failure (below),
+    `last_error` `HTTP 404`. *PR #435 round 1 review, owner 2026-12-30:* an admin can revoke a client's tokens while
+    one of its code exchanges is waiting on the DC (`subscriptions`, then `token-issued`); the revocation then reaches
+    the DC before it saved the grant, gets 404, and deleting the row would let the exchange finish with a grant live
+    on both sides and nothing pending. The window must exceed a code exchange (two back-channel calls, each at most
+    5 s connect + 10 s read). No new property;
   - anything else (transport failure, 5xx, a 4xx or 404 without the DC's fixed body, a 2xx other than 204) →
     `attempts + 1`, `next_attempt_at` with exponential backoff from a few seconds up to a 5-minute ceiling;
   - after a configurable give-up age (default about one day) → set `failed_at`, keep the row, log at ERROR once. A
@@ -150,8 +157,8 @@ builder's call.
 
 When `token-refreshed` gets the DC's fixed 404, the AS answers `invalid_grant` as today **and removes its
 authorization**, so the refused refresh token stops working and retries stop reaching the DC (follow-up proposed on
-PR #433). The removal goes through the decorator; the row it writes is harmless (the DC answers its 404 and the row
-is deleted), or the builder may skip the row for this reason.
+PR #433). The removal goes through the decorator; the row it writes is harmless (the DC answers its 404, and the row
+is deleted once it is `backoff-max` old, §4.2), or the builder may skip the row for this reason.
 
 ## 7. Tests (each behaviour with its test)
 
@@ -159,8 +166,8 @@ is deleted), or the builder may skip the row for this reason.
   client Authorization; fixed 400 malformed; 401 without credentials; the statement never touches `expires_in`; a
   revoked grant leaves Bulk and customer reads 403 (`BatchBulkIntegrationTest`); wire contract on both sides.
 - AS: a row is written with each §2 event and not for an access-token-only revocation or a client access token; no
-  row when the AS change rolls back; bulk deletes write one row per customer grant; sender: 204 and the DC's 404
-  delete the row, a proxy 404 / 5xx / timeout reschedule with backoff, give-up marks `failed_at`; two senders never
+  row when the AS change rolls back; bulk deletes write one row per customer grant; sender: 204 deletes the row, the
+  DC's 404 deletes it only when the row is `backoff-max` old and otherwise reschedules it, a proxy 404 / 5xx / timeout reschedule with backoff, give-up marks `failed_at`; two senders never
   claim the same row (Testcontainers MySQL and PostgreSQL, `testcontainers-it`); a client without `refresh_token`
   is refused at the authorization request and at the code exchange, and nothing is provisioned; handler: any `token-issued` failure
   refuses and writes `exchange_refused`; refresh 404 removes the authorization; only the DC's fixed body is "grant
