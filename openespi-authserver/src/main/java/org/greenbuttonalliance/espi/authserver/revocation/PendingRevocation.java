@@ -12,7 +12,7 @@ package org.greenbuttonalliance.espi.authserver.revocation;
 
 import java.time.Instant;
 
-/** One outbox row: a revocation the DC has not yet acknowledged. {@code failedAt} is set once the sender gave up; such a row is kept and still claimed when its next attempt is due. */
+/** One outbox row: a revocation the DC has not yet acknowledged. {@code lastError} is the failure code of the last attempt, or null; {@code failedAt} is set once the sender gave up; such a row is kept and still claimed when its next attempt is due. */
 public record PendingRevocation(String correlationId, GrantRevocationReason reason, Instant createdAt, int attempts,
-		Instant failedAt) {
+		Instant failedAt, String lastError) {
 }

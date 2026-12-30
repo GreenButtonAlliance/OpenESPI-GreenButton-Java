@@ -60,8 +60,8 @@ class GrantRevocationOutboxTest {
 		boolean queued = inTx(() -> outbox.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW));
 
 		assertThat(queued).isTrue();
-		assertThat(inTx(() -> outbox.claim(ID))).hasValue(
-				new PendingRevocation(ID, GrantRevocationReason.CLIENT_DELETED, NOW, 0, null));
+		assertThat(inTx(() -> outbox.claim(ID, NOW))).hasValue(
+				new PendingRevocation(ID, GrantRevocationReason.CLIENT_DELETED, NOW, 0, null, null));
 	}
 
 	@Test
@@ -106,10 +106,22 @@ class GrantRevocationOutboxTest {
 		// a given-up row is kept and still retried once due
 		assertThat(inTx(() -> outbox.claimDue(later, 10))).singleElement()
 				.extracting(PendingRevocation::failedAt).isEqualTo(later);
-		assertThat(inTx(() -> outbox.claim(ID))).hasValueSatisfying(p -> assertThat(p.failedAt()).isEqualTo(later));
+		assertThat(inTx(() -> outbox.claim(ID, later))).hasValueSatisfying(p -> assertThat(p)
+				.extracting(PendingRevocation::failedAt, PendingRevocation::lastError, PendingRevocation::attempts)
+				.containsExactly(later, "HTTP 400", 3));
 
 		tx.executeWithoutResult(s -> outbox.delete(ID));
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dc_grant_revocation", Integer.class)).isZero();
+	}
+
+	@Test
+	@DisplayName("claim by id skips a row that is leased (not yet due)")
+	void claimSkipsLeasedRow() {
+		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW));
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, NOW.plusSeconds(300), null, null));
+
+		assertThat(inTx(() -> outbox.claim(ID, NOW.plusSeconds(10)))).isEmpty();
+		assertThat(inTx(() -> outbox.claim(ID, NOW.plusSeconds(300)))).isPresent();
 	}
 
 	@Test
@@ -135,7 +147,7 @@ class GrantRevocationOutboxTest {
 		assertThatThrownBy(() -> proxied.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW))
 				.isInstanceOf(IllegalTransactionStateException.class);
 		assertThatThrownBy(() -> proxied.claimDue(NOW, 1)).isInstanceOf(IllegalTransactionStateException.class);
-		assertThatThrownBy(() -> proxied.claim(ID)).isInstanceOf(IllegalTransactionStateException.class);
+		assertThatThrownBy(() -> proxied.claim(ID, NOW)).isInstanceOf(IllegalTransactionStateException.class);
 		assertThatThrownBy(() -> proxied.delete(ID)).isInstanceOf(IllegalTransactionStateException.class);
 		assertThatThrownBy(() -> proxied.reschedule(ID, 1, NOW, "transport", null))
 				.isInstanceOf(IllegalTransactionStateException.class);

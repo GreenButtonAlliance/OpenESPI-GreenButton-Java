@@ -25,11 +25,28 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Sends the revocations in the outbox to the Data Custodian (#429): one row right after the transaction that queued
- * it, and the due rows from the retry job. Each attempt runs in its own transaction, which holds the row's lock
- * ({@code FOR UPDATE SKIP LOCKED}) while the call is made, so two nodes never send the same row.
+ * it, and the due rows from the retry job.
+ *
+ * <p>Each row is sent in three steps, and the call to the Data Custodian is made in none of the transactions, so it
+ * holds no row lock and no database connection:</p>
+ * <ol>
+ *   <li>a short transaction claims the row ({@code FOR UPDATE SKIP LOCKED}, only if it is due) and leases it: the
+ *       row is rescheduled {@code backoffMax} ahead with its attempts, last error and failed-at unchanged, so no
+ *       other node or run claims it while the send is in flight;</li>
+ *   <li>the call is made outside any transaction;</li>
+ *   <li>a second short transaction applies the outcome (delete, or the next attempt). If that write fails the row is
+ *       left leased and is retried when the lease expires.</li>
+ * </ol>
+ *
+ * <p>The lease is {@code backoffMax} (5 minutes by default), far longer than one send: the back-channel client
+ * gives up after a 5 second connect timeout and a 10 second read timeout. A {@code backoffMax} configured below
+ * that could let a slow send overlap a retry; the DC answers a repeat with {@code 204} or its own {@code 404}, which
+ * both delete the row.</p>
  *
  * <p>Logging: only the failure code ({@code HTTP n}, {@code unexpected n}, {@code transport}) is ever logged or
  * stored, never the DC's response body; the correlation id is logged at DEBUG only.</p>
@@ -64,51 +81,78 @@ public class GrantRevocationSender {
 		this.clock = clock;
 	}
 
-	/** Sends one row, if this node can claim it. Never throws: the retry job delivers whatever this leaves. */
+	/** Sends one row, if it is due and this node can claim it. Never throws: the retry job delivers what this leaves. */
 	public void sendNow(String correlationId) {
 		try {
-			transactionTemplate.executeWithoutResult(status ->
-					outbox.claim(correlationId).ifPresent(this::attempt));
+			lease(now -> outbox.claim(correlationId, now)).ifPresent(this::sendAndApply);
 		}
 		catch (RuntimeException e) {
 			logger.warn("Grant revocation could not be sent now; the retry job will send it ({})", code(e));
 		}
 	}
 
-	/** Sends the rows due now, one bad row never stopping the rest. Returns the number removed from the outbox. */
+	/**
+	 * Sends up to {@code batchSize} due rows, one at a time, each leased just before its own send; one bad row never
+	 * stops the rest. Returns the number of rows removed from the outbox.
+	 */
 	public int sendDue() {
-		Integer delivered = transactionTemplate.execute(status -> {
-			int count = 0;
-			for (PendingRevocation row : outbox.claimDue(clock.instant(), properties.batchSize())) {
-				if (attempt(row)) {
-					count++;
-				}
+		int removed = 0;
+		for (int i = 0; i < properties.batchSize(); i++) {
+			Optional<PendingRevocation> row = lease(now -> outbox.claimDue(now, 1).stream().findFirst());
+			if (row.isEmpty()) {
+				break;
 			}
-			return count;
-		});
-		return delivered == null ? 0 : delivered;
+			if (sendAndApply(row.get())) {
+				removed++;
+			}
+		}
+		return removed;
 	}
 
-	/** @return true when the row was removed (delivered, or the DC no longer has the grant) */
-	private boolean attempt(PendingRevocation row) {
+	/** Step 1: claims a due row and leases it, in one short transaction. */
+	private Optional<PendingRevocation> lease(Function<Instant, Optional<PendingRevocation>> claim) {
+		Optional<PendingRevocation> leased = transactionTemplate.execute(status -> {
+			Instant now = clock.instant();
+			Optional<PendingRevocation> row = claim.apply(now);
+			row.ifPresent(r -> outbox.reschedule(r.correlationId(), r.attempts(), now.plus(properties.backoffMax()),
+					r.lastError(), r.failedAt()));
+			return row;
+		});
+		return leased == null ? Optional.empty() : leased;
+	}
+
+	/** Steps 2 and 3. Never throws. @return true when the row was removed (delivered, or the DC no longer has the grant) */
+	private boolean sendAndApply(PendingRevocation row) {
+		boolean removed;
+		String failureCode = null;
 		try {
 			client.revoked(new GrantRevokedBackchannelRequest(row.correlationId()));
+			removed = true;
 		}
 		catch (DataCustodianBackchannelException e) {
-			if (e.isGrantEnded()) {
-				outbox.delete(row.correlationId());
-				return true;
-			}
-			fail(row, e.failureCode());
-			return false;
+			removed = e.isGrantEnded();
+			failureCode = removed ? null : e.failureCode();
 		}
 		catch (RuntimeException e) {
-			fail(row, TRANSPORT);
+			removed = false;
+			failureCode = TRANSPORT;
+		}
+		try {
+			if (removed) {
+				transactionTemplate.executeWithoutResult(status -> outbox.delete(row.correlationId()));
+				logger.debug("Grant revocation removed from the outbox: correlation_id={}", row.correlationId());
+			}
+			else {
+				fail(row, failureCode);
+			}
+			return removed;
+		}
+		catch (RuntimeException e) {
+			// the row stays leased and is retried when the lease expires
+			logger.warn("Grant revocation outcome could not be stored; it is retried when its lease expires ({})",
+					code(e));
 			return false;
 		}
-		outbox.delete(row.correlationId());
-		logger.debug("Grant revocation delivered: correlation_id={}", row.correlationId());
-		return true;
 	}
 
 	private void fail(PendingRevocation row, String failureCode) {
@@ -116,17 +160,23 @@ public class GrantRevocationSender {
 		int attempts = row.attempts() + 1;
 		Instant failedAt = row.failedAt();
 		Duration delay = backoff(attempts);
-		if (failedAt == null && Duration.between(row.createdAt(), now).compareTo(properties.giveUpAfter()) >= 0) {
+		boolean givingUp = failedAt == null
+				&& Duration.between(row.createdAt(), now).compareTo(properties.giveUpAfter()) >= 0;
+		if (givingUp) {
 			failedAt = now;
+		}
+		if (givingUp || failedAt != null) {
 			delay = properties.backoffMax();
+		}
+		Instant storedFailedAt = failedAt;
+		Instant next = now.plus(delay);
+		transactionTemplate.executeWithoutResult(status ->
+				outbox.reschedule(row.correlationId(), attempts, next, failureCode, storedFailedAt));
+		if (givingUp) {
 			logger.error("Grant revocation not delivered to the Data Custodian after {}; giving up (reason={}, last"
 					+ " failure {}) and retrying every {}", properties.giveUpAfter(), row.reason().code(), failureCode,
 					properties.backoffMax());
 		}
-		else if (failedAt != null) {
-			delay = properties.backoffMax();
-		}
-		outbox.reschedule(row.correlationId(), attempts, now.plus(delay), failureCode, failedAt);
 		logger.warn("Grant revocation not delivered to the Data Custodian ({}); attempt {} will be retried",
 				failureCode, attempts);
 		logger.debug("Grant revocation retry scheduled: correlation_id={}", row.correlationId());

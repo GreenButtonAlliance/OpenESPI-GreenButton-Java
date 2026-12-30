@@ -106,7 +106,7 @@ class GrantRevocationOutboxVendorTest {
 				boolean first = outbox.enqueue("dup", GrantRevocationReason.CLIENT_DELETED, PRECISE);
 				boolean second = outbox.enqueue("dup", GrantRevocationReason.EXCHANGE_REFUSED, PRECISE);
 				// would fail with "current transaction is aborted" had the duplicate raised
-				Optional<PendingRevocation> after = outbox.claim("dup");
+				Optional<PendingRevocation> after = outbox.claim("dup", PRECISE);
 				return List.of(first, second, after.orElseThrow().reason());
 			});
 
@@ -136,7 +136,7 @@ class GrantRevocationOutboxVendorTest {
 		});
 
 		assertThat(firstSaw).containsExactly("held");
-		Optional<PendingRevocation> held = first.execute(s -> outbox.claim("held"));
+		Optional<PendingRevocation> held = first.execute(s -> outbox.claim("held", PRECISE));
 		assertThat(held)
 				.hasValueSatisfying(p -> assertThat(p.createdAt()).isEqualTo(PRECISE));
 	}

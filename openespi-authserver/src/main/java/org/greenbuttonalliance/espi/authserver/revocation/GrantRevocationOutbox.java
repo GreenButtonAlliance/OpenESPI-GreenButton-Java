@@ -34,7 +34,7 @@ import java.util.Optional;
 @Repository
 public class GrantRevocationOutbox {
 
-	private static final String COLUMNS = "correlation_id, reason, created_at, attempts, failed_at";
+	private static final String COLUMNS = "correlation_id, reason, created_at, attempts, failed_at, last_error";
 
 	static final String INSERT_SQL = "INSERT INTO dc_grant_revocation"
 			+ " (correlation_id, reason, created_at, attempts, next_attempt_at) VALUES (?, ?, ?, 0, ?)";
@@ -44,7 +44,7 @@ public class GrantRevocationOutbox {
 	static final String CLAIM_DUE_SQL = "SELECT " + COLUMNS + " FROM dc_grant_revocation"
 			+ " WHERE next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED";
 	static final String CLAIM_SQL = "SELECT " + COLUMNS + " FROM dc_grant_revocation"
-			+ " WHERE correlation_id = ? FOR UPDATE SKIP LOCKED";
+			+ " WHERE correlation_id = ? AND next_attempt_at <= ? FOR UPDATE SKIP LOCKED";
 	static final String DELETE_SQL = "DELETE FROM dc_grant_revocation WHERE correlation_id = ?";
 	static final String RESCHEDULE_SQL = "UPDATE dc_grant_revocation SET attempts = ?, next_attempt_at = ?,"
 			+ " last_error = ?, failed_at = ? WHERE correlation_id = ?";
@@ -54,7 +54,8 @@ public class GrantRevocationOutbox {
 			GrantRevocationReason.fromCode(rs.getString("reason")),
 			instant(rs.getObject("created_at", LocalDateTime.class)),
 			rs.getInt("attempts"),
-			instant(rs.getObject("failed_at", LocalDateTime.class)));
+			instant(rs.getObject("failed_at", LocalDateTime.class)),
+			rs.getString("last_error"));
 
 	private final JdbcTemplate jdbcTemplate;
 	private final boolean postgres;
@@ -97,10 +98,13 @@ public class GrantRevocationOutbox {
 		return jdbcTemplate.query(CLAIM_DUE_SQL, MAPPER, utc(now), limit);
 	}
 
-	/** Locks and returns one row, or empty if it is gone or another node holds it. */
+	/**
+	 * Locks and returns one row, or empty if it is gone, not yet due at {@code now} (another node leased it) or
+	 * another node holds its lock.
+	 */
 	@Transactional(propagation = Propagation.MANDATORY)
-	public Optional<PendingRevocation> claim(String correlationId) {
-		return jdbcTemplate.query(CLAIM_SQL, MAPPER, correlationId).stream().findFirst();
+	public Optional<PendingRevocation> claim(String correlationId, Instant now) {
+		return jdbcTemplate.query(CLAIM_SQL, MAPPER, correlationId, utc(now)).stream().findFirst();
 	}
 
 	/** Removes the row; runs inside the transaction that claimed it. */
