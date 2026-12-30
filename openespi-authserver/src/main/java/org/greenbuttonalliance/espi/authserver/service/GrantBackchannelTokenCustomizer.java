@@ -28,6 +28,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackcha
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
 import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
+import org.greenbuttonalliance.espi.authserver.grant.RefreshTokenRequiredPolicy;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -181,6 +182,14 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				GrantContextEnrichingAuthorizationService.ATTR_SELECTED_USAGE_POINT_IDS);
 
 		String clientId = context.getRegisteredClient().getClientId();
+
+		// #429: a customer grant needs a client that can refresh (also refused at the authorization request); an
+		// older authorization or a client changed since then is stopped here, before anything reaches the DC.
+		if (!RefreshTokenRequiredPolicy.isRegisteredForRefreshToken(context.getRegisteredClient())) {
+			log.warn("Code exchange refused: client={} is not registered for refresh_token", clientId);
+			throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT,
+					"A customer grant requires a client registered for the refresh_token grant type", null));
+		}
 
 		// #415: a customer grant without a term fails closed, before the Data Custodian is called. "No end"
 		// (duration 0) is a term; "no term" is not.

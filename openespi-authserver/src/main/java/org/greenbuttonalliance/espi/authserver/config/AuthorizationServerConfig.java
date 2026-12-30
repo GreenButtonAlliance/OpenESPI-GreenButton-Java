@@ -454,6 +454,10 @@ public class AuthorizationServerConfig {
                 // authorization_code still gets unauthorized_client.
                 .authorizationCodeRequestAuthenticationValidator(clientStatusEnforcement.authorizationCodeRequest()
                         .andThen(org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy
+                                .authorizationCodeValidator())
+                        // #429: after the redirect URI and scope checks, so the error goes to the redirect URI: a
+                        // customer grant needs a client registered for refresh_token.
+                        .andThen(org.greenbuttonalliance.espi.authserver.grant.RefreshTokenRequiredPolicy
                                 .authorizationCodeValidator())));
 
         // Advertise the RFC 7591 endpoint (wired on its own chain, see clientRegistrationSecurityFilterChain)

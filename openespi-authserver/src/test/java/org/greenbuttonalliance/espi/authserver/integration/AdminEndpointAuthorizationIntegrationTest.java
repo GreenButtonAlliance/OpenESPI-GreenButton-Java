@@ -135,6 +135,7 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 				.clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
 				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
 				.redirectUri(REDIRECT_URI)
 				.scope(SCOPE)

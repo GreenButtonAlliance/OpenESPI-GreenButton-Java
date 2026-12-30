@@ -164,6 +164,28 @@ class GrantBackchannelTokenCustomizerTest {
 	}
 
 	@Test
+	@DisplayName("#429: the code exchange of a customer grant by a client not registered for refresh_token is unauthorized_client, nothing is provisioned")
+	void clientWithoutRefreshTokenGrantTypeIsRefusedAtTheExchange() {
+		OAuth2Authorization auth = authorizationWithGrantContext("corr-no-refresh", CUSTOMER, "FB_1", UP_1.toString());
+		OAuth2TokenClaimsContext ctx = OAuth2TokenClaimsContext.with(OAuth2TokenClaimsSet.builder()
+						.subject(CUSTOMER)
+						.issuedAt(ISSUED_AT)
+						.expiresAt(TOKEN_EXPIRY))
+				.registeredClient(clientWithoutRefreshToken())
+				.authorization(auth)
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.tokenType(OAuth2TokenType.ACCESS_TOKEN)
+				.build();
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT));
+		verifyNoInteractions(client);
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+	}
+
+	@Test
 	@DisplayName("#415: a grant with no term fails closed: server_error, no back-channel call, no claims")
 	void noTermFailsClosed() {
 		OAuth2TokenClaimsContext ctx = buildContext(
@@ -856,6 +878,18 @@ class GrantBackchannelTokenCustomizerTest {
 	private static RegisteredClient registeredClient() {
 		return RegisteredClient.withId("internal-id-1")
 				.clientId("tp-1")
+				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+				.redirectUri("https://tp.example/cb")
+				.scope("FB_1")
+				.build();
+	}
+
+	/** #429: registered for authorization_code but not refresh_token. */
+	private static RegisteredClient clientWithoutRefreshToken() {
+		return RegisteredClient.withId("internal-id-2")
+				.clientId("tp-no-refresh")
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 				.redirectUri("https://tp.example/cb")

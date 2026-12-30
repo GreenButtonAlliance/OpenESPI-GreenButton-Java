@@ -100,6 +100,7 @@ interface ClientSuspensionScenarios {
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
 				.redirectUri(REDIRECT_URI)
 				.scope("FB=34_35")
 				.scope(CUSTOMER_SCOPE)

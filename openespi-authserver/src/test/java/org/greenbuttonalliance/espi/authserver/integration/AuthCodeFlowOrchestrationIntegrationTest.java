@@ -320,6 +320,15 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.doesNotContain("error=");
 	}
 
+	@Test
+	@DisplayName("#429: a client not registered for refresh_token gets unauthorized_client at its redirect URI; the customer is not delegated")
+	void clientWithoutRefreshTokenIsRefusedAtTheAuthorizationRequest() throws Exception {
+		assertThat(authorizeLocation(SCOPE, false))
+				.startsWith(REDIRECT_URI)
+				.contains("error=unauthorized_client")
+				.doesNotContain("/authorize/delegate");
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {
 			"FB=1_4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000", // adds FB 1
@@ -331,9 +340,13 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	/** Where an unauthenticated {@code /oauth2/authorize} for a freshly registered client redirects. */
 	private String authorizeLocation(String scope) throws Exception {
+		return authorizeLocation(scope, true);
+	}
+
+	private String authorizeLocation(String scope, boolean withRefreshToken) throws Exception {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
 		String clientId = "pr-211-direct-" + suffix;
-		registerClient(clientId, "pr-211-secret-" + suffix);
+		registerClient(clientId, "pr-211-secret-" + suffix, withRefreshToken);
 
 		String authorizeUri = org.springframework.web.util.UriComponentsBuilder.fromPath("/oauth2/authorize")
 				.queryParam("response_type", "code")
@@ -843,6 +856,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
 				.redirectUri(REDIRECT_URI)
 				.scope(SCOPE)
 				.scope(daily)
@@ -1000,14 +1014,17 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	/** Registers a confidential ESPI test client (auth-code + refresh, opaque tokens, no PKCE). */
 	private void registerClient(String clientId, String clientSecret) {
-		registeredClientRepository.save(RegisteredClient.withId(UUID.randomUUID().toString())
+		registerClient(clientId, clientSecret, true);
+	}
+
+	private void registerClient(String clientId, String clientSecret, boolean withRefreshToken) {
+		RegisteredClient.Builder builder = RegisteredClient.withId(UUID.randomUUID().toString())
 				.clientId(clientId)
 				.clientName("#202 Test ThirdParty")
 				.clientSecret("{noop}" + clientSecret)
 				.clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
 				.redirectUri(REDIRECT_URI)
 				.scope(SCOPE)
 				.clientSettings(ClientSettings.builder()
@@ -1017,8 +1034,11 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.tokenSettings(TokenSettings.builder()
 						.accessTokenFormat(OAuth2TokenFormat.REFERENCE)
 						.accessTokenTimeToLive(Duration.ofMinutes(360))
-						.build())
-				.build());
+						.build());
+		if (withRefreshToken) {
+			builder.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN);
+		}
+		registeredClientRepository.save(builder.build());
 	}
 
 	/** Simulates the DC return handoff and resumes /oauth2/authorize; returns the issued code. */
