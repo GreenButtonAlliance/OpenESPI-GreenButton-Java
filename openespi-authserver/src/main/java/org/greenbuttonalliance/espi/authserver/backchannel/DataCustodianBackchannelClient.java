@@ -38,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.function.Supplier;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * AS&rarr;DC back-channel client. Calls {@code POST /internal/backchannel/v1/subscriptions} on the
@@ -81,6 +82,9 @@ public class DataCustodianBackchannelClient {
 	private static final String CLIENT_AUTHORIZATIONS_PATH = "/internal/backchannel/v1/client-authorizations";
 	private static final String TOKEN_REFRESHED_PATH = "/internal/backchannel/v1/authorizations/token-refreshed";
 	private static final String TOKEN_ISSUED_PATH = "/internal/backchannel/v1/authorizations/token-issued";
+
+	private static final String REVOKED_PATH = "/internal/backchannel/v1/authorizations/revoked";
+	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final RestClient restClient;
 
@@ -169,11 +173,24 @@ public class DataCustodianBackchannelClient {
 		log.debug("DC back-channel token-issued ok: correlation_id={}", request.correlationId());
 	}
 
+	/**
+	 * Tell the DC that the AS ended a customer grant, so the DC ends its Authorization (#429). Same authentication,
+	 * timeouts and error mapping as {@link #tokenRefreshed}; the DC answers {@code 204 No Content}.
+	 *
+	 * @throws DataCustodianBackchannelException with {@link DataCustodianBackchannelException#isGrantEnded()}
+	 *                                           {@code true} only on the DC's own {@code 404} (it has no such grant)
+	 */
+	public void revoked(GrantRevokedBackchannelRequest request) {
+		postExpectingNoContent(REVOKED_PATH, request, "revoked");
+		log.debug("DC back-channel revoked ok: correlation_id={}", request.correlationId());
+	}
+
 	private void postExpectingNoContent(String path, Object request, String name) {
 		HttpStatusCode status = call(() -> retrieve(path, request, true).toBodilessEntity().getStatusCode());
 		if (status.value() != HttpStatus.NO_CONTENT.value()) {
 			throw new DataCustodianBackchannelException(
-					"DC back-channel " + name + " answered " + status.value() + ", expected 204");
+					"DC back-channel " + name + " answered " + status.value() + ", expected 204",
+					false, false, status.value());
 		}
 	}
 
@@ -202,11 +219,21 @@ public class DataCustodianBackchannelClient {
 					String statusLabel = (status != null) ? status.toString() : String.valueOf(code);
 					String body = readBodySafely(resp);
 					// A 4xx is the DC's own refusal: nothing applied. A 5xx may come from a proxy after the DC committed.
+					// #429: only the DC's own fixed 404 body ends the grant; a bare 404 (proxy, wrong path) does not.
 					throw new DataCustodianBackchannelException(
 							"DC back-channel " + statusLabel + ": " + body,
-							notFoundMeansGrantEnded && code == HttpStatus.NOT_FOUND.value(),
-							resp.getStatusCode().is4xxClientError());
+							notFoundMeansGrantEnded && code == HttpStatus.NOT_FOUND.value() && isDcNotFoundBody(body),
+							resp.getStatusCode().is4xxClientError(), code);
 				});
+	}
+
+	/** Whether a 404 body is JSON with {@code "error": "not_found"}, the DC's own answer; any parse failure is no. */
+	private static boolean isDcNotFoundBody(String body) {
+		try {
+			return "not_found".equals(JSON.readTree(body).path("error").asString(null));
+		} catch (RuntimeException e) {
+			return false;
+		}
 	}
 
 	/** Runs a back-channel exchange, turning every transport or client failure into the one exception type. */
