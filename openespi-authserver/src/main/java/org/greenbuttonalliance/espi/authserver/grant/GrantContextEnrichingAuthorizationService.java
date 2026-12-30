@@ -17,6 +17,8 @@
 package org.greenbuttonalliance.espi.authserver.grant;
 
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.greenbuttonalliance.espi.handoff.HandoffTerm;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -29,6 +31,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -85,20 +88,87 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	public static final String ATTR_CORRELATION_ID = "espi.correlation_id";
 
 	private final OAuth2AuthorizationService delegate;
+	private final GrantRevocations revocations;
+	private final TransactionOperations transactions;
 	private final Clock clock;
 
-	public GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate) {
-		this(delegate, Clock.systemUTC());
+	/**
+	 * @param revocations  queues a grant's revocation at the Data Custodian (#429)
+	 * @param transactions runs a write that ends a customer grant and the queueing of its revocation as one
+	 *                     transaction (joining the caller's, if one is open)
+	 */
+	public GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate,
+			GrantRevocations revocations, TransactionOperations transactions) {
+		this(delegate, revocations, transactions, Clock.systemUTC());
 	}
 
-	GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate, Clock clock) {
+	GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate, GrantRevocations revocations,
+			TransactionOperations transactions, Clock clock) {
 		this.delegate = delegate;
+		this.revocations = revocations;
+		this.transactions = transactions;
 		this.clock = clock;
 	}
 
+	/**
+	 * The correlation id of a customer grant: an authorization whose {@link #ATTR_GRANTED_SCOPE} and
+	 * {@link #ATTR_CORRELATION_ID} are both present and non-blank. Anything else (a client access token, an
+	 * authorization not yet stamped) is not one.
+	 */
+	public static Optional<String> customerGrantCorrelationId(String grantedScope, String correlationId) {
+		if (grantedScope == null || grantedScope.isBlank() || correlationId == null || correlationId.isBlank()) {
+			return Optional.empty();
+		}
+		return Optional.of(correlationId);
+	}
+
+	/** {@link #customerGrantCorrelationId(String, String)} of an authorization's attributes. */
+	public static Optional<String> customerGrantCorrelationId(OAuth2Authorization authorization) {
+		return customerGrantCorrelationId(authorization.getAttribute(ATTR_GRANTED_SCOPE),
+				authorization.getAttribute(ATTR_CORRELATION_ID));
+	}
+
+	/**
+	 * Saves the authorization. #429: when the save ends a customer grant's refresh token (the stored one is valid,
+	 * the saved one is the same token value and is invalidated: {@code /oauth2/revoke} of the refresh token, or an
+	 * authorization-code replay), its revocation is queued for the Data Custodian in the same transaction as the
+	 * save. A refresh, whether it keeps the refresh token or rotates it, and a revocation of the access token alone,
+	 * end nothing and queue nothing.
+	 */
 	@Override
 	public void save(OAuth2Authorization authorization) {
-		delegate.save(refreshTokenForTerm(maybeEnrich(authorization)));
+		OAuth2Authorization toSave = refreshTokenForTerm(maybeEnrich(authorization));
+		Optional<String> correlationId = customerGrantCorrelationId(toSave);
+		OAuth2Authorization.Token<OAuth2RefreshToken> refreshToken = toSave.getRefreshToken();
+		if (correlationId.isEmpty() || refreshToken == null || !refreshToken.isInvalidated()) {
+			// ends no refresh token: no read back, no transaction of its own
+			delegate.save(toSave);
+			return;
+		}
+		transactions.executeWithoutResult(status -> {
+			boolean endsTheGrant = endsRefreshToken(delegate.findById(toSave.getId()), refreshToken);
+			delegate.save(toSave);
+			if (endsTheGrant) {
+				log.debug("Refresh token of correlation_id={} revoked; queueing the grant's revocation",
+						correlationId.get());
+				revocations.revoke(correlationId.get(), GrantRevocationReason.REFRESH_TOKEN_REVOKED);
+			}
+		});
+	}
+
+	/**
+	 * Whether the save of {@code saved} (an invalidated refresh token) ends the stored one: the stored refresh token
+	 * exists, is not invalidated, and has the same value. A rotated token (another value) never counts, and neither
+	 * does a refresh token invalidated already.
+	 */
+	private static boolean endsRefreshToken(OAuth2Authorization stored,
+			OAuth2Authorization.Token<OAuth2RefreshToken> saved) {
+		if (stored == null) {
+			return false;
+		}
+		OAuth2Authorization.Token<OAuth2RefreshToken> storedToken = stored.getRefreshToken();
+		return storedToken != null && !storedToken.isInvalidated()
+				&& storedToken.getToken().getTokenValue().equals(saved.getToken().getTokenValue());
 	}
 
 	/**
@@ -145,9 +215,28 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 				.build();
 	}
 
+	/** Removes the authorization: {@link #remove(OAuth2Authorization, GrantRevocationReason)} as an admin revoke. */
 	@Override
 	public void remove(OAuth2Authorization authorization) {
-		delegate.remove(authorization);
+		remove(authorization, GrantRevocationReason.ADMIN_TOKEN_REVOKED);
+	}
+
+	/**
+	 * Removes the authorization. #429: for a customer grant, its revocation is queued for the Data Custodian with
+	 * {@code reason}, in the same transaction as the delete; if the delete fails, nothing is queued.
+	 */
+	public void remove(OAuth2Authorization authorization, GrantRevocationReason reason) {
+		Optional<String> correlationId = customerGrantCorrelationId(authorization);
+		if (correlationId.isEmpty()) {
+			delegate.remove(authorization);
+			return;
+		}
+		transactions.executeWithoutResult(status -> {
+			delegate.remove(authorization);
+			log.debug("Customer grant of correlation_id={} removed ({}); queueing its revocation",
+					correlationId.get(), reason.code());
+			revocations.revoke(correlationId.get(), reason);
+		});
 	}
 
 	@Override

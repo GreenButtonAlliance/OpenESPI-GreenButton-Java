@@ -1096,14 +1096,18 @@ public class AuthorizationServerConfig {
     @Bean
     public OAuth2AuthorizationService authorizationService(
             JdbcTemplate jdbcTemplate,
-            RegisteredClientRepository registeredClientRepository) {
+            RegisteredClientRepository registeredClientRepository,
+            org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations grantRevocations,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
         // Wrap the standard JDBC service so the customer-selection context kept at /oauth2/authorize/continue
         // (per delegation, taken by its replay, #305) gets stamped onto OAuth2Authorization.attributes
         // at code-issue time. The wrapper is transparent for token-exchange (M2M, no session) and
-        // idempotent for repeated saves on the same authorization.
+        // idempotent for repeated saves on the same authorization. #429: a save or remove that ends a customer
+        // grant queues its revocation for the DC in the same transaction.
         org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService delegate =
                 new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
-        return new org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService(delegate);
+        return new org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService(delegate,
+                grantRevocations, new org.springframework.transaction.support.TransactionTemplate(transactionManager));
     }
 
     @Bean

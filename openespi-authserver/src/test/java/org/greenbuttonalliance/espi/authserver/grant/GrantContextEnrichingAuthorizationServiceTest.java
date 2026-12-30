@@ -10,6 +10,8 @@
 
 package org.greenbuttonalliance.espi.authserver.grant;
 
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,11 +23,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -56,12 +62,32 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	@Mock
 	private OAuth2AuthorizationService delegate;
 
+	@Mock
+	private GrantRevocations revocations;
+
+	/** How many transactions are open: a fake {@code TransactionTemplate} that runs the callback in place. */
+	private int openTransactions;
+	private int transactionsRun;
+	private final TransactionOperations transactions = new TransactionOperations() {
+		@Override
+		public <T> T execute(TransactionCallback<T> action) {
+			openTransactions++;
+			transactionsRun++;
+			try {
+				return action.doInTransaction(new SimpleTransactionStatus());
+			}
+			finally {
+				openTransactions--;
+			}
+		}
+	};
+
 	private GrantContextEnrichingAuthorizationService service;
 	private MockHttpServletRequest request;
 
 	@BeforeEach
 	void setUp() {
-		service = new GrantContextEnrichingAuthorizationService(delegate);
+		service = new GrantContextEnrichingAuthorizationService(delegate, revocations, transactions);
 		request = new MockHttpServletRequest();
 		// Spring AS calls save() inside an HTTP request thread; emulate that here so the wrapper
 		// can resolve the current request via RequestContextHolder.
@@ -110,7 +136,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	void stampsTheTerm() {
 		Instant now = Instant.parse("2027-01-31T10:00:00Z");
 		// Code issue is 4 minutes after the consent.
-		service = new GrantContextEnrichingAuthorizationService(delegate,
+		service = new GrantContextEnrichingAuthorizationService(delegate, revocations, transactions,
 				java.time.Clock.fixed(now.plusSeconds(240), java.time.ZoneOffset.UTC));
 		GrantContext c = context("corr-t1", GrantContexts.CUSTOMER, "FB_1", List.of());
 		replayOf(new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
@@ -372,6 +398,154 @@ class GrantContextEnrichingAuthorizationServiceTest {
 			service.save(first);
 			assertThat(savedOnce()).as(name).isSameAs(first);
 		});
+	}
+
+	// --- #429: ending a customer grant queues its revocation at the DC, in the write's transaction ---------------
+
+	private static final String CORRELATION_ID = "corr-429-0f3a7c91";
+
+	/** A customer grant after its code exchange: stamped, with an access token and a refresh token. */
+	private static OAuth2Authorization customerGrant(String id) {
+		return withTokens(authorization(id)
+				.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB_1")
+				.attribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID, CORRELATION_ID), "refresh-value");
+	}
+
+	private static OAuth2Authorization withTokens(OAuth2Authorization.Builder builder, String refreshValue) {
+		Instant issued = Instant.now();
+		return builder
+				.token(new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "access-value", issued,
+						issued.plusSeconds(3600)))
+				.token(new OAuth2RefreshToken(refreshValue, issued, issued.plusSeconds(86_400)))
+				.build();
+	}
+
+	private static OAuth2Authorization refreshTokenInvalidated(OAuth2Authorization authorization) {
+		return OAuth2Authorization.from(authorization).invalidate(authorization.getRefreshToken().getToken()).build();
+	}
+
+	/** Records whether {@code revoke} ran inside the fake transaction. */
+	private final List<Integer> transactionsOpenAtRevoke = new java.util.ArrayList<>();
+
+	private void recordTransactionAtRevoke() {
+		org.mockito.Mockito.doAnswer(invocation -> transactionsOpenAtRevoke.add(openTransactions))
+				.when(revocations).revoke(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
+	}
+
+	@Test
+	@DisplayName("#429: the refresh token going from valid to invalidated (/oauth2/revoke) queues refresh_token_revoked"
+			+ " with the save, in one transaction")
+	void refreshTokenRevokedQueuesTheRevocation() {
+		OAuth2Authorization stored = customerGrant("auth-429-1");
+		org.mockito.Mockito.when(delegate.findById("auth-429-1")).thenReturn(stored);
+		recordTransactionAtRevoke();
+		OAuth2Authorization revoked = refreshTokenInvalidated(stored);
+
+		service.save(revoked);
+
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(delegate, revocations);
+		order.verify(delegate).findById("auth-429-1");
+		order.verify(delegate).save(revoked);
+		order.verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.REFRESH_TOKEN_REVOKED);
+		assertThat(transactionsOpenAtRevoke).containsExactly(1);
+	}
+
+	@Test
+	@DisplayName("#429: a save that ends no refresh token queues nothing (access token only revoked; normal refresh,"
+			+ " kept or rotated; refresh token already invalidated)")
+	void savesThatEndNoRefreshTokenQueueNothing() {
+		OAuth2Authorization stored = customerGrant("auth-429-2");
+		OAuth2Authorization rotated = withTokens(OAuth2Authorization.from(stored), "rotated-value");
+		java.util.Map<String, OAuth2Authorization[]> cases = java.util.Map.of(
+				// stored, saved
+				"access token only", new OAuth2Authorization[] {stored,
+						OAuth2Authorization.from(stored).invalidate(stored.getAccessToken().getToken()).build()},
+				"refresh, token kept", new OAuth2Authorization[] {stored, OAuth2Authorization.from(stored).build()},
+				"refresh, token rotated", new OAuth2Authorization[] {stored, rotated},
+				"rotated value invalidated", new OAuth2Authorization[] {stored, refreshTokenInvalidated(rotated)},
+				"already invalidated", new OAuth2Authorization[] {refreshTokenInvalidated(stored),
+						refreshTokenInvalidated(stored)},
+				"not stored", new OAuth2Authorization[] {null, refreshTokenInvalidated(stored)});
+
+		assertThat(cases).allSatisfy((name, pair) -> {
+			org.mockito.Mockito.reset(delegate);
+			org.mockito.Mockito.lenient().when(delegate.findById("auth-429-2")).thenReturn(pair[0]);
+			service.save(pair[1]);
+			verify(delegate).save(pair[1]);
+		});
+		verifyNoInteractions(revocations);
+	}
+
+	@Test
+	@DisplayName("#429: an authorization that is not a customer grant never queues a revocation and is not read back")
+	void nonCustomerAuthorizationQueuesNothing() {
+		java.util.Map<String, OAuth2Authorization> cases = java.util.Map.of(
+				"client credentials", withTokens(authorization("auth-429-3"), "refresh-3"),
+				"no correlation id", withTokens(authorization("auth-429-4")
+						.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB_1"), "refresh-4"),
+				"blank correlation id", withTokens(authorization("auth-429-5")
+						.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB_1")
+						.attribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID, " "), "refresh-5"),
+				"blank granted scope", withTokens(authorization("auth-429-6")
+						.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, " ")
+						.attribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID, CORRELATION_ID),
+						"refresh-6"));
+
+		assertThat(cases).allSatisfy((name, auth) -> {
+			service.save(refreshTokenInvalidated(auth));
+			service.remove(auth);
+		});
+		verify(delegate, org.mockito.Mockito.never()).findById(org.mockito.ArgumentMatchers.anyString());
+		verifyNoInteractions(revocations);
+	}
+
+	@Test
+	@DisplayName("#429: a failing save queues nothing")
+	void failingSaveQueuesNothing() {
+		OAuth2Authorization stored = customerGrant("auth-429-7");
+		org.mockito.Mockito.when(delegate.findById("auth-429-7")).thenReturn(stored);
+		OAuth2Authorization revoked = refreshTokenInvalidated(stored);
+		org.mockito.Mockito.doThrow(new IllegalStateException("database down")).when(delegate).save(revoked);
+
+		assertThatThrownBy(() -> service.save(revoked)).isInstanceOf(IllegalStateException.class);
+		verifyNoInteractions(revocations);
+	}
+
+	@Test
+	@DisplayName("#429: removing a customer grant queues admin_token_revoked by default, or the reason given, with the"
+			+ " delete, in one transaction")
+	void removeQueuesTheRevocation() {
+		recordTransactionAtRevoke();
+		OAuth2Authorization grant = customerGrant("auth-429-8");
+
+		service.remove(grant);
+		service.remove(grant, GrantRevocationReason.EXCHANGE_REFUSED);
+
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(delegate, revocations);
+		order.verify(delegate).remove(grant);
+		order.verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED);
+		order.verify(delegate).remove(grant);
+		order.verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.EXCHANGE_REFUSED);
+		assertThat(transactionsOpenAtRevoke).containsExactly(1, 1);
+	}
+
+	@Test
+	@DisplayName("#429: a failing remove queues nothing")
+	void failingRemoveQueuesNothing() {
+		OAuth2Authorization grant = customerGrant("auth-429-9");
+		org.mockito.Mockito.doThrow(new IllegalStateException("database down")).when(delegate).remove(grant);
+
+		assertThatThrownBy(() -> service.remove(grant, GrantRevocationReason.ADMIN_TOKEN_REVOKED))
+				.isInstanceOf(IllegalStateException.class);
+		verifyNoInteractions(revocations);
+	}
+
+	@Test
+	@DisplayName("#429: a save that queues nothing opens no transaction of its own")
+	void plainSaveOpensNoTransaction() {
+		service.save(customerGrant("auth-429-10"));
+
+		assertThat(transactionsRun).isZero();
 	}
 
 	private void assertNotEnriched() {

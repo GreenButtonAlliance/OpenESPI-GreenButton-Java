@@ -20,12 +20,24 @@
 
 package org.greenbuttonalliance.espi.authserver.repository;
 
+import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Blob;
+import java.sql.Clob;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +55,8 @@ import java.util.Optional;
  * <p>{@link #deleteByClientId} and {@link #deleteAuthorizations} delete the client's {@code oauth2_authorization} rows
  * directly in SQL, not through {@code OAuth2AuthorizationService}. That is safe only because the authorizations are
  * kept in those database rows by the JDBC authorization service, with no cache in front of it. A caching service or
- * another authorization store would need the delete to go through it instead (#344 review).
+ * another authorization store would need the delete to go through it instead (#344 review). Before deleting, both
+ * queue the revocation at the Data Custodian of every customer grant they end, in the same transaction (#429).
  *
  * <p>Every column written here exists on H2, MySQL and PostgreSQL (#351: H2 V13, and PostgreSQL V13 gives
  * {@code espi_application_info.uuid} a default). The columns that are enums on PostgreSQL are written through
@@ -52,6 +65,10 @@ import java.util.Optional;
 @Repository
 public class RegisteredClientAdminDao {
 
+    private static final Logger log = LoggerFactory.getLogger(RegisteredClientAdminDao.class);
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     private static final String ID_COLUMN = "id";
 
     static final String LOCK_BY_CLIENT_ID_SQL =
@@ -59,6 +76,9 @@ public class RegisteredClientAdminDao {
 
     static final String RENAME_APPLICATION_INFO_SQL =
             "UPDATE espi_application_info SET client_name = ? WHERE client_id = ?";
+
+    static final String SELECT_ATTRIBUTES_SQL =
+            "SELECT id, attributes FROM oauth2_authorization WHERE registered_client_id = ?";
 
     static final String DELETE_AUTHORIZATIONS_SQL =
             "DELETE FROM oauth2_authorization WHERE registered_client_id = ?";
@@ -89,19 +109,25 @@ public class RegisteredClientAdminDao {
     public record Compliance(String securityLevel, Integer rateLimitPerMinute, Integer maxConcurrentSessions) {
     }
 
+    /** One of the client's authorizations as stored: its id and its serialized {@code attributes} (null if none). */
+    record StoredAttributes(String id, String attributes) {
+    }
+
     private final JdbcTemplate jdbcTemplate;
+    private final GrantRevocations revocations;
     private final String insertApplicationInfoSql;
     private final String setCreatedSql;
     private final String securityLevelParameter;
     private final String updateStatusSql;
 
     @Autowired
-    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate) {
-        this(jdbcTemplate, EnumParameters.forDatabase(jdbcTemplate));
+    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate, GrantRevocations revocations) {
+        this(jdbcTemplate, EnumParameters.forDatabase(jdbcTemplate), revocations);
     }
 
-    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate, EnumParameters enums) {
+    public RegisteredClientAdminDao(JdbcTemplate jdbcTemplate, EnumParameters enums, GrantRevocations revocations) {
         this.jdbcTemplate = jdbcTemplate;
+        this.revocations = revocations;
         this.insertApplicationInfoSql = "INSERT INTO espi_application_info"
                 + " (client_id, client_name, third_party_application_description, token_endpoint_auth_method,"
                 + " third_party_application_type, espi_version, security_classification, certification_status,"
@@ -152,7 +178,57 @@ public class RegisteredClientAdminDao {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public int deleteAuthorizations(String id) {
+        revokeCustomerGrants(id, GrantRevocationReason.CLIENT_TOKENS_REVOKED);
         return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, id);
+    }
+
+    /**
+     * #429: queues, in the caller's transaction, the revocation at the Data Custodian of every customer grant among
+     * the client's authorizations, before they are deleted. This delete bypasses {@code OAuth2AuthorizationService}
+     * (see the class comment), so the correlation id is read here from the serialized {@code attributes}. A client
+     * access token (no grant context) gets nothing; an {@code attributes} value that does not parse is logged by
+     * authorization id and skipped, never failing the delete.
+     */
+    private void revokeCustomerGrants(String id, GrantRevocationReason reason) {
+        // read fully before queueing: no insert runs while the result set is open
+        List<StoredAttributes> stored = jdbcTemplate.query(SELECT_ATTRIBUTES_SQL,
+                (rs, rowNum) -> new StoredAttributes(rs.getString(ID_COLUMN), text(rs.getObject("attributes"))), id);
+        for (StoredAttributes row : stored) {
+            customerGrantCorrelationId(row).ifPresent(correlationId -> revocations.revoke(correlationId, reason));
+        }
+    }
+
+    /** The column as text: a BLOB on H2 and MySQL, TEXT on PostgreSQL. */
+    private static String text(Object value) throws SQLException {
+        return switch (value) {
+            case null -> null;
+            case byte[] bytes -> new String(bytes, StandardCharsets.UTF_8);
+            case Blob blob -> new String(blob.getBytes(1, Math.toIntExact(blob.length())), StandardCharsets.UTF_8);
+            case Clob clob -> clob.getSubString(1, Math.toIntExact(clob.length()));
+            default -> value.toString();
+        };
+    }
+
+    private static Optional<String> customerGrantCorrelationId(StoredAttributes row) {
+        if (row.attributes() == null) {
+            return Optional.empty();
+        }
+        JsonNode attributes;
+        try {
+            attributes = JSON.readTree(row.attributes());
+        }
+        catch (JacksonException e) {
+            log.warn("Authorization id={}: attributes do not parse; no grant revocation queued for it", row.id());
+            return Optional.empty();
+        }
+        return GrantContextEnrichingAuthorizationService.customerGrantCorrelationId(
+                stringAttribute(attributes, GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE),
+                stringAttribute(attributes, GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID));
+    }
+
+    private static String stringAttribute(JsonNode attributes, String name) {
+        JsonNode value = attributes.path(name);
+        return value.isString() ? value.asString() : null;
     }
 
     /** Records a new client's ESPI application info. Must run in the transaction that saved the client. */
@@ -244,6 +320,7 @@ public class RegisteredClientAdminDao {
             return new Deleted(0, 0);
         }
         String id = locked.getFirst();
+        revokeCustomerGrants(id, GrantRevocationReason.CLIENT_DELETED);
         int authorizations = jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, id);
         return new Deleted(jdbcTemplate.update(DELETE_BY_ID_SQL, id), authorizations);
     }
