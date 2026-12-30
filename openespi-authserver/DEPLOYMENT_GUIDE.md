@@ -890,12 +890,8 @@ exchange the Data Custodian could not activate, a refresh the Data Custodian ref
 a message in the `dc_grant_revocation` table in the same transaction and sends it to the Data
 Custodian (`POST /internal/backchannel/v1/authorizations/revoked`) right after commit. A job retries
 what the Data Custodian has not acknowledged. Each due row is leased (so two AS nodes never send the
-same row at once), sent with no transaction held, and deleted on `204`; delivery is at-least-once
-and the endpoint is idempotent. The Data Custodian's own `404` (it has no such grant) deletes a row
-only once the row is `backoff-max` old: a younger row is retried with `last_error` `HTTP 404`,
-because the revocation may have reached the Data Custodian while a code exchange of that grant was
-still being provisioned, before the Data Custodian saved it. A few `HTTP 404` retries in the first
-minutes are therefore normal. A row that is still unsent after
+same row at once), sent with no transaction held, and deleted on `204` or the Data Custodian's own
+`404`; delivery is at-least-once and the endpoint is idempotent. A row that is still unsent after
 `give-up-after` gets `failed_at`, is logged at ERROR once, is kept and is still retried every
 `backoff-max`: watch for that ERROR line and for rows with `failed_at` set. `last_error` holds only
 `HTTP <status>`, `unexpected <status>` or `transport`.

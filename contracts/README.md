@@ -152,10 +152,8 @@ The AS queues the message in the same transaction that ends the grant (outbox ta
 `admin_token_revoked`, `client_tokens_revoked`, `client_deleted`, `exchange_refused` or
 `refresh_refused`), and sends it after commit. A retry job leases each
 due row (claim, push `next_attempt_at` out by `backoff-max`, commit), calls the DC with no
-transaction held, then deletes the row on `204`, or reschedules it with a doubling backoff. The
-DC's fixed 404 deletes the row only once the row is `backoff-max` old; a younger row is retried
-(`last_error` `HTTP 404`), because a revocation can reach the DC while a code exchange of the same
-grant is still being provisioned there, before the DC has saved it. Two AS nodes never send the same row at once; delivery is at-least-once, which the
+transaction held, then deletes the row on `204` or the DC's fixed 404, or reschedules it with a
+doubling backoff. Two AS nodes never send the same row at once; delivery is at-least-once, which the
 idempotent endpoint allows. A row still unsent after `give-up-after` gets `failed_at`, is logged
 at ERROR once and kept, and is retried at `backoff-max`. What ends a grant at the AS:
 - a save that invalidates a still-valid stored refresh token: the Third Party's revocation at

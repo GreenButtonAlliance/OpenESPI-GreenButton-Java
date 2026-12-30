@@ -304,7 +304,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 	 * #429 §6: the DC refused a refresh with its own {@code 404}, so the AS ends its authorization too: the refused
 	 * refresh token stops working, and its retries stop reaching the DC. The stored authorization is read back by id
 	 * and removed with {@link GrantRevocationReason#REFRESH_REFUSED} (the row it queues is harmless: the DC answers its
-	 * {@code 404}, and the row is deleted once it is {@code backoff-max} old). Already gone, nothing to do; a failed removal is logged and the refresh is
+	 * {@code 404} and the row is deleted). Already gone, nothing to do; a failed removal is logged and the refresh is
 	 * refused all the same.
 	 */
 	private void removeRefusedAuthorization(String authorizationId, String clientId) {

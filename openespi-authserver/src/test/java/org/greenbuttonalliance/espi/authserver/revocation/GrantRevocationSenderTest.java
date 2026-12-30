@@ -106,87 +106,16 @@ class GrantRevocationSenderTest {
 		verify(outbox, times(1)).reschedule(anyString(), anyInt(), any(), any(), any()); // the lease only
 	}
 
-	private static DataCustodianBackchannelException grantEnded() {
-		return new DataCustodianBackchannelException("gone", true, 404);
-	}
+	@Test
+	@DisplayName("the DC's own 404 deletes the row")
+	void grantEndedDeletes() {
+		when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 3, NOW.minusSeconds(60), null)));
+		doThrow(new DataCustodianBackchannelException("gone", true, 404)).when(client).revoked(any());
 
-	@Nested
-	@DisplayName("the DC's own 404 ends a row only once the row is backoff-max old (the provisioning race)")
-	class GrantEnded {
+		sender.sendNow(ID);
 
-		@Test
-		@DisplayName("a row created just now is rescheduled with attempts 1 at now + 5s and last_error HTTP 404")
-		void freshRowIsRescheduled() {
-			when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 0, NOW, null)));
-			doThrow(grantEnded()).when(client).revoked(any());
-
-			sender.sendNow(ID);
-
-			verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "HTTP 404", null);
-			verify(outbox, never()).delete(anyString());
-		}
-
-		@Test
-		@DisplayName("a row created just under backoff-max ago is rescheduled")
-		void rowJustUnderBackoffMaxIsRescheduled() {
-			Instant created = NOW.minus(Duration.ofMinutes(5)).plusMillis(1);
-			when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 3, created, null)));
-			doThrow(grantEnded()).when(client).revoked(any());
-
-			sender.sendNow(ID);
-
-			verify(outbox).reschedule(ID, 4, NOW.plusSeconds(40), "HTTP 404", null);
-			verify(outbox, never()).delete(anyString());
-		}
-
-		@Test
-		@DisplayName("a row created backoff-max ago is deleted")
-		void rowBackoffMaxOldIsDeleted() {
-			when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(
-					row(ID, 3, NOW.minus(Duration.ofMinutes(5)), null)));
-			doThrow(grantEnded()).when(client).revoked(any());
-
-			sender.sendNow(ID);
-
-			verify(outbox).delete(ID);
-			verify(outbox, times(1)).reschedule(anyString(), anyInt(), any(), any(), any()); // the lease only
-		}
-
-		@Test
-		@DisplayName("a 204 on a row created just now deletes it at once")
-		void successOnFreshRowDeletes() {
-			when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 0, NOW, null)));
-
-			sender.sendNow(ID);
-
-			verify(outbox).delete(ID);
-			verify(outbox, times(1)).reschedule(anyString(), anyInt(), any(), any(), any()); // the lease only
-		}
-
-		@Test
-		@DisplayName("revoked before the DC saved the grant: 404 keeps the row, the later 204 deletes it")
-		void provisioningRace() {
-			// the admin's revocation reaches the DC while the code exchange is still provisioning: unknown there
-			when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 0, NOW, null)));
-			doThrow(grantEnded()).when(client).revoked(any());
-
-			sender.sendNow(ID);
-
-			verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "HTTP 404", null);
-			verify(outbox, never()).delete(anyString());
-
-			// the exchange then completed (the DC saved and activated the grant); the retry revokes it there
-			Instant later = NOW.plusSeconds(5);
-			GrantRevocationSender retry = new GrantRevocationSender(outbox, client, new TransactionTemplate(txManager),
-					properties, Clock.fixed(later, ZoneOffset.UTC));
-			when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 1, NOW, null)));
-			doAnswer(call -> null).when(client).revoked(any());
-
-			retry.sendNow(ID);
-
-			verify(client, times(2)).revoked(new GrantRevokedBackchannelRequest(ID));
-			verify(outbox).delete(ID);
-		}
+		verify(outbox).delete(ID);
+		verify(outbox, times(1)).reschedule(anyString(), anyInt(), any(), any(), any()); // the lease only
 	}
 
 	@Test
