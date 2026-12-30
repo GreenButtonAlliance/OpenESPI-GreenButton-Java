@@ -231,6 +231,25 @@ class ClientMetadataValidatorTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"FB=4_5_15;PreferredAuthEndDate=abc", "FB=4_5_15;MinAuthEndDate=253402300800",
+			"FB=4_5_15;MinAuthEndDate", "FB=4_5_15;PreferredAuthEndDate=1830297600;preferredauthenddate=1830297600"})
+	@DisplayName("#415 round 2: a scope with a malformed or repeated PreferredAuthEndDate or MinAuthEndDate is refused at registration")
+	void malformedOrRepeatedDateTermIsRefused(String scope) {
+		refused(() -> anyScheme.validateScopes(thirdParty(List.of(REDIRECT_URI), List.of(scope))),
+				ClientMetadataValidator.INVALID_CLIENT_METADATA, "PreferredAuthEndDate");
+		refused(() -> anyScheme.validate(thirdParty(List.of(REDIRECT_URI), List.of(scope)), Policy.ADMINISTRATOR),
+				ClientMetadataValidator.INVALID_CLIENT_METADATA, "PreferredAuthEndDate");
+	}
+
+	@Test
+	@DisplayName("#415 round 2: a scope with well-formed date terms may be registered")
+	void wellFormedDateTermsPass() {
+		assertThatCode(() -> anyScheme.validateScopes(thirdParty(List.of(REDIRECT_URI),
+				List.of("FB=4_5_15;PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600"))))
+				.doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"implicit", "password", "urn:ietf:params:oauth:grant-type:device_code"})
 	@DisplayName("only authorization_code, client_credentials and refresh_token are grant types")
 	void unknownGrantTypeIsRefused(String grantType) {

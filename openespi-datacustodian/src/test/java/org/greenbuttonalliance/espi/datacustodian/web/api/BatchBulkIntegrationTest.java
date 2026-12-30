@@ -16,6 +16,7 @@
 
 package org.greenbuttonalliance.espi.datacustodian.web.api;
 
+import jakarta.persistence.EntityManager;
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
@@ -119,7 +120,7 @@ class BatchBulkIntegrationTest {
 	private static final UUID POINT_OTHER_TP = UUID.fromString("3b6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d08");
 	private static final UUID POINT_UNREADABLE = UUID.fromString("3c6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d09");
 	private static final UUID POINT_NO_ENERGY_FBS = UUID.fromString("3e6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d0b");
-	private static final UUID POINT_NO_EXPIRY = UUID.fromString("3f6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d0c");
+	private static final UUID POINT_PROVISIONED = UUID.fromString("3f6c2d3e-4f50-5b6c-9d8e-9f0a1b2c3d0c");
 
 	private static final UUID METER_READING_A = UUID.fromString("4a7d3e4f-5061-5c7d-8e9f-a0b1c2d3e401");
 	private static final UUID READING_TYPE = UUID.fromString("4b7d3e4f-5061-5c7d-8e9f-a0b1c2d3e402");
@@ -150,6 +151,7 @@ class BatchBulkIntegrationTest {
 	@Autowired private ClientAuthorizationProvisioningService clientAuthorizations;
 	@Autowired private SubscriptionProvisioningService subscriptionProvisioning;
 	@Autowired private CustodianIdGenerator ids;
+	@Autowired private EntityManager entityManager;
 
 	@BeforeEach
 	void setUp() {
@@ -169,6 +171,8 @@ class BatchBulkIntegrationTest {
 				point(POINT_REVOKED, ServiceCategory.ELECTRICITY));
 		AuthorizationEntity expired = grant(GRANT_EXPIRED, tp1, "FB=1_3_4_5_35", AuthorizationEntity.STATUS_ACTIVE,
 				point(POINT_EXPIRED, ServiceCategory.ELECTRICITY));
+		// expired by its term (A′: the token's expiry alone never ends a customer grant)
+		expired.setAuthorizedPeriod(new DateTimeInterval(DAY, now - 2 * DAY));
 		expired.setExpiresIn(System.currentTimeMillis() - 60_000L);
 		grant(GRANT_PENDING, tp1, "FB=1_3_4_5_35", AuthorizationEntity.STATUS_PENDING,
 				point(POINT_PENDING, ServiceCategory.ELECTRICITY));
@@ -412,36 +416,129 @@ class BatchBulkIntegrationTest {
 		}
 	}
 
+	/**
+	 * The live-grant rule (#415, owner ruling A′ 2026-12-29) on grants provisioned the way the back-channel provisions
+	 * them: a member is ACTIVE and inside its {@code authorizedPeriod}; its access token's expiry decides nothing.
+	 */
 	@Nested
-	@DisplayName("fails closed on a grant with no stored expiry")
-	class NoStoredExpiry {
+	@DisplayName("the live-grant rule (#415)")
+	class LiveGrant {
+
+		private static final long YEAR = 31_536_000L;
+		private static final String CORRELATION_ID = "bulk-live-grant-415";
 
 		@Test
-		@DisplayName("a grant provisioned by the back-channel (no expiry yet, #415) is in neither view")
-		void provisioned_grant_without_expiry_is_left_out() throws Exception {
-			String key = "nexp" + POINT_NO_EXPIRY.toString().substring(0, 4);
+		@DisplayName("a provisioned grant inside its term with a live token is a member in both views")
+		void provisioned_live_grant_is_a_member() throws Exception {
+			UUID id = provisioned(new DateTimeInterval(YEAR, now - 60), Instant.now().plusSeconds(3_600));
+
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString(), POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_PROVISIONED.toString(), "/Authorization/" + id);
+		}
+
+		@Test
+		@DisplayName("a passed access-token expiry inside the term keeps it a member: a grant between refreshes is live (A′)")
+		void expiry_passed_inside_term_is_a_member() throws Exception {
+			UUID id = provisioned(new DateTimeInterval(YEAR, now - 7_200), Instant.now().minusSeconds(60));
+
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString(), POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_PROVISIONED.toString(), "/Authorization/" + id);
+		}
+
+		@Test
+		@DisplayName("a term that has ended leaves it out of both views, even with a live token expiry")
+		void term_ended_is_not_a_member() throws Exception {
+			UUID id = provisioned(new DateTimeInterval(YEAR, now - 2 * YEAR), Instant.now().plusSeconds(3_600));
+			AuthorizationEntity grant = authorizationRepository.findById(id).orElseThrow();
+			grant.setExpiresIn(System.currentTimeMillis() + 3_600_000L); // past the clamp: only the term ended
+			authorizationRepository.saveAndFlush(grant);
+
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString(), id.toString());
+			assertThat(subscriptionProvisioning.recordTokenRefresh(CORRELATION_ID, Instant.now().plusSeconds(7_200),
+					Instant.now())).isFalse();
+		}
+
+		@Test
+		@DisplayName("a no-end term (duration 0) with a live token is a member long after it began")
+		void no_end_term_is_a_member() throws Exception {
+			provisioned(new DateTimeInterval(0L, now - 10 * YEAR), Instant.now().plusSeconds(3_600));
+
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
+		}
+
+		@Test
+		@DisplayName("a grant with no authorizedPeriod (no term, not \"no end\") is in neither view, even with a live expiry")
+		void no_authorized_period_is_not_a_member() throws Exception {
+			UUID id = provisioned(new DateTimeInterval(YEAR, now - 60), Instant.now().plusSeconds(3_600));
+			AuthorizationEntity grant = authorizationRepository.findById(id).orElseThrow();
+			grant.setAuthorizedPeriod(null);
+			authorizationRepository.saveAndFlush(grant);
+
+			assertThat(authorizationRepository.findById(id)).hasValueSatisfying(stored ->
+					assertThat(stored).returns(null, AuthorizationEntity::getAuthorizedPeriod)
+							.returns(true, AuthorizationEntity::isActive));
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString(), id.toString());
+		}
+
+		@Test
+		@DisplayName("a grant provisioned but never completed by the AS (PENDING) is in neither view, inside its term")
+		void pending_grant_is_not_a_member() throws Exception {
+			UUID id = provisionedPending(new DateTimeInterval(YEAR, now - 60), Instant.now().plusSeconds(3_600));
+
+			assertThat(authorizationRepository.findById(id)).hasValueSatisfying(stored ->
+					assertThat(stored).returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus));
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString(), id.toString());
+
+			// the AS saved the token: the same grant becomes a member
+			assertThat(subscriptionProvisioning.activateCustomerGrant(CORRELATION_ID)).isTrue();
+			reload();
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
+		}
+
+		/** A TP1 customer grant with FB_35, provisioned and activated (the AS saved its token); its Authorization id. */
+		private UUID provisioned(DateTimeInterval term, Instant expiresAt) {
+			UUID id = provisionedPending(term, expiresAt);
+			assertThat(subscriptionProvisioning.activateCustomerGrant(CORRELATION_ID)).isTrue();
+			reload();
+			return id;
+		}
+
+		/** A TP1 customer grant with FB_35, provisioned through the back-channel's service only; its Authorization id. */
+		private UUID provisionedPending(DateTimeInterval term, Instant expiresAt) {
+			String key = "live" + POINT_PROVISIONED.toString().substring(0, 4);
 			RetailCustomerEntity customer = retailCustomerFactory.customer("bulk-party-" + key, "bulk" + key,
 					"Sample", "Customer", "bulk" + key + "@example.com");
 			customer.setPassword("not-used");
 			customer.setEnabled(Boolean.TRUE);
 			customer = retailCustomerRepository.save(customer);
-			UsagePointEntity usagePoint = point(POINT_NO_EXPIRY, ServiceCategory.ELECTRICITY);
+			UsagePointEntity usagePoint = point(POINT_PROVISIONED, ServiceCategory.ELECTRICITY);
 			usagePoint.setRetailCustomer(customer);
 			usagePointRepository.saveAndFlush(usagePoint);
 
 			SubscriptionProvisionResult result = subscriptionProvisioning.provisionFromGrant(
-					new SubscriptionProvisionCommand("bulk-no-expiry-grant", TP1, "FB=1_3_4_5_35", customer.getId(),
-							List.of(POINT_NO_EXPIRY)));
-			authorizationRepository.flush();
+					new SubscriptionProvisionCommand(CORRELATION_ID, TP1, "FB=1_3_4_5_35", customer.getId(),
+							List.of(POINT_PROVISIONED), term, expiresAt));
+			reload();
+			return result.authorizationId();
+		}
 
-			assertThat(authorizationRepository.findById(result.authorizationId())).hasValueSatisfying(grant ->
-					assertThat(grant).returns(null, AuthorizationEntity::getExpiresIn)
-							.returns(true, AuthorizationEntity::isActive));
-			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
-					.contains(POINT_A.toString()).doesNotContain(POINT_NO_EXPIRY.toString());
-			assertThat(fetch(tp1Client.resourceUri(), admin()))
-					.contains(POINT_A.toString())
-					.doesNotContain(POINT_NO_EXPIRY.toString(), result.authorizationId().toString());
+		/** The back-channel's expiry update is one statement: read the rows again, as the next request would. */
+		private void reload() {
+			entityManager.flush();
+			entityManager.clear();
 		}
 	}
 

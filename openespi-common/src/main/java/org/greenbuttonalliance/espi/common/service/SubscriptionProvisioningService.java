@@ -16,6 +16,9 @@
 
 package org.greenbuttonalliance.espi.common.service;
 
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
+
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -63,6 +66,34 @@ public interface SubscriptionProvisioningService {
 	SubscriptionProvisionResult provisionFromGrant(SubscriptionProvisionCommand command);
 
 	/**
+	 * Records the expiry of an access token the AS minted on a refresh (#415). A later expiry replaces the
+	 * stored one; an earlier one never shortens it. A refresh proves the AS saved the grant's first token, so a
+	 * PENDING grant inside its term is made ACTIVE first (the retry of {@link #activateCustomerGrant}).
+	 *
+	 * @param correlationId the grant's correlation id
+	 * @param expiresAt     the new access token's expiry
+	 * @param now           the time the refresh is recorded; the grant must be ACTIVE or PENDING and inside its term
+	 *                      at it
+	 * @return true when the grant is (now) a live customer grant (whether or not the expiry moved); false for an
+	 *         unknown correlation id, a client Authorization (no RetailCustomer), a grant that is neither ACTIVE nor
+	 *         PENDING, or one outside its term. The caller must not tell which.
+	 */
+	boolean recordTokenRefresh(String correlationId, Instant expiresAt, Instant now);
+
+	/**
+	 * Makes a provisioned customer grant ACTIVE once the AS has saved its first token (#415). Provisioning stores a
+	 * customer grant PENDING, because the AS can still refuse the token after the back-channel call (the FB_51
+	 * {@code customerResourceURI} check, refresh-token generation, its own save); a grant the AS never completed
+	 * must never be live.
+	 *
+	 * @param correlationId the grant's correlation id
+	 * @return true when the grant is now ACTIVE (it was PENDING, or was already ACTIVE); false for an unknown
+	 *         correlation id, a client Authorization (no RetailCustomer), or a grant that is neither (revoked,
+	 *         expired). The caller must not tell which.
+	 */
+	boolean activateCustomerGrant(String correlationId);
+
+	/**
 	 * Command-side payload for {@link #provisionFromGrant(SubscriptionProvisionCommand)}.
 	 *
 	 * @param correlationId            opaque AS-supplied id of the grant; persisted on the
@@ -74,13 +105,18 @@ public interface SubscriptionProvisioningService {
 	 * @param retailCustomerId         the UUID v5 id of the {@code RetailCustomer} that authenticated (#368)
 	 * @param selectedUsagePointIds    usage points the customer chose to share with this TP; may be
 	 *                                 empty for grants that include only customer/PII scope
+	 * @param authorizedPeriod         the customer's grant term (start epoch seconds, duration seconds,
+	 *                                 duration {@code 0} = no end); required, never inferred (#415)
+	 * @param expiresAt                the first access token's expiry; a replay may only move it later
 	 */
 	record SubscriptionProvisionCommand(
 			String correlationId,
 			String clientId,
 			String grantedScope,
 			UUID retailCustomerId,
-			List<UUID> selectedUsagePointIds
+			List<UUID> selectedUsagePointIds,
+			DateTimeInterval authorizedPeriod,
+			Instant expiresAt
 	) {}
 
 	/**

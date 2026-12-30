@@ -19,7 +19,10 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -82,7 +86,9 @@ class SubscriptionProvisioningControllerTest {
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
 				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
-				  "selected_usage_point_ids": ["%s"]
+				  "selected_usage_point_ids": ["%s"],
+				  "authorized_period": { "start": 1801476000, "duration": 31536000 },
+				  "expires_at": "2027-02-01T11:00:00Z"
 				}
 				""".formatted(upId);
 
@@ -99,6 +105,19 @@ class SubscriptionProvisioningControllerTest {
 				.andExpect(jsonPath("$.customer_resource_uri").doesNotExist());
 
 		verify(provisioningService).provisionFromGrant(any(SubscriptionProvisionCommand.class));
+	}
+
+	@Test
+	void provision_withAnUnsupportedContentType_isTheFixed400Body() throws Exception {
+		String body = mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.TEXT_PLAIN).content("{}"))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(objectMapper.readTree(body)).isEqualTo(objectMapper.readTree(
+				"{\"error\":\"invalid_request\",\"error_description\":\"The request is not valid\"}"));
+		verifyNoInteractions(provisioningService);
 	}
 
 	@Test
@@ -205,15 +224,7 @@ class SubscriptionProvisioningControllerTest {
 		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
 				.thenThrow(new IllegalArgumentException("Unknown client_id: test-tp"));
 
-		String body = """
-				{
-				  "correlation_id": "corr-1",
-				  "client_id": "test-tp",
-				  "granted_scope": "FB=4_5_15",
-				  "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
-				  "selected_usage_point_ids": []
-				}
-				""";
+		String body = requestWith("{ \"start\": 1801476000, \"duration\": 31536000 }", "\"2027-02-01T11:00:00Z\"");
 
 		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
 						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
@@ -279,8 +290,130 @@ class SubscriptionProvisioningControllerTest {
 				  "client_id": "test-tp",
 				  "granted_scope": "FB=4_5_15",
 				  "retail_customer_id": %s,
-				  "selected_usage_point_ids": []
+				  "selected_usage_point_ids": [],
+				  "authorized_period": { "start": 1801476000, "duration": 31536000 },
+				  "expires_at": "2027-02-01T11:00:00Z"
 				}
 				""".formatted(jsonValue);
+	}
+
+	/** A request with the given raw JSON for authorized_period and expires_at; {@code null} leaves the field out. */
+	private static String requestWith(String period, String expiresAt) {
+		return "{\"correlation_id\":\"corr-1\",\"client_id\":\"test-tp\",\"granted_scope\":\"FB=4_5_15\","
+				+ "\"retail_customer_id\":\"" + RETAIL_CUSTOMER_ID + "\",\"selected_usage_point_ids\":[]"
+				+ (period == null ? "" : ",\"authorized_period\":" + period)
+				+ (expiresAt == null ? "" : ",\"expires_at\":" + expiresAt) + "}";
+	}
+
+	@Test
+	void theTermAndTheExpiryReachTheService() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith("{\"start\":1801476000,\"duration\":0}", "\"2027-02-01T11:00:00Z\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue()).returns(Instant.parse("2027-02-01T11:00:00Z"), SubscriptionProvisionCommand::expiresAt)
+				.satisfies(c -> assertThat(c.authorizedPeriod())
+						.returns(1801476000L, DateTimeInterval::getStart)
+						.returns(0L, DateTimeInterval::getDuration));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"start\":1801476000}", "{\"duration\":31536000}", "{\"start\":-1,\"duration\":31536000}",
+			"{\"start\":1801476000,\"duration\":-1}", "null", "{\"start\":\"x\",\"duration\":1}"})
+	void aMissingOrNegativeTermIs400AndNeverReachesTheService(String period) throws Exception {
+		expectFixedBadRequest(requestWith(period, "\"2027-02-01T11:00:00Z\""), "\"x\"");
+		verifyNoInteractions(provisioningService);
+	}
+
+	/** No value past the last second of year 9999 (253402300799), so start + duration can never overflow. */
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"start\":253402300800,\"duration\":0}", "{\"start\":1801476000,\"duration\":253402300800}",
+			"{\"start\":9223372036854775807,\"duration\":9223372036854775807}"})
+	void aTermValuePastYear9999Is400AndNeverReachesTheService(String period) throws Exception {
+		expectFixedBadRequest(requestWith(period, "\"2027-02-01T11:00:00Z\""), "253402300800");
+		verifyNoInteractions(provisioningService);
+	}
+
+	/** espi.xsd types the duration as UInt32 (#415): 4294967296 seconds is one too many. */
+	@Test
+	void aDurationBeyondUInt32IsTheFixed400AndNeverReachesTheService() throws Exception {
+		expectFixedBadRequest(requestWith("{\"start\":1801476000,\"duration\":4294967296}", "\"2027-02-01T11:00:00Z\""),
+				"4294967296");
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	void aDurationOfExactlyUInt32MaxIsAccepted() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith("{\"start\":1801476000,\"duration\":4294967295}", "\"2027-02-01T11:00:00Z\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue().authorizedPeriod()).returns(4_294_967_295L, DateTimeInterval::getDuration);
+	}
+
+	@Test
+	void anExpiryAfterYear9999IsTheFixed400AndNeverReachesTheService() throws Exception {
+		expectFixedBadRequest(requestWith("{\"start\":1801476000,\"duration\":0}", "\"+1000000000-01-01T00:00:00Z\""),
+				"1000000000");
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	void anExpiryAtTheLastSecondOfYear9999IsAccepted() throws Exception {
+		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
+				.thenReturn(new SubscriptionProvisionResult(UUID.randomUUID(), UUID.randomUUID(), null,
+						"https://dc.example.com/r", "https://dc.example.com/a", null));
+
+		mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(requestWith("{\"start\":1801476000,\"duration\":0}", "\"9999-12-31T23:59:59Z\"")))
+				.andExpect(status().isCreated());
+
+		ArgumentCaptor<SubscriptionProvisionCommand> command = ArgumentCaptor.forClass(SubscriptionProvisionCommand.class);
+		verify(provisioningService).provisionFromGrant(command.capture());
+		assertThat(command.getValue())
+				.returns(Instant.parse("9999-12-31T23:59:59Z"), SubscriptionProvisionCommand::expiresAt);
+	}
+
+	@Test
+	void aRequestWithoutATermOrWithoutAnExpiryIs400() throws Exception {
+		for (String body : List.of(requestWith(null, "\"2027-02-01T11:00:00Z\""),
+				requestWith("{\"start\":1801476000,\"duration\":31536000}", null),
+				requestWith("{\"start\":1801476000,\"duration\":31536000}", "\"not-an-instant\""))) {
+			expectFixedBadRequest(body, "not-an-instant");
+		}
+		verifyNoInteractions(provisioningService);
+	}
+
+	/** The one fixed 400 body: no exception message, trace or rejected value, and not Boot's /error. */
+	private void expectFixedBadRequest(String body, String rejectedValue) throws Exception {
+		String response = mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(response).doesNotContain("message", "trace", rejectedValue);
+		assertThat(objectMapper.readValue(response, java.util.Map.class))
+				.isEqualTo(java.util.Map.of("error", "invalid_request", "error_description", "The request is not valid"));
 	}
 }

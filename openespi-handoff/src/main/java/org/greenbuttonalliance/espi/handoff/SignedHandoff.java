@@ -60,7 +60,7 @@ import java.util.UUID;
 public sealed interface SignedHandoff permits SignedHandoff.Outbound, SignedHandoff.Return {
 
 	/** Wire-format version. Increment when changing the JSON shape in a non-backwards-compatible way. */
-	int CURRENT_VERSION = 1;
+	int CURRENT_VERSION = 2;
 
 	/** Wire-format direction tag for {@link Outbound} payloads (AS &rarr; DC). */
 	String DIRECTION_OUTBOUND = "outbound";
@@ -131,6 +131,9 @@ public sealed interface SignedHandoff permits SignedHandoff.Outbound, SignedHand
 	 *                                {@code approvedScope=null}; they had no use for it anyway
 	 *                                because the customer-checkbox UI (and the effective scope)
 	 *                                did not exist when C1 shipped.</p>
+	 * @param term                    the term the customer chose, in the {@link HandoffTerm} wire
+	 *                                grammar. Required on {@code consent="allow"}, absent on
+	 *                                {@code "deny"}. Contract v2 (#415): a v1 payload is refused.
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	record Return(
@@ -143,7 +146,8 @@ public sealed interface SignedHandoff permits SignedHandoff.Outbound, SignedHand
 			@JsonProperty("sub") String principal,
 			@JsonProperty("up") List<UUID> selectedUsagePointIds,
 			@JsonProperty("consent") String consent,
-			@JsonProperty("approved_scope") String approvedScope
+			@JsonProperty("approved_scope") String approvedScope,
+			@JsonProperty("term") String term
 	) implements SignedHandoff {
 
 		public static final String CONSENT_ALLOW = "allow";
@@ -152,9 +156,9 @@ public sealed interface SignedHandoff permits SignedHandoff.Outbound, SignedHand
 		/** Convenience factory that fills in {@code version} and {@code direction}. */
 		public static Return of(String correlationId, Instant issuedAt, Instant expiresAt, String nonce,
 								String principal, List<UUID> selectedUsagePointIds,
-								String consent, String approvedScope) {
+								String consent, String approvedScope, String term) {
 			return new Return(CURRENT_VERSION, DIRECTION_RETURN, correlationId, issuedAt, expiresAt,
-					nonce, principal, selectedUsagePointIds, consent, approvedScope);
+					nonce, principal, selectedUsagePointIds, consent, approvedScope, term);
 		}
 	}
 }

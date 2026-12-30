@@ -430,6 +430,61 @@ class BatchSubscriptionIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("a customer token whose grant's term has ended is 403 here and on the usage resources, though introspection says active (#415)")
+	void term_ended_is_forbidden() throws Exception {
+		setTerm(SUBSCRIPTION_A, new DateTimeInterval(365 * DAY, now - 2 * 365 * DAY));
+		RequestPostProcessor tokenA = customer(SUBSCRIPTION_A, "FB=1_3_4_5");
+
+		mockMvc.perform(get(BASE + "/Batch/Subscription/" + SUBSCRIPTION_A).with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+		mockMvc.perform(get(BASE + "/UsagePoint/" + USAGE_POINT_A).with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+		mockMvc.perform(get(BASE + "/UsagePoint").with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+	}
+
+	@Test
+	@DisplayName("a customer token whose grant is revoked at the DC is 403 at once, though introspection says active; the admin still reads it (#415)")
+	void revoked_grant_is_forbidden() throws Exception {
+		AuthorizationEntity authorization = subscriptionRepository.findById(SUBSCRIPTION_A).orElseThrow().getAuthorization();
+		authorization.setStatus(AuthorizationEntity.STATUS_REVOKED);
+		authorizationRepository.saveAndFlush(authorization);
+		RequestPostProcessor tokenA = customer(SUBSCRIPTION_A, "FB=1_3_4_5");
+
+		mockMvc.perform(get(BASE + "/Batch/Subscription/" + SUBSCRIPTION_A).with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+		mockMvc.perform(get(BASE + "/UsagePoint").with(tokenA))
+				.andExpect(EspiErrorResponses.insufficientScope());
+		assertThat(fetch(SUBSCRIPTION_A, admin())).contains(USAGE_POINT_A.toString());
+	}
+
+	@Test
+	@DisplayName("a customer token whose grant has no authorizedPeriod (no term, not \"no end\") is 403 (#415)")
+	void no_term_is_forbidden() throws Exception {
+		setTerm(SUBSCRIPTION_A, null);
+
+		mockMvc.perform(get(BASE + "/Batch/Subscription/" + SUBSCRIPTION_A).with(customer(SUBSCRIPTION_A, "FB=1_3_4_5")))
+				.andExpect(EspiErrorResponses.insufficientScope());
+	}
+
+	@Test
+	@DisplayName("a customer token whose grant's term has not begun is 403 (#415)")
+	void term_not_begun_is_forbidden() throws Exception {
+		setTerm(SUBSCRIPTION_A, new DateTimeInterval(365 * DAY, now + DAY));
+
+		mockMvc.perform(get(BASE + "/Batch/Subscription/" + SUBSCRIPTION_A).with(customer(SUBSCRIPTION_A, "FB=1_3_4_5")))
+				.andExpect(EspiErrorResponses.insufficientScope());
+	}
+
+	@Test
+	@DisplayName("a no-end term (duration 0) is read long after it began (#415)")
+	void no_end_term_is_read() throws Exception {
+		setTerm(SUBSCRIPTION_A, new DateTimeInterval(0L, now - 10 * 365 * DAY));
+
+		assertThat(fetch(SUBSCRIPTION_A, customer(SUBSCRIPTION_A, "FB=1_3_4_5"))).contains(USAGE_POINT_A.toString());
+	}
+
+	@Test
 	@DisplayName("a Third Party's client access token is refused, even with energy FBs and a matching resourceURI")
 	void client_access_token_is_refused() throws Exception {
 		RequestPostProcessor clientToken = opaqueToken()
@@ -509,6 +564,13 @@ class BatchSubscriptionIntegrationTest {
 				.andReturn().getResponse().getContentAsString();
 	}
 
+	/** Stores this term on the subscription's Authorization ({@code null}: no term at all). */
+	private void setTerm(UUID subscriptionId, DateTimeInterval term) {
+		AuthorizationEntity authorization = subscriptionRepository.findById(subscriptionId).orElseThrow().getAuthorization();
+		authorization.setAuthorizedPeriod(term);
+		authorizationRepository.saveAndFlush(authorization);
+	}
+
 	/** {@code seconds} before the fixtures' now, as an xs:dateTime. */
 	private String ago(long seconds) {
 		return Instant.ofEpochSecond(now - seconds).toString();
@@ -572,6 +634,8 @@ class BatchSubscriptionIntegrationTest {
 		AuthorizationEntity authorization = TestIds.withUniqueId(new AuthorizationEntity());
 		authorization.setAccessToken("token-" + id);
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		// A one-year term that began yesterday: the DC refuses a customer token outside its grant's term (#415)
+		authorization.setAuthorizedPeriod(new DateTimeInterval(365 * DAY, Instant.now().getEpochSecond() - DAY));
 
 		customer = retailCustomerRepository.save(customer);
 		// The customer's UsagePoints are theirs: their RetailCustomer XPath links name this customer.

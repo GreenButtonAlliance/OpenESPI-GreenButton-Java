@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
  * Verifies that the wrapper stamps the grant context the replay of its delegation took onto the
@@ -104,6 +106,47 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	}
 
 	@Test
+	@DisplayName("#415: the term starts at the consent time, not at code issue, and GrantTerm.from reads it back")
+	void stampsTheTerm() {
+		Instant now = Instant.parse("2027-01-31T10:00:00Z");
+		// Code issue is 4 minutes after the consent.
+		service = new GrantContextEnrichingAuthorizationService(delegate,
+				java.time.Clock.fixed(now.plusSeconds(240), java.time.ZoneOffset.UTC));
+		GrantContext c = context("corr-t1", GrantContexts.CUSTOMER, "FB_1", List.of());
+		replayOf(new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
+				c.retailCustomerId(), c.approvedScope(), c.selectedUsagePointIds(), "P1Y", now, c.expiresAt()));
+
+		service.save(codeAuthorization("auth-t1"));
+
+		ArgumentCaptor<OAuth2Authorization> cap = ArgumentCaptor.forClass(OAuth2Authorization.class);
+		verify(delegate).save(cap.capture());
+		assertThat(GrantTerm.from(cap.getValue()))
+				.hasValueSatisfying(t -> assertThat(t).isEqualTo(new GrantTerm(now,
+						Instant.parse("2028-01-31T10:00:00Z").getEpochSecond() - now.getEpochSecond())));
+	}
+
+	@Test
+	@DisplayName("#415: an allowed no-end term is stamped as duration 0, a term that cannot apply never mints a code")
+	void noEndIsStampedAndABadTermFailsTheRequest() {
+		replayOf(withTerm(context("corr-t2", GrantContexts.CUSTOMER, "FB_1", List.of()), "no-end"));
+		service.save(codeAuthorization("auth-t2"));
+		ArgumentCaptor<OAuth2Authorization> cap = ArgumentCaptor.forClass(OAuth2Authorization.class);
+		verify(delegate).save(cap.capture());
+		assertThat(GrantTerm.from(cap.getValue())).hasValueSatisfying(t -> assertThat(t.durationSeconds()).isZero());
+
+		replayOf(withTerm(context("corr-t3", GrantContexts.CUSTOMER, "FB_1", List.of()), "until:1"));
+		assertThatThrownBy(() -> service.save(codeAuthorization("auth-t3")))
+				.isInstanceOf(org.springframework.security.oauth2.server.authorization.authentication
+						.OAuth2AuthorizationCodeRequestAuthenticationException.class);
+		verifyNoMoreInteractions(delegate);
+	}
+
+	private static GrantContext withTerm(GrantContext c, String term) {
+		return new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
+				c.retailCustomerId(), c.approvedScope(), c.selectedUsagePointIds(), term, c.consentTime(), c.expiresAt());
+	}
+
+	@Test
 	@DisplayName("already-enriched authorization passes through unchanged")
 	void alreadyEnrichedNotDoubled() {
 		replayOf(context("corr-3", GrantContexts.CUSTOMER, "FB_1", List.of()));
@@ -169,6 +212,166 @@ class GrantContextEnrichingAuthorizationServiceTest {
 		assertThat(GrantContextEnrichingAuthorizationService.parseUuids(null)).isEmpty();
 		assertThat(GrantContextEnrichingAuthorizationService.parseUuids("")).isEmpty();
 		assertThat(GrantContextEnrichingAuthorizationService.parseUuids("   ")).isEmpty();
+	}
+
+	// --- #415: the refresh token never outlives the term ----------------------------------------------------
+
+	private static final Instant REFRESH_ISSUED = Instant.parse("2027-02-01T10:00:00Z");
+	private static final Instant REFRESH_EXPIRY = REFRESH_ISSUED.plusSeconds(400L * 86_400);
+	private static final Instant TERM_START = REFRESH_ISSUED.minusSeconds(86_400);
+
+	/** A token exchange's save: the stamped customer authorization now carrying a refresh token (with metadata). */
+	private static OAuth2Authorization withRefreshToken(OAuth2Authorization.Builder builder, Instant expiresAt) {
+		return builder
+				.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB_1")
+				.token(new OAuth2RefreshToken("refresh-value", REFRESH_ISSUED, expiresAt),
+						metadata -> metadata.put("custom", "kept"))
+				.build();
+	}
+
+	private static OAuth2Authorization.Builder termed(String id, Instant start, long duration) {
+		return authorization(id)
+				.attribute(GrantTerm.ATTR_TERM_START, Long.toString(start.getEpochSecond()))
+				.attribute(GrantTerm.ATTR_TERM_DURATION, Long.toString(duration));
+	}
+
+	private OAuth2Authorization savedOnce() {
+		ArgumentCaptor<OAuth2Authorization> cap = ArgumentCaptor.forClass(OAuth2Authorization.class);
+		verify(delegate).save(cap.capture());
+		return cap.getValue();
+	}
+
+	@Test
+	@DisplayName("#415: a refresh token expiring after the term end is saved expiring at the end (value, issuedAt, metadata kept)")
+	void refreshTokenIsCappedAtTheTermEnd() {
+		long duration = 31_536_000L;
+		Instant termEnd = TERM_START.plusSeconds(duration);
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r1", TERM_START, duration),
+				termEnd.plusSeconds(86_400));
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, termEnd))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"));
+	}
+
+	@Test
+	@DisplayName("#415: a refresh token that never expires (null expiresAt) is saved expiring at the term end")
+	void refreshTokenWithNoExpiryIsCappedAtTheTermEnd() {
+		long duration = 31_536_000L;
+		Instant termEnd = TERM_START.plusSeconds(duration);
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r8", TERM_START, duration), null);
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, termEnd))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"));
+	}
+
+	@Test
+	@DisplayName("#415 A′: a refresh token ending before the term end (the client's TTL) is extended to the term end")
+	void refreshTokenEndingBeforeTheTermIsExtendedToTheTermEnd() {
+		long longTerm = 500L * 86_400;
+		Instant termEnd = TERM_START.plusSeconds(longTerm);
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r5", TERM_START, longTerm), REFRESH_EXPIRY);
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, termEnd))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"));
+	}
+
+	@Test
+	@DisplayName("#415 A′: a no-end term (duration 0) saves its refresh token with no expiry (value, issuedAt, metadata kept)")
+	void noEndTermRefreshTokenNeverExpires() {
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r2", TERM_START, 0), REFRESH_EXPIRY);
+
+		service.save(auth);
+
+		assertThat(savedOnce().getRefreshToken())
+				.satisfies(token -> assertThat(token.getToken())
+						.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+								OAuth2RefreshToken::getExpiresAt)
+						.containsExactly("refresh-value", REFRESH_ISSUED, null))
+				.satisfies(token -> assertThat(token.getMetadata()).containsEntry("custom", "kept"))
+				.returns(true, OAuth2Authorization.Token::isActive);
+	}
+
+	@Test
+	@DisplayName("#415 A′: rotation (reuseRefreshTokens false) saves each newly generated refresh token for the term")
+	void rotatedRefreshTokenIsSavedForTheTerm() {
+		long duration = 3L * 31_536_000L;
+		Instant termEnd = TERM_START.plusSeconds(duration);
+		service.save(withRefreshToken(termed("auth-r9", TERM_START, duration), REFRESH_EXPIRY));
+		OAuth2Authorization first = savedOnce();
+		org.mockito.Mockito.clearInvocations(delegate);
+		// the refresh_token grant with rotation: a new value from the generator, with the client's TTL
+		Instant rotatedIssued = REFRESH_ISSUED.plusSeconds(86_400);
+		OAuth2Authorization rotated = OAuth2Authorization.from(first)
+				.token(new OAuth2RefreshToken("rotated-value", rotatedIssued, rotatedIssued.plusSeconds(3_600)))
+				.build();
+
+		service.save(rotated);
+
+		assertThat(savedOnce().getRefreshToken().getToken())
+				.extracting(OAuth2RefreshToken::getTokenValue, OAuth2RefreshToken::getIssuedAt,
+						OAuth2RefreshToken::getExpiresAt)
+				.containsExactly("rotated-value", rotatedIssued, termEnd);
+	}
+
+	@Test
+	@DisplayName("#415: no term or a non-customer authorization: untouched")
+	void refreshTokenOtherwiseUntouched() {
+		java.util.Map<String, OAuth2Authorization> cases = java.util.Map.of(
+				"no term", withRefreshToken(authorization("auth-r3"), REFRESH_EXPIRY),
+				"non-customer", authorization("auth-r4")
+						.token(new OAuth2RefreshToken("refresh-value", REFRESH_ISSUED, REFRESH_EXPIRY)).build());
+
+		assertThat(cases).allSatisfy((name, auth) -> {
+			org.mockito.Mockito.clearInvocations(delegate);
+			service.save(auth);
+			assertThat(savedOnce()).as(name).isSameAs(auth);
+		});
+	}
+
+	@Test
+	@DisplayName("#415: a term that ended before the refresh token was issued is refused, nothing saved")
+	void termEndedBeforeTheRefreshTokenIsRefused() {
+		OAuth2Authorization auth = withRefreshToken(termed("auth-r7", TERM_START, 3600), REFRESH_EXPIRY);
+
+		assertThatThrownBy(() -> service.save(auth))
+				.isInstanceOfSatisfying(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo("server_error"));
+		verifyNoInteractions(delegate);
+	}
+
+	@Test
+	@DisplayName("#415: idempotent, as with reuseRefreshTokens(true): a second save of the termed authorization changes nothing")
+	void cappingIsIdempotent() {
+		java.util.Map<String, OAuth2Authorization> cases = java.util.Map.of(
+				"with an end", withRefreshToken(termed("auth-r6", TERM_START, 31_536_000L), REFRESH_EXPIRY),
+				"no end", withRefreshToken(termed("auth-r10", TERM_START, 0), REFRESH_EXPIRY));
+
+		assertThat(cases).allSatisfy((name, auth) -> {
+			org.mockito.Mockito.clearInvocations(delegate);
+			service.save(auth);
+			OAuth2Authorization first = savedOnce();
+			org.mockito.Mockito.clearInvocations(delegate);
+			service.save(first);
+			assertThat(savedOnce()).as(name).isSameAs(first);
+		});
 	}
 
 	private void assertNotEnriched() {

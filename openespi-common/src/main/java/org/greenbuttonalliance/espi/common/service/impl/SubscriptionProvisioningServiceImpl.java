@@ -18,6 +18,7 @@ package org.greenbuttonalliance.espi.common.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.common.enums.TokenType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
@@ -38,6 +39,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -57,6 +60,9 @@ import java.util.UUID;
 @Transactional
 @RequiredArgsConstructor
 public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisioningService {
+
+	/** The last second of year 9999 (epoch seconds): no term may start, last or end later (#415). */
+	static final long LAST_SECOND_OF_9999 = 253_402_300_799L;
 
 	private final AuthorizationRepository authorizationRepository;
 	private final ApplicationInformationRepository applicationInformationRepository;
@@ -161,6 +167,19 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 			throw new IllegalArgumentException(
 					"correlation_id is already bound to another grant");
 		}
+		// #415: a replay is the same grant, so its term must be the stored one; only the expiry may move, later
+		DateTimeInterval stored = existing.getAuthorizedPeriod();
+		DateTimeInterval sent = command.authorizedPeriod();
+		if (stored == null || !Objects.equals(stored.getStart(), sent.getStart())
+				|| !Objects.equals(stored.getDuration(), sent.getDuration())) {
+			log.warn("Back-channel provisioning refused: correlation_id={} is already bound to authorization {}"
+					+ " (termMismatch=true)", command.correlationId(), existing.getId());
+			throw new IllegalArgumentException(
+					"correlation_id is already bound to another grant");
+		}
+		// the atomic update, never a write of the loaded entity (a concurrent revoke must not be overwritten)
+		authorizationRepository.extendCustomerGrantExpiry(command.correlationId(),
+				clampToTerm(command.expiresAt(), stored).toEpochMilli());
 		UUID resourceSubscriptionId = EspiBatchUri.subscriptionId(existing.getResourceURI())
 				.map(UUID::fromString).orElse(null);
 		UUID customerSubscriptionId = existing.getSubscriptions().stream()
@@ -177,6 +196,83 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 				existing.getResourceURI(),
 				existing.getAuthorizationURI(),
 				existing.getCustomerResourceURI());
+	}
+
+	@Override
+	public boolean recordTokenRefresh(String correlationId, Instant expiresAt, Instant now) {
+		Objects.requireNonNull(expiresAt, "expiresAt");
+		Objects.requireNonNull(now, "now");
+		if (correlationId == null) {
+			return false;
+		}
+		Optional<AuthorizationEntity> found = authorizationRepository.findByCorrelationId(correlationId);
+		if (found.isEmpty()) {
+			log.debug("Token refresh not recorded: no authorization for correlation_id={}", correlationId);
+			return false;
+		}
+		AuthorizationEntity grant = found.get();
+		// one answer for every refusal (the caller learns nothing about which check failed)
+		// the status itself, never isActive() (which also asks the stored expiry, and A′ never does)
+		boolean pending = grant.isPending();
+		boolean active = AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus());
+		if (grant.getRetailCustomer() == null || !(pending || active) || !grant.insideTerm(now)) {
+			log.debug("Token refresh not recorded: authorization {} is not a live customer grant", grant.getId());
+			return false;
+		}
+		if (pending) {
+			// a refresh token exists only once the AS saved the grant's first token: the retry of activation.
+			// 0 rows when a revoke (or a concurrent activation) got there first; the update below decides.
+			authorizationRepository.activatePendingCustomerGrant(correlationId);
+		}
+		// one statement that writes only expires_in: the loaded entity is never changed, so it is never flushed
+		// over a revoke committed meanwhile (the update itself requires ACTIVE or PENDING, and a grant this path
+		// found PENDING is ACTIVE by now unless revoked)
+		return authorizationRepository.extendCustomerGrantExpiry(correlationId,
+				clampToTerm(expiresAt, grant.getAuthorizedPeriod()).toEpochMilli()) > 0;
+	}
+
+	@Override
+	public boolean activateCustomerGrant(String correlationId) {
+		if (correlationId == null) {
+			return false;
+		}
+		if (authorizationRepository.activatePendingCustomerGrant(correlationId) > 0) {
+			log.info("Customer grant activated: the AS saved its first token (correlation_id={})", correlationId);
+			return true;
+		}
+		// Not PENDING: already ACTIVE (a repeated call, or a refresh activated it first) is success; anything else
+		// (unknown, a client Authorization, revoked, expired) is the one refusal
+		boolean active = authorizationRepository.findByCorrelationId(correlationId)
+				.filter(grant -> grant.getRetailCustomer() != null
+						&& AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus()))
+				.isPresent();
+		if (!active) {
+			log.debug("Customer grant not activated: correlation_id={} names no PENDING or ACTIVE customer grant",
+					correlationId);
+		}
+		return active;
+	}
+
+	/**
+	 * Defence in depth (#415): the AS already caps a token at the term's end, so a later {@code expires_at} is
+	 * stored as the end instead. Never a refusal. No end (duration 0) clamps nothing.
+	 *
+	 * <p>A term whose end overflows or lies past any {@link Instant} is no valid term: it has no end to clamp to,
+	 * and the expiry is returned unchanged. Such a grant is never live ({@link AuthorizationEntity#insideTerm}
+	 * fails closed on it), and provisioning refuses one ({@link #validate}), so the expiry stored for it grants
+	 * nothing.</p>
+	 */
+	static Instant clampToTerm(Instant expiresAt, DateTimeInterval term) {
+		if (term == null || term.getStart() == null || term.getDuration() == null || term.getDuration() <= 0) {
+			return expiresAt;
+		}
+		Instant end;
+		try {
+			end = Instant.ofEpochSecond(Math.addExact(term.getStart(), term.getDuration()));
+		} catch (ArithmeticException | DateTimeException outOfRange) {
+			return expiresAt;
+		}
+		return expiresAt.isAfter(end) ? end : expiresAt;
 	}
 
 	private void validate(SubscriptionProvisionCommand command) {
@@ -206,6 +302,21 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		if (command.retailCustomerId() == null) {
 			throw new IllegalArgumentException("retail_customer_id is required");
 		}
+		// #415: a grant without a term fails closed everywhere, so none is provisioned; duration 0 (no end) is a term
+		DateTimeInterval period = command.authorizedPeriod();
+		if (period == null || period.getStart() == null || period.getDuration() == null
+				|| period.getStart() < 0 || period.getDuration() < 0) {
+			throw new IllegalArgumentException("authorized_period is required");
+		}
+		// No term ends after year 9999 (as the AS's GrantTerm), so start + duration never overflows anywhere, and
+		// none lasts longer than espi.xsd's UInt32 duration, so its export stays valid
+		if (period.getStart() > LAST_SECOND_OF_9999 || period.getDuration() > DateTimeInterval.MAX_DURATION_SECONDS
+				|| period.getStart() + period.getDuration() > LAST_SECOND_OF_9999) {
+			throw new IllegalArgumentException("authorized_period is out of range");
+		}
+		if (command.expiresAt() == null) {
+			throw new IllegalArgumentException("expires_at is required");
+		}
 	}
 
 	private List<UsagePointEntity> resolveUsagePoints(List<UUID> usagePointIds, RetailCustomerEntity customer) {
@@ -232,10 +343,16 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		AuthorizationEntity authorization = new AuthorizationEntity(customer, application, command.grantedScope());
 		authorization.setId(ids.authorizationId(command.correlationId()));
 		authorization.setThirdParty(command.clientId());
-		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		// #415: PENDING until the AS has saved the grant's first token (activateCustomerGrant). The AS can still refuse
+		// the token after this call, and a grant it never completed must never be live (A′: a live grant is ACTIVE
+		// and inside its term, whatever its stored expiry, so an ACTIVE orphan would stay live for its whole term).
+		authorization.setStatus(AuthorizationEntity.STATUS_PENDING);
 		authorization.setGrantType(GrantType.AUTHORIZATION_CODE);
 		authorization.setTokenType(TokenType.BEARER); // token_type is required in espi.xsd (#412)
 		authorization.setCorrelationId(command.correlationId());
+		authorization.setAuthorizedPeriod(new DateTimeInterval(
+				command.authorizedPeriod().getDuration(), command.authorizedPeriod().getStart()));
+		authorization.extendExpiry(clampToTerm(command.expiresAt(), authorization.getAuthorizedPeriod()));
 		if (includesPii) {
 			// Build the canonical ESPI Batch/RetailCustomer URI from the retail-customer id DC already
 			// holds (#160). DC owns this value end-to-end; it is never round-tripped through the AS.

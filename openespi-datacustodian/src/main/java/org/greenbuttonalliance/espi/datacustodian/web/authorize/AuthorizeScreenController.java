@@ -23,7 +23,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
+import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.handoff.HandoffNonceService;
+import org.greenbuttonalliance.espi.handoff.HandoffTerm;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
@@ -107,7 +109,7 @@ public class AuthorizeScreenController {
 		RetailCustomerEntity customer = customerOrReject(principal);
 
 		AuthorizeScreenViewModel viewModel = authorizeScreenService.buildViewModel(
-				application, outbound.grantedScope(), customer.getId(), handoffToken, locale);
+				application, outbound.grantedScope(), customer.getId(), handoffToken, locale, clock.instant());
 
 		model.addAttribute("viewModel", viewModel);
 		session.setAttribute(PENDING_HANDOFF_ATTRIBUTE + outbound.nonce(), Boolean.TRUE);
@@ -119,6 +121,7 @@ public class AuthorizeScreenController {
 						 @RequestParam("decision") String decision,
 						 @RequestParam(value = "selected_usage_point_ids", required = false) Set<UUID> selectedUsagePointIds,
 						 @RequestParam(value = "approved_pii_fbs", required = false) Set<Integer> approvedPiiFbs,
+						 @RequestParam(value = "term", required = false) String term,
 						 @AuthenticationPrincipal UserDetails principal,
 						 HttpSession session) {
 
@@ -128,6 +131,14 @@ public class AuthorizeScreenController {
 
 		RetailCustomerEntity customer = customerOrReject(principal);
 		boolean isAllow = "allow".equalsIgnoreCase(decision);
+
+		Instant now = clock.instant();
+		// On allow the customer must have chosen a term the screen offered; no other value is trusted.
+		String termWire = isAllow
+				? authorizeScreenService.offeredTerm(term, EspiScope.parse(outbound.grantedScope()), now)
+						.map(HandoffTerm::wire)
+						.orElseThrow(() -> new InvalidHandoffException("term missing or not offered"))
+				: null;
 
 		Set<UUID> selectedUps = selectedUsagePointIds != null && isAllow
 				? new HashSet<>(selectedUsagePointIds) : Set.of();
@@ -146,7 +157,6 @@ public class AuthorizeScreenController {
 				? SignedHandoff.Return.CONSENT_ALLOW
 				: SignedHandoff.Return.CONSENT_DENY;
 
-		Instant now = clock.instant();
 		SignedHandoff.Return returnPayload = SignedHandoff.Return.of(
 				outbound.correlationId(),
 				now,
@@ -155,7 +165,8 @@ public class AuthorizeScreenController {
 				String.valueOf(customer.getId()),
 				List.copyOf(selectedUps),
 				consent,
-				approvedScope);
+				approvedScope,
+				SignedHandoff.Return.CONSENT_ALLOW.equals(consent) ? termWire : null);
 
 		String returnToken = codec.encode(returnPayload);
 		String separator = outbound.returnUrl().contains("?") ? "&" : "?";

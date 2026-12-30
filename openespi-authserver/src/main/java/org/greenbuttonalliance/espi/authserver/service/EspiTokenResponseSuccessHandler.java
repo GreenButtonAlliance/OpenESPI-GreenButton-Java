@@ -21,14 +21,23 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
+import org.greenbuttonalliance.espi.authserver.backchannel.TokenIssuedBackchannelRequest;
+import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
@@ -65,14 +74,16 @@ import java.util.Map;
  *       1.1/4.0 third parties parse them from here.</li>
  * </ul>
  *
- * <p>This handler does NOT call the back-channel itself &mdash; that already happened during
- * token customization. The customizer is the single source of truth for back-channel state.</p>
+ * <p>Provisioning happened during token customization. This handler makes one back-channel call, for the code
+ * exchange of a customer grant only: {@code token-issued} (#415), which makes the grant the customizer provisioned
+ * PENDING ACTIVE, because only here is the authorization known to be saved.</p>
  */
 @Slf4j
 @RequiredArgsConstructor
 public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHandler {
 
 	private final OAuth2AuthorizationService authorizationService;
+	private final DataCustodianBackchannelClient backchannelClient;
 	private final OAuth2AccessTokenResponseHttpWriter responseWriter = new OAuth2AccessTokenResponseHttpWriter();
 
 	// ESPI 4.0 (REQ.21) surfaces only the three canonical URIs in the token response; the bare *_id
@@ -98,6 +109,11 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 		// doesn't carry them through to the response handler.
 		OAuth2Authorization authorization = authorizationService.findByToken(
 				accessToken.getTokenValue(), OAuth2TokenType.ACCESS_TOKEN);
+		if (authorization != null
+				&& AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(
+						request.getParameter(OAuth2ParameterNames.GRANT_TYPE))) {
+			activateCustomerGrant(authorization);
+		}
 		if (authorization != null) {
 			OAuth2Authorization.Token<OAuth2AccessToken> persistedToken =
 					authorization.getToken(OAuth2AccessToken.class);
@@ -133,6 +149,92 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 
 		log.debug("Token response augmented with espi keys: {}",
 				additional.keySet().stream().filter(ESPI_URI_CLAIMS::contains).toList());
+	}
+
+	/**
+	 * #415: the code exchange of a customer grant is complete. Spring Authorization Server calls this handler only
+	 * after it has saved the authorization with its tokens, so the Data Custodian may now make the grant it provisioned
+	 * PENDING (in {@link GrantBackchannelTokenCustomizer}, before the checks that can still refuse the token) ACTIVE.
+	 * A grant the AS never completed is never live there.
+	 *
+	 * <p>Removing the AS authorization is the only step here that could leave a grant live at the DC with no token
+	 * behind it, so it happens only when the DC certainly did not activate
+	 * ({@link DataCustodianBackchannelException#isNotApplied()}: a {@code 4xx}, or no connection made). When the
+	 * outcome is unknown (a read timeout or a reset after sending, a {@code 5xx}, an unexpected success status), the call
+	 * is made once more: activation is idempotent, and an ACTIVE grant answers {@code 204}.</p>
+	 *
+	 * <ul>
+	 *   <li>With a refresh token (every CMD-certified Third Party registers {@code refresh_token}), a failure never takes
+	 *       back the token: if the DC did not activate, the Third Party's reads are refused (the grant is not live)
+	 *       until its first refresh, which activates the grant ({@code token-refreshed}).</li>
+	 *   <li>With no refresh token there is no such way back. A certain refusal fails closed: the AS authorization is
+	 *       removed (its access token with it) and the exchange answers {@code server_error}; the DC's grant is not
+	 *       live. An outcome still unknown after the second call keeps the token: if the DC activated, the grant is
+	 *       live and backed by that token; if not, it stays PENDING and its reads are refused until the token
+	 *       expires.</li>
+	 * </ul>
+	 *
+	 * <p>Logged, with the DC's detail at DEBUG only.</p>
+	 *
+	 * @throws OAuth2AuthenticationException {@code server_error}, when the DC certainly did not activate the grant of an
+	 *                                       authorization with no refresh token. Thrown from this handler, it reaches
+	 *                                       Spring Authorization Server's token endpoint failure handler (the standard
+	 *                                       OAuth2 error body).
+	 */
+	private void activateCustomerGrant(OAuth2Authorization authorization) {
+		String grantedScope = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE);
+		String correlationId = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID);
+		if (grantedScope == null || grantedScope.isBlank() || correlationId == null || correlationId.isBlank()) {
+			return; // no customer grant context: nothing was provisioned
+		}
+		TokenIssuedBackchannelRequest request = new TokenIssuedBackchannelRequest(correlationId);
+		DataCustodianBackchannelException failure = tokenIssued(request, authorization);
+		if (failure != null && !failure.isNotApplied()) {
+			// Unknown outcome: the DC may have activated. Activation is idempotent, so ask once more
+			failure = tokenIssued(request, authorization);
+		}
+		if (failure == null) {
+			return;
+		}
+		boolean noRefreshToken = authorization.getRefreshToken() == null;
+		if (noRefreshToken && failure.isNotApplied()) {
+			// No refresh, so no later activation: never hand out a token whose grant can never become live
+			log.error("The Data Custodian did not activate the grant of authorization id={}, which has no refresh token;"
+					+ " removing it and refusing the exchange", authorization.getId());
+			try {
+				authorizationService.remove(authorization);
+			} catch (RuntimeException removeFailure) {
+				// The exchange is refused all the same: the token is never sent, and the DC's grant is not live
+				log.error("Could not remove authorization id={} after the failed activation", authorization.getId(),
+						removeFailure);
+			}
+			throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
+					"The Data Custodian could not activate the grant", null), failure);
+		}
+		if (noRefreshToken) {
+			log.error("DC back-channel token-issued outcome unknown for authorization id={}, which has no refresh token;"
+					+ " the token is kept: the grant is live only if the Data Custodian activated it",
+					authorization.getId());
+		} else if (failure.isGrantEnded()) {
+			log.warn("The Data Custodian has no grant to activate for authorization id={} (revoked meanwhile?)",
+					authorization.getId());
+		} else {
+			log.error("DC back-channel token-issued failed for authorization id={}; unless the Data Custodian activated"
+					+ " it, the grant stays PENDING until its first refresh", authorization.getId());
+		}
+	}
+
+	/** One {@code token-issued} call: {@code null} on success, else the failure (its detail logged at DEBUG only). */
+	private DataCustodianBackchannelException tokenIssued(TokenIssuedBackchannelRequest request,
+			OAuth2Authorization authorization) {
+		try {
+			backchannelClient.tokenIssued(request);
+			return null;
+		} catch (DataCustodianBackchannelException e) {
+			log.debug("DC back-channel token-issued failure detail for authorization id={}, correlation_id={}: {}",
+					authorization.getId(), request.correlationId(), e.getMessage());
+			return e;
+		}
 	}
 
 	/**

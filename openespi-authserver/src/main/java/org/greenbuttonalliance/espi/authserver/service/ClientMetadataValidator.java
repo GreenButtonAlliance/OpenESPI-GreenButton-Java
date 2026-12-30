@@ -211,8 +211,9 @@ public class ClientMetadataValidator {
 	}
 
 	/**
-	 * The scope rules alone (#344 review): none null or blank, and each one grantable through the client's grant
-	 * types. An administrator's update that sets the scopes is checked by this, and not by the rules for what it
+	 * The scope rules alone (#344 review): none null or blank, each one grantable through the client's grant
+	 * types, and its {@code PreferredAuthEndDate} / {@code MinAuthEndDate}, if any, each once and well formed
+	 * ({@link EspiGrantScopePolicy#dateTermsWellFormed}, #415). An administrator's update that sets the scopes is checked by this, and not by the rules for what it
 	 * leaves unchanged.
 	 *
 	 * @throws InvalidClientMetadataException if a scope breaks a rule
@@ -228,6 +229,11 @@ public class ClientMetadataValidator {
 			if (!grantable) {
 				throw metadataError("Scope " + printable(scope) + " cannot be granted to this client through its"
 						+ " grant types (" + String.join(", ", new TreeSet<>(metadata.grantTypes())) + ")");
+			}
+			// #415: a registered scope requested as it is skips the narrowing check, so its date terms are checked here
+			if (!EspiGrantScopePolicy.dateTermsWellFormed(scope)) {
+				throw metadataError("Scope " + printable(scope) + " has a PreferredAuthEndDate or MinAuthEndDate that"
+						+ " is repeated or is not epoch seconds up to the end of year 9999");
 			}
 		}
 	}

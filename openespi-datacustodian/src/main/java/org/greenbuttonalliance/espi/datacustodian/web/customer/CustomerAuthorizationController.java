@@ -23,6 +23,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.service.AuthorizationService;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerService;
+import org.greenbuttonalliance.espi.datacustodian.web.AuthorizationStatusLabel;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.security.Principal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -64,9 +66,10 @@ public class CustomerAuthorizationController {
 	@Transactional(readOnly = true)
 	public String authorizations(Principal principal, Model model) {
 		RetailCustomerEntity customer = retailCustomerService.findByUsername(principal.getName());
+		Instant now = Instant.now(); // one instant for the whole page
 		List<AuthorizationView> authorizations = customer == null ? List.of()
 				: authorizationService.findAllByRetailCustomerId(customer.getId()).stream()
-						.map(CustomerAuthorizationController::toView)
+						.map(authorization -> toView(authorization, now))
 						.toList();
 		model.addAttribute("authorizations", authorizations);
 		return "customer/authorizations";
@@ -93,23 +96,17 @@ public class CustomerAuthorizationController {
 		return "redirect:/customer/authorizations";
 	}
 
-	private static AuthorizationView toView(AuthorizationEntity a) {
-		String status;
-		if (a.isRevoked()) {
-			status = "REVOKED";
-		} else if (a.isExpired()) {
-			status = "EXPIRED";
-		} else if (a.isActive()) {
-			status = "ACTIVE";
-		} else {
-			status = "PENDING";
-		}
+	/**
+	 * The live-grant rule (#415) decides the label; the stored state and the term decide {@code terminal}
+	 * ({@link AuthorizationStatusLabel}), so a grant between refreshes stays revocable.
+	 */
+	static AuthorizationView toView(AuthorizationEntity a, Instant now) {
 		return new AuthorizationView(
 				a.getId() == null ? null : a.getId().toString(),
 				a.getThirdParty(),
 				a.getScope(),
-				status,
-				a.isRevoked() || a.isExpired());
+				AuthorizationStatusLabel.of(a, now),
+				AuthorizationStatusLabel.terminal(a, now));
 	}
 
 	/** Flat projection safe to render with OSIV disabled. {@code terminal} = cannot be revoked. */

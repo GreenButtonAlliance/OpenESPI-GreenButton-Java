@@ -37,6 +37,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -171,6 +172,77 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = {"abc", "-1", "-0", "99999999999999999999", "253402300800", "", "1e9", "+", "++1", " 1 2"})
+	@DisplayName("authorization_code (#415): a date term that is not epoch seconds up to the end of year 9999 is invalid_scope at the AS")
+	void authorizationCodeRejectsMalformedDateTerm(String value) {
+		for (String term : List.of("PreferredAuthEndDate", "MinAuthEndDate")) {
+			assertThat(EspiGrantScopePolicy.isNarrowingOf(CUSTOMER_SCOPE + ";" + term + "=" + value, CUSTOMER_SCOPE))
+					.as(term + "=" + value).isFalse();
+			assertThatThrownBy(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+					.accept(authorizationRequest(Set.of(CUSTOMER_SCOPE + ";" + term + "=" + value))))
+					.as(term + "=" + value)
+					.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class,
+							e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+		}
+	}
+
+	@Test
+	@DisplayName("authorization_code (#415): a date term without a value is invalid_scope")
+	void authorizationCodeRejectsDateTermWithoutValue() {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(CUSTOMER_SCOPE + ";PreferredAuthEndDate", CUSTOMER_SCOPE))
+				.isFalse();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;PreferredAuthEndDate=1830297600",
+			CUSTOMER_SCOPE + ";MinAuthEndDate=1798761600;minauthenddate=1798761601",
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;PREFERREDAUTHENDDATE=1830297601;MinAuthEndDate=1798761600"})
+	@DisplayName("authorization_code (#415 round 2): a scope repeating PreferredAuthEndDate or MinAuthEndDate (any case) is invalid_scope")
+	void authorizationCodeRejectsRepeatedDateTerm(String scope) {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(scope, CUSTOMER_SCOPE)).isFalse();
+		assertThatThrownBy(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+				.accept(authorizationRequest(Set.of(scope))))
+				.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=4_5_15;PreferredAuthEndDate=abc",
+			"FB=4_5_15;MinAuthEndDate=1798761600;MinAuthEndDate=1798761600"})
+	@DisplayName("authorization_code (#415 round 2): a requested scope identical to a registered one still has its date terms checked")
+	void authorizationCodeChecksDateTermsOfAnExactlyRegisteredScope(String scope) {
+		// a client registered before registration refused such a scope: the exact match must not skip the check
+		RegisteredClient client = RegisteredClient.from(CLIENT).scopes(s -> {
+			s.clear();
+			s.add(scope);
+		}).build();
+
+		assertThatThrownBy(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+				.accept(authorizationRequest(client, Set.of(scope))))
+				.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=4_5_15", "FB=4_5_15;PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600",
+			"openid"})
+	@DisplayName("dateTermsWellFormed (#415 round 2): no date term, or each at most once and well formed")
+	void dateTermsWellFormedAccepts(String scope) {
+		assertThat(EspiGrantScopePolicy.dateTermsWellFormed(scope)).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"+0001830297600", "1830297600", "0", "253402300799", " 1830297600 "})
+	@DisplayName("authorization_code (#415): a date term in epoch seconds (optional '+', leading zeros) up to the end of year 9999 is allowed")
+	void authorizationCodeAllowsWellFormedDateTerm(String value) {
+		assertThatCode(() -> EspiGrantScopePolicy.authorizationCodeValidator()
+				.accept(authorizationRequest(Set.of(CUSTOMER_SCOPE + ";PreferredAuthEndDate=" + value
+						+ ";MinAuthEndDate=" + value))))
+				.doesNotThrowAnyException();
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"FB=1_4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
 			"FB=4_5;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000", "FB=4_5",
 			"FB=35", "FB=40"}) // narrowings of the registered administrative FB=34_35 and FB=36_40
@@ -188,6 +260,27 @@ class EspiGrantScopePolicyTest {
 	@DisplayName("isNarrowingOf (#211): a subset of the Function Blocks with the same other parameters")
 	void narrowings(String candidate) {
 		assertThat(EspiGrantScopePolicy.isNarrowingOf(candidate, CUSTOMER_SCOPE)).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600",
+			CUSTOMER_SCOPE + ";preferredauthenddate=1830297600",
+			"FB=4_5;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600"})
+	@DisplayName("isNarrowingOf (#415): PreferredAuthEndDate and MinAuthEndDate may be added to a scope")
+	void dateTermsMayBeAdded(String candidate) {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(candidate, CUSTOMER_SCOPE)).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			CUSTOMER_SCOPE + ";PreferredAuthEndDate=1830297600;Extra=1",
+			CUSTOMER_SCOPE + ";AuthEndDate=1830297600",
+			"FB=1_4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600",
+			"FB=4_5;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600"})
+	@DisplayName("isNarrowingOf (#415): the date terms do not excuse any other added Function Block or changed parameter")
+	void dateTermsDoNotExcuseOtherChanges(String candidate) {
+		assertThat(EspiGrantScopePolicy.isNarrowingOf(candidate, CUSTOMER_SCOPE)).isFalse();
 	}
 
 	@ParameterizedTest

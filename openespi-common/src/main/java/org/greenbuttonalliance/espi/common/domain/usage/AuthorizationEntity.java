@@ -345,6 +345,69 @@ public class AuthorizationEntity extends IdentifiedObject implements Persistable
     }
 
     /**
+     * Whether {@code now} lies inside the customer-chosen grant term ({@code authorizedPeriod}, epoch seconds).
+     *
+     * <p>A duration of {@code 0} means no end (espi.xsd: duration 0 = infinite). A null period, start or
+     * duration means no term was recorded and fails closed (false): "no end" is not "no term". So does a term
+     * whose end ({@code start + duration}) overflows a {@code long}: it is never read as a wrapped end.
+     *
+     * @param now the instant to test
+     * @return true if now is at or after the start and before the end (or the term has no end)
+     */
+    public boolean insideTerm(Instant now) {
+        if (authorizedPeriod == null || authorizedPeriod.getStart() == null || authorizedPeriod.getDuration() == null) {
+            return false;
+        }
+        long start = authorizedPeriod.getStart();
+        long duration = authorizedPeriod.getDuration();
+        long nowSeconds = now.getEpochSecond();
+        if (nowSeconds < start) {
+            return false;
+        }
+        if (duration == 0) {
+            return true;
+        }
+        try {
+            return nowSeconds < Math.addExact(start, duration);
+        } catch (ArithmeticException overflow) {
+            return false;
+        }
+    }
+
+    /**
+     * The one live-grant rule for a customer grant (#415): ACTIVE and inside its chosen term ({@link #insideTerm}:
+     * duration 0 = no end; no term = not live). Used by the Bulk members, the ESPI status code, the portal labels,
+     * row-level access and the token-refresh back-channel.
+     *
+     * <p>The access-token expiry ({@code expiresIn}) never decides it (owner ruling A′, 2026-12-29): per RFC 6749
+     * §1.5 and OAuth 2.1 §4.3, an expired access token with a valid refresh token is still a live grant, and the
+     * AS keeps a customer grant's refresh token for its whole term. {@code expiresIn} is informational only (still
+     * stored, refreshed and exported as {@code expires_at}). A client access token's Authorization (no
+     * RetailCustomer, no term) is not judged by this rule: see {@link #isActive}.</p>
+     *
+     * @param now the instant to test
+     * @return true if the customer grant allows access at {@code now}
+     */
+    public boolean isLiveCustomerGrant(Instant now) {
+        return STATUS_ACTIVE.equals(status) && insideTerm(now);
+    }
+
+    /**
+     * Moves the access-token expiry later, never earlier.
+     *
+     * @param expiresAt the new expiry
+     * @return true if the stored expiry changed
+     */
+    public boolean extendExpiry(Instant expiresAt) {
+        long candidate = expiresAt.toEpochMilli();
+        if (expiresIn == null || candidate > expiresIn) {
+            expiresIn = candidate;
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * Checks if this authorization has expired.
      * 
      * @return true if expired, false otherwise

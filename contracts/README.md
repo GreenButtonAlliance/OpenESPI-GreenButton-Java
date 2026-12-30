@@ -92,6 +92,48 @@ Subscription(s) (`POST {dc}/internal/backchannel/v1/client-authorizations`, HTTP
 - **Provider** (DC `ClientAuthorizationProvisioningController`) — `BackchannelWireContractTest`.
 - **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`.
 
+### AS → DC back-channel token refreshed (JSON)
+
+Each refresh of a customer grant tells the Data Custodian the expiry of the new access token
+(`POST {dc}/internal/backchannel/v1/authorizations/token-refreshed`, HTTP Basic, `204 No Content`
+on success; #415). A `404` means the DC no longer has the grant: the AS answers the refresh with
+`invalid_grant`. Any other failure is `server_error`. An implementation contract, not part of the
+ESPI standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-token-refreshed-request.json` | AS → DC request | AS consumer / DC provider |
+
+- Request fields: `correlation_id` (the grant's, from which the DC derived its Authorization id),
+  `expires_at` (ISO-8601 instant: the new access token's expiry, already capped at the term end).
+- **Consumer** (AS `DataCustodianBackchannelClient#tokenRefreshed`) — `DataCustodianBackchannelClientTest`.
+- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
+
+The DC stores a customer grant it provisions as PENDING, never live: the AS can still refuse the
+token after provisioning. Once the AS has saved the grant's first token, it tells the DC
+(`POST {dc}/internal/backchannel/v1/authorizations/token-issued`, HTTP Basic, `204 No Content`
+on success; #415), which makes the grant ACTIVE. A `404` means the DC has no PENDING or ACTIVE
+grant for it (revoked meanwhile). The AS reads a `4xx`, or a connection never made, as "not
+activated"; any other failure (a read timeout or a reset after sending, a `5xx`, a success status
+other than `204`) leaves the outcome unknown, and the AS asks once more (activation is idempotent:
+an ACTIVE grant answers `204`). A failure does not take back the token when the authorization has a
+refresh token: unless the DC activated it, the grant stays PENDING until its first refresh, which
+activates it. Without a refresh token, the AS removes the authorization and answers the exchange
+`server_error` only when the DC appears certainly not to have activated; an outcome still unknown
+keeps the token. Known gap, deferred to #429 (PR #433 round 6): a retry after an unknown first
+call that fails with a refused connection, another 4xx, or a proxy's 404 still removes the
+authorization, which can leave a grant ACTIVE with no token; #429's compensating revoke closes it.
+A 404 is read from its status alone, not the DC's fixed body. An implementation contract, not
+part of the ESPI standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-token-issued-request.json` | AS → DC request | AS consumer / DC provider |
+
+- Request field: `correlation_id` (the grant's).
+- **Consumer** (AS `DataCustodianBackchannelClient#tokenIssued`) — `DataCustodianBackchannelClientTest`.
+- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
+
 ### DC → TP notification (BatchList, XML)
 
 When new/updated data is available, the Data Custodian POSTs an ESPI `BatchList` document to

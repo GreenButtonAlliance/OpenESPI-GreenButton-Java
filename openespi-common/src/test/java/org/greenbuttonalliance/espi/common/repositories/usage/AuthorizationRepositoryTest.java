@@ -691,6 +691,134 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
     }
 
     @Nested
+    @DisplayName("extendCustomerGrantExpiry (#415)")
+    class ExtendCustomerGrantExpiryTest {
+
+        private AuthorizationEntity storedGrant(String correlationId, boolean withCustomer, long expiresIn) {
+            AuthorizationEntity auth = createValidAuthorization();
+            auth.setCorrelationId(correlationId);
+            auth.setExpiresIn(expiresIn);
+            if (withCustomer) {
+                RetailCustomerEntity customer = TestDataBuilders.createValidRetailCustomer();
+                customer.setUsername("x" + Math.abs(correlationId.hashCode() % 1_000_000) + "@e.com");
+                auth.setRetailCustomer(retailCustomerRepository.save(customer));
+            }
+            authorizationRepository.save(auth);
+            flushAndClear();
+            return auth;
+        }
+
+        @Test
+        void aLaterExpiryIsStoredAndNothingElseChanges() {
+            AuthorizationEntity grant = storedGrant("extend-later", true, 1_000L);
+
+            int updated = authorizationRepository.extendCustomerGrantExpiry("extend-later", 2_000L);
+            flushAndClear();
+
+            assertThat(updated).isEqualTo(1);
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(2_000L, AuthorizationEntity::getExpiresIn)
+                    .returns(AuthorizationEntity.STATUS_ACTIVE, AuthorizationEntity::getStatus)
+                    .returns(grant.getAccessToken(), AuthorizationEntity::getAccessToken);
+        }
+
+        @Test
+        void anEarlierExpiryNeverOverwritesALaterOneButTheGrantStillCounts() {
+            AuthorizationEntity grant = storedGrant("extend-earlier", true, 5_000L);
+
+            int updated = authorizationRepository.extendCustomerGrantExpiry("extend-earlier", 2_000L);
+            flushAndClear();
+
+            assertThat(updated).isEqualTo(1);
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(5_000L, AuthorizationEntity::getExpiresIn);
+        }
+
+        @Test
+        void aRevokedStatusSetInTheDatabaseIsNotRevertedAndTheExpiryIsNotMoved() {
+            AuthorizationEntity grant = storedGrant("extend-revoked", true, 1_000L);
+            entityManager.getEntityManager().createNativeQuery(
+                    "UPDATE authorizations SET status = 'REVOKED' WHERE id = :id")
+                    .setParameter("id", grant.getId()).executeUpdate();
+            flushAndClear();
+
+            int updated = authorizationRepository.extendCustomerGrantExpiry("extend-revoked", 2_000L);
+            flushAndClear();
+
+            assertThat(updated).isZero();
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity::getStatus)
+                    .returns(1_000L, AuthorizationEntity::getExpiresIn);
+        }
+
+        @Test
+        void aClientAuthorizationWithNoRetailCustomerAndAnUnknownCorrelationIdAreNotTouched() {
+            AuthorizationEntity client = storedGrant("extend-client", false, 1_000L);
+
+            assertThat(authorizationRepository.extendCustomerGrantExpiry("extend-client", 2_000L)).isZero();
+            assertThat(authorizationRepository.extendCustomerGrantExpiry("extend-unknown", 2_000L)).isZero();
+            flushAndClear();
+            assertThat(authorizationRepository.findById(client.getId())).isPresent().get()
+                    .returns(1_000L, AuthorizationEntity::getExpiresIn);
+        }
+
+        @Test
+        void aPendingGrantsExpiryMovesAndItStaysPending() {
+            AuthorizationEntity grant = storedGrant("extend-pending", true, 1_000L);
+            setStatusInTheDatabase(grant, AuthorizationEntity.STATUS_PENDING);
+
+            int updated = authorizationRepository.extendCustomerGrantExpiry("extend-pending", 2_000L);
+            flushAndClear();
+
+            assertThat(updated).isEqualTo(1);
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(2_000L, AuthorizationEntity::getExpiresIn)
+                    .returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus);
+        }
+
+        private void setStatusInTheDatabase(AuthorizationEntity grant, String status) {
+            entityManager.getEntityManager().createNativeQuery(
+                    "UPDATE authorizations SET status = :status WHERE id = :id")
+                    .setParameter("status", status)
+                    .setParameter("id", grant.getId()).executeUpdate();
+            flushAndClear();
+        }
+
+        @Test
+        void activationMakesAPendingCustomerGrantActiveAndChangesNothingElse() {
+            AuthorizationEntity grant = storedGrant("activate-pending", true, 1_000L);
+            setStatusInTheDatabase(grant, AuthorizationEntity.STATUS_PENDING);
+
+            int updated = authorizationRepository.activatePendingCustomerGrant("activate-pending");
+            flushAndClear();
+
+            assertThat(updated).isEqualTo(1);
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_ACTIVE, AuthorizationEntity::getStatus)
+                    .returns(1_000L, AuthorizationEntity::getExpiresIn);
+        }
+
+        @Test
+        void activationNeverRevivesARevokedGrantNorTouchesAnActiveOneAClientOneOrAnUnknownId() {
+            AuthorizationEntity revoked = storedGrant("activate-revoked", true, 1_000L);
+            setStatusInTheDatabase(revoked, AuthorizationEntity.STATUS_REVOKED);
+            storedGrant("activate-active", true, 1_000L);
+            AuthorizationEntity client = storedGrant("activate-client", false, 1_000L);
+            setStatusInTheDatabase(client, AuthorizationEntity.STATUS_PENDING);
+
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-revoked")).isZero();
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-active")).isZero();
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-client")).isZero();
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-unknown")).isZero();
+            flushAndClear();
+            assertThat(authorizationRepository.findById(revoked.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity::getStatus);
+            assertThat(authorizationRepository.findById(client.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus);
+        }
+    }
+
+    @Nested
     @DisplayName("Entity Validation")
     class ValidationTest {
 

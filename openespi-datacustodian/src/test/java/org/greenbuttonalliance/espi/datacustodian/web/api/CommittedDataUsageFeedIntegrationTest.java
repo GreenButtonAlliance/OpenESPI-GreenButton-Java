@@ -141,6 +141,8 @@ class CommittedDataUsageFeedIntegrationTest {
 			AuthorizationEntity authorization = TestIds.withUniqueId(new AuthorizationEntity());
 			authorization.setAccessToken("token-committed-01");
 			authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+			// A one-year term that began yesterday: the DC refuses a customer token outside its grant's term (#415)
+			authorization.setAuthorizedPeriod(new DateTimeInterval(365 * DAY, Instant.now().getEpochSecond() - DAY));
 			authorization = authorizationRepository.save(authorization);
 			authorizationId = authorization.getId();
 

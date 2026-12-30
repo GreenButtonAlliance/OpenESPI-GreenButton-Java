@@ -278,6 +278,105 @@ class AuthorizeContinueControllerTest {
 		}
 
 		@Test
+		@DisplayName("#415: the customer's term is kept on the grant context")
+		void theTermIsKeptOnTheContext() throws Exception {
+			String cid = "corr-term-1";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", ESPI_SCOPE);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, ESPI_SCOPE, List.of(), PRINCIPAL, "no-end"))))
+					.andExpect(status().is3xxRedirection());
+
+			assertThat(grantContextSessionStore.peek(session, cid)).extracting(GrantContext::term).isEqualTo("no-end");
+		}
+
+		@Test
+		@DisplayName("#415: a requested scope with PreferredAuthEndDate and MinAuthEndDate is approved as it is")
+		void dateTermsInTheRequestedScopeStillNarrow() throws Exception {
+			String cid = "corr-term-2";
+			String withDates = ESPI_SCOPE + ";PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", withDates);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, withDates, List.of()))))
+					.andExpect(status().is3xxRedirection());
+
+			assertThat(grantContextSessionStore.peek(session, cid)).extracting(GrantContext::approvedScope)
+					.isEqualTo(withDates);
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {
+				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;MinAuthEndDate=1798761600",
+				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;PreferredAuthEndDate=1830297601;MinAuthEndDate=1798761600",
+				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000;PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600;MinAuthEndDate=1"})
+		@DisplayName("#415: an approved scope that drops, alters or adds a date term is the fixed 400, nothing kept")
+		void changedDateTermsAre400(String approved) throws Exception {
+			String cid = "corr-term-4";
+			String requested = ESPI_SCOPE + ";PreferredAuthEndDate=1830297600;MinAuthEndDate=1798761600";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", requested);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, approved, List.of()))))
+					.andExpect(status().isBadRequest())
+					.andExpect(view().name("error/400"));
+
+			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
+		}
+
+		@Test
+		@DisplayName("#415: signed and zero-padded date terms the DC repeats as sent pass the narrowing check")
+		void signedAndPaddedDateTermsRoundTrip() throws Exception {
+			String cid = "corr-term-6";
+			String dates = ";PreferredAuthEndDate=+0001830297600;MinAuthEndDate=01798761600";
+			String requested = ESPI_SCOPE + dates;
+			// What the DC's AuthorizeScreenService.computeApprovedScope returns when the customer narrows it.
+			String approved = "FB=4_5;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000" + dates;
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", requested);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, approved, List.of()))))
+					.andExpect(status().is3xxRedirection());
+
+			assertThat(grantContextSessionStore.peek(session, cid)).extracting(GrantContext::approvedScope)
+					.isEqualTo(approved);
+		}
+
+		@Test
+		@DisplayName("#415: date terms in the request are compared case-insensitively on the key")
+		void dateTermsCompareLoosely() throws Exception {
+			String cid = "corr-term-5";
+			String requested = ESPI_SCOPE + ";PreferredAuthEndDate=1830297600";
+			String approved = ESPI_SCOPE + ";preferredauthenddate=1830297600";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", requested);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, approved, List.of()))))
+					.andExpect(status().is3xxRedirection());
+		}
+
+		@Test
+		@DisplayName("#415: a term that overflows is the fixed 400, nothing kept")
+		void aTermThatCannotBecomeAnEndIs400() throws Exception {
+			String term = "P999999999Y";
+			String cid = "corr-term-3";
+			delegationStateService.save(cid, "tp-1", "https://tp.example/cb", "tp-state-1", ESPI_SCOPE);
+			when(registeredClientRepository.findByClientId("tp-1")).thenReturn(client(ESPI_SCOPE));
+
+			mockMvc.perform(get("/oauth2/authorize/continue").session(session)
+							.param("handoff", codec.encode(allowReturn(cid, ESPI_SCOPE, List.of(), PRINCIPAL, term))))
+					.andExpect(status().isBadRequest())
+					.andExpect(view().name("error/400"));
+
+			assertThat(grantContextSessionStore.peek(session, cid)).isNull();
+		}
+
+		@Test
 		@DisplayName("#305 review: an allow for a delegation without redirect_uri is a 400, nothing kept")
 		void allowWithoutRedirectUriIs400() throws Exception {
 			String cid = "corr-allow-no-uri";
@@ -484,7 +583,7 @@ class AuthorizeContinueControllerTest {
 			SignedHandoff.Return expired = SignedHandoff.Return.of(
 					"corr-expired", past.minusSeconds(600), past, "nonce-x",
 					"42", List.of(),
-					SignedHandoff.Return.CONSENT_ALLOW, "FB_1");
+					SignedHandoff.Return.CONSENT_ALLOW, "FB_1", "P1Y");
 			String token = codec.encode(expired);
 
 			mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", token))
@@ -579,6 +678,11 @@ class AuthorizeContinueControllerTest {
 
 	private static SignedHandoff.Return allowReturn(String cid, String approvedScope, List<UUID> usagePoints,
 													String principal) {
+		return allowReturn(cid, approvedScope, usagePoints, principal, "P1Y");
+	}
+
+	private static SignedHandoff.Return allowReturn(String cid, String approvedScope, List<UUID> usagePoints,
+													String principal, String term) {
 		Instant now = Instant.now();
 		return SignedHandoff.Return.of(
 				cid, now, now.plusSeconds(120),
@@ -586,7 +690,8 @@ class AuthorizeContinueControllerTest {
 				principal,
 				usagePoints,
 				SignedHandoff.Return.CONSENT_ALLOW,
-				approvedScope);
+				approvedScope,
+				term);
 	}
 
 	private static SignedHandoff.Return denyReturn(String cid) {
@@ -597,6 +702,7 @@ class AuthorizeContinueControllerTest {
 				PRINCIPAL,
 				List.of(),
 				SignedHandoff.Return.CONSENT_DENY,
+				null,
 				null);
 	}
 }

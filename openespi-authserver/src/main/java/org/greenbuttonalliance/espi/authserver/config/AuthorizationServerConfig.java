@@ -474,9 +474,14 @@ public class AuthorizationServerConfig {
         // OAuth2Authorization's access-token claims. EspiTokenResponseSuccessHandler looks them up
         // by the token value at response time and writes them as additionalParameters. Falls back
         // to default behavior when no ESPI URI claims are present (e.g. admin client_credentials).
+        org.springframework.context.ApplicationContext handlerContext =
+                http.getSharedObject(org.springframework.context.ApplicationContext.class);
         OAuth2AuthorizationService authorizationServiceForHandler =
-                http.getSharedObject(org.springframework.context.ApplicationContext.class)
-                        .getBean(OAuth2AuthorizationService.class);
+                handlerContext.getBean(OAuth2AuthorizationService.class);
+        // #415: the handler also activates a customer grant at the DC once its code exchange has been saved
+        org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient backchannelForHandler =
+                handlerContext.getBean(
+                        org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient.class);
         authorizationServerConfigurer.tokenEndpoint(tokenEndpoint -> tokenEndpoint
                 // #251: client_credentials never yields an ESPI customer data (FB) scope.
                 .authenticationProviders(providers -> providers.forEach(provider -> {
@@ -489,7 +494,7 @@ public class AuthorizationServerConfig {
                 }))
                 .accessTokenResponseHandler(
                         new org.greenbuttonalliance.espi.authserver.service
-                                .EspiTokenResponseSuccessHandler(authorizationServiceForHandler)));
+                                .EspiTokenResponseSuccessHandler(authorizationServiceForHandler, backchannelForHandler)));
 
         // #225: a client the token, introspection or revocation endpoint cannot authenticate gets 401
         // invalid_client with a Basic challenge (RFC 6749 §5.2), whether it sent no credentials or wrong ones.

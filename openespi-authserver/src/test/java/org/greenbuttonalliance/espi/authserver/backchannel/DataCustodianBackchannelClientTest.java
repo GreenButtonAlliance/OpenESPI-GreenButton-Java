@@ -23,6 +23,9 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -104,7 +107,8 @@ class DataCustodianBackchannelClientTest {
 				.andExpect(method(org.springframework.http.HttpMethod.POST))
 				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
 				// AS consumer must emit exactly the shared request contract.
-				.andExpect(content().json(readContract("backchannel-subscription-request.json")))
+				// STRICT (#415): authorized_period and expires_at are part of the pinned contract.
+				.andExpect(content().json(readContract("backchannel-subscription-request.json"), JsonCompareMode.STRICT))
 				.andRespond(withStatus(HttpStatus.CREATED)
 						.contentType(MediaType.APPLICATION_JSON)
 						// ...and correctly parse the shared response contract.
@@ -113,7 +117,9 @@ class DataCustodianBackchannelClientTest {
 		BackchannelResponse response = client.provision(new BackchannelRequest(
 				"corr-7f3a1c20", "third_party",
 				"FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
-				RETAIL_CUSTOMER_ID, List.of(UP_1)));
+				RETAIL_CUSTOMER_ID, List.of(UP_1),
+				new BackchannelRequest.AuthorizedPeriod(1_801_476_000L, 31_536_000L),
+				Instant.parse("2027-02-01T11:00:00Z")));
 
 		assertThat(response)
 				.extracting(BackchannelResponse::authorizationId,
@@ -141,7 +147,7 @@ class DataCustodianBackchannelClientTest {
 								"""));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "", RETAIL_CUSTOMER_ID, List.of())))
+				new BackchannelRequest("c", "tp", "", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("400")
 				.hasMessageContaining("granted_scope is missing");
@@ -156,7 +162,7 @@ class DataCustodianBackchannelClientTest {
 						.body("{\"error\":\"internal\"}"));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("500");
 	}
@@ -168,7 +174,7 @@ class DataCustodianBackchannelClientTest {
 				.andRespond(withRawStatus(418).body("no coffee"));
 
 		assertThatThrownBy(() -> client.provision(
-				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of())))
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("418");
 	}
@@ -307,6 +313,182 @@ class DataCustodianBackchannelClientTest {
 		assertThatThrownBy(() -> client.provisionClient(clientAuthorizationRequest()))
 				.isInstanceOf(DataCustodianBackchannelException.class)
 				.hasMessageContaining("empty response body");
+	}
+
+	// --- POST /internal/backchannel/v1/authorizations/token-refreshed (#415) ---------------------------------------
+
+	private static final String TOKEN_REFRESHED_URL =
+			"http://dc.example/internal/backchannel/v1/authorizations/token-refreshed";
+
+	private static TokenRefreshedBackchannelRequest tokenRefreshedRequest() {
+		return new TokenRefreshedBackchannelRequest("corr-7f3a1c20", Instant.parse("2027-02-01T11:00:00Z"));
+	}
+
+	@Test
+	@DisplayName("token-refreshed: posts exactly the pinned request JSON and accepts 204 No Content")
+	void tokenRefreshedWireContract() throws Exception {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(readContract("backchannel-token-refreshed-request.json"), JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+		client.tokenRefreshed(tokenRefreshedRequest());
+
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-refreshed: a 404 means the grant has ended at the DC (isGrantEnded)")
+	void tokenRefreshedNotFoundIsGrantEnded() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isTrue())
+				.hasMessageContaining("404");
+	}
+
+	@Test
+	@DisplayName("a 404 to the subscriptions call is a failure, not an ended grant (only token-refreshed reads 404 that way)")
+	void provisionNotFoundIsNotGrantEnded() {
+		server.expect(requestTo("http://dc.example/internal/backchannel/v1/subscriptions"))
+				.andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+		assertThatThrownBy(() -> client.provision(
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("404");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: 400, 409 and 500 are failures, not an ended grant")
+	void tokenRefreshedOtherErrorsAreNotGrantEnded() {
+		for (HttpStatus status : List.of(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT, HttpStatus.INTERNAL_SERVER_ERROR)) {
+			server.expect(requestTo(TOKEN_REFRESHED_URL)).andRespond(withStatus(status));
+		}
+
+		for (String code : List.of("400", "409", "500")) {
+			assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+					.as(code)
+					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+							e -> assertThat(e.isGrantEnded()).isFalse())
+					.hasMessageContaining(code);
+		}
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-refreshed: a 2xx other than 204 is a failure (the contract is 204)")
+	void tokenRefreshedOtherSuccessStatusIsFailure() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("200");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: an I/O failure is a failure, not an ended grant")
+	void tokenRefreshedTransportFailure() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(request -> {
+					throw new IOException("connection reset");
+				});
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("transport failure");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: the request's toString leaves the correlation id out")
+	void tokenRefreshedRequestToStringHidesCorrelationId() {
+		assertThat(tokenRefreshedRequest().toString()).doesNotContain("corr-7f3a1c20");
+	}
+
+	private static final String TOKEN_ISSUED_URL =
+			"http://dc.example/internal/backchannel/v1/authorizations/token-issued";
+
+	@Test
+	@DisplayName("token-issued: posts exactly the pinned request JSON and accepts 204 No Content")
+	void tokenIssuedWireContract() throws Exception {
+		server.expect(requestTo(TOKEN_ISSUED_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(readContract("backchannel-token-issued-request.json"), JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+		client.tokenIssued(new TokenIssuedBackchannelRequest("corr-7f3a1c20"));
+
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-issued: a 404 is grant-ended; 500 and a 2xx other than 204 are failures")
+	void tokenIssuedFailures() {
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+		server.expect(requestTo(TOKEN_ISSUED_URL))
+				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
+		TokenIssuedBackchannelRequest request = new TokenIssuedBackchannelRequest("corr-7f3a1c20");
+
+		assertThatThrownBy(() -> client.tokenIssued(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isTrue());
+		assertThatThrownBy(() -> client.tokenIssued(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("500");
+		assertThatThrownBy(() -> client.tokenIssued(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("200");
+		assertThat(request.toString()).doesNotContain("corr-7f3a1c20");
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-issued: only a 4xx or a connection never made is not applied; 5xx, unexpected 2xx and a timeout or reset after sending are unknown")
+	void tokenIssuedNotAppliedOnlyWhenCertain() {
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new ConnectException("Connection refused");
+		});
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new UnknownHostException("dc.example");
+		});
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+		server.expect(requestTo(TOKEN_ISSUED_URL))
+				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new SocketTimeoutException("Read timed out");
+		});
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new IOException("connection reset");
+		});
+		TokenIssuedBackchannelRequest request = new TokenIssuedBackchannelRequest("corr-7f3a1c20");
+
+		for (String certain : List.of("404", "400", "401", "refused", "unknown host")) {
+			assertThatThrownBy(() -> client.tokenIssued(request)).as(certain)
+					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+							e -> assertThat(e.isNotApplied()).isTrue());
+		}
+		for (String unknown : List.of("500", "502", "504", "200", "read timeout", "reset")) {
+			assertThatThrownBy(() -> client.tokenIssued(request)).as(unknown)
+					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+							e -> assertThat(e.isNotApplied()).isFalse());
+		}
+		server.verify();
 	}
 
 	/** Reads a shared wire-contract fixture from the repo-root {@code contracts/} directory. */

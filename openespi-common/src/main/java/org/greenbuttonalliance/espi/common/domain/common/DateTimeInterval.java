@@ -52,6 +52,9 @@ import jakarta.persistence.Embeddable;
 @EqualsAndHashCode
 public class DateTimeInterval {
 
+	/** The largest {@code duration} espi.xsd allows (UInt32), in seconds: about 136 years (#415). */
+	public static final long MAX_DURATION_SECONDS = 4_294_967_295L;
+
 	/**
 	 * Duration of the interval, in seconds.
 	 *

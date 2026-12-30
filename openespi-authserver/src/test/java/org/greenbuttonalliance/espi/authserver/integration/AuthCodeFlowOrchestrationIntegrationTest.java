@@ -19,6 +19,8 @@ package org.greenbuttonalliance.espi.authserver.integration;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
+import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegationStateService;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
@@ -48,6 +50,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -153,7 +156,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				CUSTOMER_ID,
 				List.of(selectedUsagePoint),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				SCOPE));
+				SCOPE,
+				"P1Y"));
 
 		// 1) Return from DC: /oauth2/authorize/continue -> 302 to /oauth2/authorize. Keep the session.
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
@@ -261,7 +265,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				CUSTOMER_ID,
 				List.of(UUID.randomUUID()),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				narrowed));
+				narrowed,
+				"P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
@@ -337,6 +342,43 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 	}
 
 	@Test
+	@DisplayName("refresh_token grant (#415): the DC no longer has the grant (404) -> 400 invalid_grant, no token")
+	void refreshOfAGrantEndedAtTheDcIsInvalidGrant() throws Exception {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		String clientId = "pr-415-tp-" + suffix;
+		String clientSecret = "pr-415-secret-" + suffix;
+		String correlationId = "corr-415-" + suffix;
+		registerClient(clientId, clientSecret);
+		delegationStateService.save(correlationId, clientId, REDIRECT_URI, "tp-state-" + suffix, SCOPE);
+		UUID authorizationId = UUID.randomUUID();
+		UUID resourceSubscriptionId = UUID.randomUUID();
+		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(authorizationId,
+				resourceSubscriptionId, null, "https://dc.example/Batch/Subscription/" + resourceSubscriptionId,
+				"https://dc.example/Authorization/" + authorizationId, null));
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: ", true))
+				.when(backchannelClient).tokenRefreshed(any());
+
+		String code = obtainAuthorizationCode(correlationId, UUID.randomUUID());
+		MvcResult tokenResult = mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "authorization_code")
+						.param("code", code)
+						.param("redirect_uri", REDIRECT_URI))
+				.andExpect(status().isOk())
+				.andReturn();
+		String refreshToken = com.jayway.jsonpath.JsonPath.read(
+				tokenResult.getResponse().getContentAsString(), "$.refresh_token");
+
+		mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refreshToken))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("invalid_grant"))
+				.andExpect(jsonPath("$.access_token").doesNotExist());
+	}
+
+	@Test
 	@DisplayName("refresh_token grant (#202): no re-provisioning, refreshed response carries the SAME URIs")
 	void refreshDoesNotReprovisionAndKeepsUris() throws Exception {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -391,6 +433,13 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		// Exactly one back-channel provision for the whole grant: the refresh must not create another
 		// ESPI Authorization/Subscription at the Data Custodian.
 		verify(backchannelClient, times(1)).provision(any());
+		// #415: the refresh told the DC the new access token's expiry, for this grant.
+		ArgumentCaptor<TokenRefreshedBackchannelRequest> refreshed =
+				ArgumentCaptor.forClass(TokenRefreshedBackchannelRequest.class);
+		verify(backchannelClient, times(1)).tokenRefreshed(refreshed.capture());
+		assertThat(refreshed.getValue())
+				.satisfies(sent -> assertThat(sent.correlationId()).isEqualTo(correlationId))
+				.satisfies(sent -> assertThat(sent.expiresAt()).isAfter(Instant.now()));
 
 		// Introspection of the refreshed token stays consistent with the refresh response.
 		mockMvc.perform(post("/oauth2/introspect")
@@ -499,7 +548,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		Instant now = Instant.now();
 		String handoff = codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""), CUSTOMER_ID, List.of(UUID.randomUUID()),
-				SignedHandoff.Return.CONSENT_ALLOW, SCOPE));
+				SignedHandoff.Return.CONSENT_ALLOW, SCOPE, "P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
@@ -653,7 +702,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		Instant now = Instant.now();
 		String handoff = codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""), CUSTOMER_ID, List.of(UUID.randomUUID()),
-				SignedHandoff.Return.CONSENT_ALLOW, SCOPE));
+				SignedHandoff.Return.CONSENT_ALLOW, SCOPE, "P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
@@ -891,7 +940,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		Instant now = Instant.now();
 		return codec.encode(SignedHandoff.Return.of(correlationId, now, now.plusSeconds(300),
 				UUID.randomUUID().toString().replace("-", ""), CUSTOMER_ID, List.of(usagePoint),
-				SignedHandoff.Return.CONSENT_ALLOW, approvedScope));
+				SignedHandoff.Return.CONSENT_ALLOW, approvedScope, "P1Y"));
 	}
 
 	/** Follows a /continue replay in {@code session}; returns where it redirects. */
@@ -933,7 +982,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				CUSTOMER_ID,
 				List.of(selectedUsagePoint),
 				SignedHandoff.Return.CONSENT_ALLOW,
-				SCOPE));
+				SCOPE,
+				"P1Y"));
 		MvcResult continueResult = mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", handoff))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();

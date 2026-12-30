@@ -19,6 +19,7 @@ package org.greenbuttonalliance.espi.authserver.backchannel;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,6 +30,11 @@ import java.util.UUID;
  * here (rather than reusing the DC record) to preserve the long-standing
  * authserver-independent-of-common invariant &mdash; the AS does not depend on {@code
  * openespi-common} (which holds DC's domain).</p>
+ *
+ * <p>#415: {@code authorized_period} is the customer's term as the AS converted it ({@code start} epoch seconds,
+ * {@code duration} seconds, {@code 0} = no end); {@code expires_at} is the first access token's expiry, already
+ * capped at the term end, as an ISO-8601 instant (as {@link ClientAuthorizationBackchannelRequest}). The DC never
+ * converts a term itself.</p>
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record BackchannelRequest(
@@ -36,6 +42,19 @@ public record BackchannelRequest(
 		@JsonProperty("client_id") String clientId,
 		@JsonProperty("granted_scope") String grantedScope,
 		@JsonProperty("retail_customer_id") String retailCustomerId,
-		@JsonProperty("selected_usage_point_ids") List<UUID> selectedUsagePointIds
+		@JsonProperty("selected_usage_point_ids") List<UUID> selectedUsagePointIds,
+		@JsonProperty("authorized_period") AuthorizedPeriod authorizedPeriod,
+		@JsonProperty("expires_at") Instant expiresAt
 ) {
+
+	/**
+	 * The espi.xsd {@code authorizedPeriod} of the grant: when it began and how long it lasts.
+	 *
+	 * @param start    epoch seconds
+	 * @param duration seconds; {@code 0} = no end (never "no term", which is no {@code authorized_period} at all)
+	 */
+	public record AuthorizedPeriod(
+			@JsonProperty("start") long start,
+			@JsonProperty("duration") long duration) {
+	}
 }

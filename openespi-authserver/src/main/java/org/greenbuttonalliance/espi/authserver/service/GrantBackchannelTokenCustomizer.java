@@ -24,8 +24,10 @@ import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBa
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
+import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -34,6 +36,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenClaimsContext;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenClaimsSet;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.stereotype.Service;
 
@@ -55,7 +58,8 @@ import java.util.UUID;
  * ({@code FB=34_35}, {@code FB=66_67}, {@code FB=34_35_66_67}) records a new DC Authorization and Bulk
  * Subscription(s) per token (#202), and any other {@code client_credentials} token is left untouched;
  * a {@code refresh_token} grant continues the same ESPI Authorization, so its new access token
- * inherits the URI claims of the token it replaces (no second back-channel call, #202). The {@link
+ * inherits the URI claims of the token it replaces (no second provisioning call, #202), after a customer grant's
+ * refresh has told the DC the new expiry ({@link DataCustodianBackchannelClient#tokenRefreshed}, #415). The {@link
  * OAuth2TokenClaimsContext} provides read access to the {@link OAuth2Authorization} that was
  * persisted at code-issue time &mdash; including the grant-context attributes
  * {@link GrantContextEnrichingAuthorizationService} wrote there (C4.1).
@@ -67,6 +71,11 @@ import java.util.UUID;
  *   <li>If an {@code authorization_code} grant has no grant-context attributes, returns silently
  *       &mdash; it didn't go through the customer Authorization Screen, and shouldn't trigger
  *       back-channel provisioning.</li>
+ *   <li>#415: reads the grant's term ({@link GrantTerm#from}); a grant with no term fails closed with
+ *       {@code server_error} and no back-channel call. Caps the token's {@code exp} at the term end
+ *       (unchanged for a term with no end), and sends the term as {@code authorized_period} and that
+ *       expiry as {@code expires_at}. A refresh's access token is capped the same way, and a refresh of a
+ *       grant with no term, or whose term is over, is {@code invalid_grant}.</li>
  *   <li>Calls {@link DataCustodianBackchannelClient#provision} synchronously.</li>
  *   <li>Writes the response URIs as claims on the {@link OAuth2TokenClaimsContext}. These flow
  *       into the persisted access token's claim set, so {@code /oauth2/introspect} returns them
@@ -82,8 +91,14 @@ import java.util.UUID;
  * <h2>Failure handling</h2>
  * Any {@link DataCustodianBackchannelException} is rethrown as an {@link OAuth2AuthenticationException}
  * with error code {@code server_error}. Spring AS's token endpoint converts that into a standard
- * OAuth2 error response, so the TP receives a clean failure and no token is issued. No half-issued
- * grants &mdash; the back-channel result is the gate.
+ * OAuth2 error response, so the TP receives a clean failure and no token is issued.
+ *
+ * <h2>No half-issued customer grants (#415)</h2>
+ * The DC stores the customer grant this customizer provisions as PENDING, never live: after this call the token can
+ * still be refused (the FB_51 {@code customerResourceURI} check below, refresh-token generation, the AS's save of the
+ * authorization). Only once Spring Authorization Server has saved the authorization does
+ * {@link EspiTokenResponseSuccessHandler} tell the DC ({@code token-issued}) to make it ACTIVE; a refresh activates a
+ * grant still PENDING too ({@code token-refreshed}). A refused exchange leaves a PENDING grant that never releases data.
  */
 @Slf4j
 @Service
@@ -102,6 +117,17 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 	static final int CUSTOMER_FUNCTION_BLOCK = 51;
 
 	private static final String NO_CLIENT_ACCESS_TOKEN_EXPIRY = "The client access token has no expiry";
+
+	private static final String NO_TERM = "The grant has no term";
+
+	private static final String TERM_ENDED = "The grant's term has ended";
+
+	private static final String NO_ACCESS_TOKEN_EXPIRY = "The access token has no expiry";
+
+	/** One fixed {@code invalid_grant} description for every refused refresh: no hint which check failed. */
+	private static final String REFRESH_REFUSED = "The authorization has ended or was revoked";
+
+	private static final String REFRESH_NOT_RECORDED = "The Data Custodian could not record the refreshed access token";
 
 	private static final String INCOMPLETE_CLIENT_AUTHORIZATION =
 			"The Data Custodian returned an incomplete client access token Authorization";
@@ -126,10 +152,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 
 		AuthorizationGrantType grantType = context.getAuthorizationGrantType();
 		if (AuthorizationGrantType.REFRESH_TOKEN.equals(grantType)) {
-			// #202: a refresh continues the SAME ESPI Authorization. Never re-provision (that would
-			// create another Authorization/Subscription at the DC); carry the URIs over from the access
-			// token being replaced so the refresh response and introspection stay consistent.
-			copyClaimsFromPreviousAccessToken(context, authorization);
+			customizeRefresh(context, authorization);
 			return;
 		}
 		if (!AuthorizationGrantType.AUTHORIZATION_CODE.equals(grantType)) {
@@ -153,6 +176,18 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				GrantContextEnrichingAuthorizationService.ATTR_SELECTED_USAGE_POINT_IDS);
 
 		String clientId = context.getRegisteredClient().getClientId();
+
+		// #415: a customer grant without a term fails closed, before the Data Custodian is called. "No end"
+		// (duration 0) is a term; "no term" is not.
+		Optional<GrantTerm> grantTerm = GrantTerm.from(authorization);
+		if (grantTerm.isEmpty()) {
+			log.error("Grant has no term at code exchange for client={}, correlation_id={}; not provisioning",
+					clientId, correlationId);
+			throw serverError(NO_TERM);
+		}
+		GrantTerm term = grantTerm.get();
+		Instant expiresAt = capAtTermEnd(context, term);
+
 		List<UUID> selectedUps = GrantContextEnrichingAuthorizationService
 				.parseUuids(selectedUpsSerialized);
 
@@ -161,14 +196,18 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				clientId,
 				grantedScope,
 				retailCustomerId,
-				selectedUps);
+				selectedUps,
+				new BackchannelRequest.AuthorizedPeriod(term.start().getEpochSecond(), term.durationSeconds()),
+				expiresAt);
 
 		BackchannelResponse response;
 		try {
 			response = backchannelClient.provision(request);
 		} catch (DataCustodianBackchannelException e) {
-			log.error("DC back-channel failed at token mint for client={}, correlation_id={}: {}",
+			// The DC's status and body stay out of the OAuth2 error and out of every line above DEBUG.
+			log.debug("DC back-channel provisioning failure detail for client={}, correlation_id={}: {}",
 					clientId, correlationId, e.getMessage());
+			log.error("DC back-channel failed at token mint for client={}", clientId);
 			throw new OAuth2AuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
 							"Subscription provisioning failed at the Data Custodian", null), e);
@@ -185,6 +224,73 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		}
 
 		writeClaims(context, response);
+	}
+
+	/**
+	 * A {@code refresh_token} grant (#202, #415). A refresh continues the SAME ESPI Authorization: it never
+	 * re-provisions (that would create another Authorization/Subscription at the DC) but carries the URI claims over
+	 * from the access token being replaced, so the refresh response and introspection stay consistent.
+	 *
+	 * <p>For a customer grant ({@code granted_scope} present) the checks run in this order, each failing closed
+	 * before any claim is written: no term &rarr; {@code invalid_grant}; the term ended at or before now &rarr;
+	 * {@code invalid_grant}; then {@code exp} is capped at the term end and the DC is told the new expiry
+	 * ({@code token-refreshed}); a DC {@code 404} (it no longer has the grant) &rarr; {@code invalid_grant}; any other
+	 * DC failure &rarr; {@code server_error}. Only then are the URI claims copied. A refresh with no customer grant
+	 * context only copies the claims, capped when it has a term.</p>
+	 */
+	private void customizeRefresh(OAuth2TokenClaimsContext context, OAuth2Authorization authorization) {
+		String grantedScope = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE);
+		if (grantedScope == null || grantedScope.isBlank()) {
+			copyClaimsFromPreviousAccessToken(context, authorization);
+			GrantTerm.from(authorization).ifPresent(term -> capAtTermEnd(context, term));
+			return;
+		}
+
+		String clientId = context.getRegisteredClient().getClientId();
+		Optional<GrantTerm> grantTerm = GrantTerm.from(authorization);
+		if (grantTerm.isEmpty()) {
+			log.error("Refresh refused: the customer grant has no term, client={}", clientId);
+			throw invalidGrant();
+		}
+		GrantTerm term = grantTerm.get();
+		Instant issuedAt = context.getClaims().build().getIssuedAt();
+		Instant now = issuedAt != null ? issuedAt : Instant.now();
+		if (term.end().filter(end -> !now.isBefore(end)).isPresent()) {
+			log.info("Refresh refused: the grant's term has ended, client={}", clientId);
+			throw invalidGrant();
+		}
+
+		String correlationId = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID);
+		if (isBlank(correlationId)) {
+			log.error("Refresh refused: the customer grant has no correlation id, client={}", clientId);
+			throw serverError(REFRESH_NOT_RECORDED);
+		}
+
+		Instant expiresAt = capAtTermEnd(context, term);
+		try {
+			backchannelClient.tokenRefreshed(new TokenRefreshedBackchannelRequest(correlationId, expiresAt));
+		} catch (DataCustodianBackchannelException e) {
+			// The DC's status and body stay out of the OAuth2 error and out of every line above DEBUG.
+			log.debug("DC back-channel token-refreshed failure detail for client={}, correlation_id={}: {}",
+					clientId, correlationId, e.getMessage());
+			if (e.isGrantEnded()) {
+				log.info("Refresh refused: the Data Custodian no longer has the grant, client={}", clientId);
+				throw invalidGrant(e);
+			}
+			log.error("DC back-channel failed at refresh for client={}", clientId);
+			throw new OAuth2AuthenticationException(
+					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, REFRESH_NOT_RECORDED, null), e);
+		}
+		copyClaimsFromPreviousAccessToken(context, authorization);
+	}
+
+	private static OAuth2AuthenticationException invalidGrant() {
+		return new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED, null));
+	}
+
+	private static OAuth2AuthenticationException invalidGrant(Throwable cause) {
+		return new OAuth2AuthenticationException(
+				new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED, null), cause);
 	}
 
 	/**
@@ -246,6 +352,30 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		if (retailCustomerBulk) {
 			claims.claim(CLAIM_CUSTOMER_RESOURCE_URI, response.customerResourceUri());
 		}
+	}
+
+	/**
+	 * #415: sets the access token's {@code exp} to the earlier of its own expiry and the end of the term, and
+	 * returns it. Fails closed with {@code server_error} when the token has no expiry, or when the term ended at
+	 * or before the token's issue (Spring could not build such a token, and it would be useless).
+	 */
+	private static Instant capAtTermEnd(OAuth2TokenClaimsContext context, GrantTerm term) {
+		var claims = context.getClaims();
+		OAuth2TokenClaimsSet current = claims.build();
+		Instant expiresAt = current.getExpiresAt();
+		if (expiresAt == null) {
+			log.error("Customer access token for client={} has no expiry", context.getRegisteredClient().getClientId());
+			throw serverError(NO_ACCESS_TOKEN_EXPIRY);
+		}
+		Instant capped = term.cap(expiresAt);
+		Instant issuedAt = current.getIssuedAt();
+		if (issuedAt != null && !capped.isAfter(issuedAt)) {
+			log.error("Grant term has ended before the access token for client={}",
+					context.getRegisteredClient().getClientId());
+			throw serverError(TERM_ENDED);
+		}
+		claims.expiresAt(capped);
+		return capped;
 	}
 
 	private static OAuth2AuthenticationException serverError(String description) {

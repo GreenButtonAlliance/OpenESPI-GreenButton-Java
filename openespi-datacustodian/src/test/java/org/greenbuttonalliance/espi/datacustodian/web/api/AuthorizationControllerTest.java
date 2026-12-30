@@ -16,13 +16,22 @@
 
 package org.greenbuttonalliance.espi.datacustodian.web.api;
 
+import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
+import org.greenbuttonalliance.espi.common.domain.common.ServiceCategory;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
+import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.domain.usage.UsagePointEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
+import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
+import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
+import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.datacustodian.TestIds;
 import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
 import org.greenbuttonalliance.espi.datacustodian.config.EspiScopeOpaqueTokenIntrospector;
@@ -276,6 +285,121 @@ class AuthorizationControllerTest {
 					.andExpect(status().isOk())
 					.andReturn().getResponse().getContentAsString())
 					.doesNotContain(other.toString());
+		}
+	}
+
+	/**
+	 * A customer's grant as the back-channel provisions it (#415): its {@code espi:Authorization} validates against
+	 * espi.xsd (#415's "done when") and carries the term ({@code authorizedPeriod}, epoch seconds) and the access
+	 * token's expiry ({@code expires_at}, epoch seconds).
+	 */
+	@Nested
+	@Transactional
+	@DisplayName("a customer grant provisioned by the back-channel (#415)")
+	class ProvisionedCustomerGrant {
+
+		private static final String CUSTOMER_CLIENT = "authz-client-customer";
+		private static final UUID POINT = UUID.fromString("5b6c7d8e-9f0a-5b1c-8d2e-3f4a5b6c7d01");
+
+		@Autowired private SubscriptionProvisioningService subscriptionProvisioning;
+		@Autowired private RetailCustomerFactory retailCustomerFactory;
+		@Autowired private RetailCustomerRepository retailCustomerRepository;
+		@Autowired private UsagePointRepository usagePointRepository;
+
+		@Test
+		@DisplayName("entry between refreshes (access token lapsed, inside the term): status 1 (Active), still valid ESPI")
+		void entryBetweenRefreshesIsActive() throws Exception {
+			long start = Instant.now().getEpochSecond() - 60;
+			UUID id = provisionGrant("authz-export-415-between", start, Instant.now().plusSeconds(3_600));
+			AuthorizationEntity grant = authorizationRepository.findById(id).orElseThrow();
+			long lapsed = Instant.now().minusSeconds(120).truncatedTo(ChronoUnit.SECONDS).toEpochMilli();
+			grant.setExpiresIn(lapsed);
+			authorizationRepository.saveAndFlush(grant);
+
+			String xml = mockMvc.perform(get("/espi/1_1/resource/Authorization/" + id)
+							.with(opaqueToken().authorities(new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))))
+					.andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString();
+
+			assertThat(xml).contains("<espi:status>1</espi:status>",
+					"<espi:expires_at>" + lapsed / 1000 + "</espi:expires_at>");
+			EspiXmlSchemaValidator.Result validation = EspiXmlSchemaValidator.instance().validate(xml);
+			assertThat(validation.issues())
+					.as(String.join("\n", EspiXmlSchemaValidator.describe(validation)))
+					.filteredOn(issue -> issue.severity() != EspiXmlSchemaValidator.Severity.WARNING)
+					.isEmpty();
+		}
+
+		/** A customer grant provisioned through the back-channel service, a 1-year term from {@code start}. */
+		private UUID provisionGrant(String correlationId, long start, Instant expiresAt) {
+			ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
+			application.setClientId(CUSTOMER_CLIENT);
+			application.setDataCustodianId("data_custodian");
+			application.setGrantTypes(new HashSet<>(Set.of(GrantType.AUTHORIZATION_CODE)));
+			applicationInformationRepository.saveAndFlush(application);
+			RetailCustomerEntity customer = retailCustomerFactory.customer("authz-party-415", "authz415",
+					"Sample", "Customer", "authz415@example.com");
+			customer.setPassword("not-used");
+			customer.setEnabled(Boolean.TRUE);
+			customer = retailCustomerRepository.save(customer);
+			UsagePointEntity usagePoint = new UsagePointEntity();
+			usagePoint.setId(POINT);
+			usagePoint.setDescription("Authorization export test service");
+			usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
+			usagePoint.setRetailCustomer(customer);
+			usagePointRepository.saveAndFlush(usagePoint);
+			UUID id = subscriptionProvisioning.provisionFromGrant(new SubscriptionProvisionCommand(
+					correlationId, CUSTOMER_CLIENT, "FB=1_3_4_5_15;IntervalDuration=3600;BlockDuration=daily",
+					customer.getId(), List.of(POINT), new DateTimeInterval(31_536_000L, start), expiresAt))
+					.authorizationId();
+			subscriptionProvisioning.activateCustomerGrant(correlationId); // the AS saved the grant's first token
+			return id;
+		}
+
+		@Test
+		@DisplayName("entry: valid ESPI with authorizedPeriod and expires_at in epoch seconds, status 1 (Active)")
+		void entryIsValidEspiWithTermAndExpiry() throws Exception {
+			ApplicationInformationEntity application = TestIds.withUniqueId(new ApplicationInformationEntity());
+			application.setClientId(CUSTOMER_CLIENT);
+			application.setDataCustodianId("data_custodian");
+			application.setGrantTypes(new HashSet<>(Set.of(GrantType.AUTHORIZATION_CODE)));
+			applicationInformationRepository.saveAndFlush(application);
+			RetailCustomerEntity customer = retailCustomerFactory.customer("authz-party-415", "authz415",
+					"Sample", "Customer", "authz415@example.com");
+			customer.setPassword("not-used");
+			customer.setEnabled(Boolean.TRUE);
+			customer = retailCustomerRepository.save(customer);
+			UsagePointEntity usagePoint = new UsagePointEntity();
+			usagePoint.setId(POINT);
+			usagePoint.setDescription("Authorization export test service");
+			usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
+			usagePoint.setRetailCustomer(customer);
+			usagePointRepository.saveAndFlush(usagePoint);
+			long start = Instant.now().getEpochSecond() - 60;
+			Instant expiresAt = Instant.now().plusSeconds(3_600).truncatedTo(ChronoUnit.SECONDS);
+
+			UUID id = subscriptionProvisioning.provisionFromGrant(new SubscriptionProvisionCommand(
+					"authz-export-415-grant", CUSTOMER_CLIENT, "FB=1_3_4_5_15;IntervalDuration=3600;BlockDuration=daily",
+					customer.getId(), List.of(POINT), new DateTimeInterval(31_536_000L, start), expiresAt))
+					.authorizationId();
+			subscriptionProvisioning.activateCustomerGrant("authz-export-415-grant"); // the AS saved its first token
+
+			String xml = mockMvc.perform(get("/espi/1_1/resource/Authorization/" + id)
+							.with(opaqueToken().authorities(new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))))
+					.andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString();
+
+			assertThat(xml).containsPattern("<espi:authorizedPeriod>\\s*<espi:duration>31536000</espi:duration>\\s*"
+							+ "<espi:start>" + start + "</espi:start>\\s*</espi:authorizedPeriod>")
+					.contains("<espi:status>1</espi:status>",
+					"<espi:expires_at>" + expiresAt.getEpochSecond() + "</espi:expires_at>",
+					"<espi:grant_type>authorization_code</espi:grant_type>",
+					"<espi:resourceURI>", "<espi:authorizationURI>");
+			EspiXmlSchemaValidator.Result validation = EspiXmlSchemaValidator.instance().validate(xml);
+			assertThat(validation.issues())
+					.as(String.join("\n", EspiXmlSchemaValidator.describe(validation)))
+					.filteredOn(issue -> issue.severity() != EspiXmlSchemaValidator.Severity.WARNING)
+					.isEmpty();
 		}
 	}
 

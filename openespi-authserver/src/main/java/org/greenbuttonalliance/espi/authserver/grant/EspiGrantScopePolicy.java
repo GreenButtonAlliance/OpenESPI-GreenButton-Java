@@ -32,6 +32,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationValidator;
 import org.springframework.util.StringUtils;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -100,6 +101,12 @@ public final class EspiGrantScopePolicy {
 
     /** Non-ESPI scopes a customer authorization request may carry. */
     private static final Set<String> CUSTOMER_IDENTITY_SCOPES = Set.of("openid", "profile");
+
+    /** Lowercased keys of the scope's date terms, ignored when comparing the other parameters of a narrowing. */
+    private static final Set<String> DATE_TERMS = Set.of("preferredauthenddate", "minauthenddate");
+
+    /** The last second of year 9999: the latest date term the Data Custodian accepts (its EspiScope bound). */
+    static final long MAX_AUTH_END_EPOCH_SECOND = 253_402_300_799L;
 
     private EspiGrantScopePolicy() {
     }
@@ -181,7 +188,9 @@ public final class EspiGrantScopePolicy {
      * {@code BlockDuration}, {@code HistoryLength}, ...; keys compared case-insensitively, order ignored). The
      * Third Party may narrow its registered scope and the customer may narrow the requested scope, but neither may
      * widen it, so a candidate naming any Function Block the original does not is never a narrowing. Unparseable
-     * input is never a narrowing.
+     * input is never a narrowing, and neither is a candidate whose {@code PreferredAuthEndDate} or
+     * {@code MinAuthEndDate} is not epoch seconds up to the end of year 9999 (#415): it is refused here, as
+     * {@code invalid_scope}, rather than at the Data Custodian's consent screen after the customer has logged in.
      */
     public static boolean isNarrowingOf(String candidate, String original) {
         Optional<Set<Integer>> candidateFbs = functionBlocks(candidate);
@@ -189,7 +198,43 @@ public final class EspiGrantScopePolicy {
         return candidateFbs.isPresent() && originalFbs.isPresent()
                 && !candidateFbs.get().isEmpty()
                 && originalFbs.get().containsAll(candidateFbs.get())
+                && dateTermsWellFormed(candidate)
                 && otherParameters(candidate).equals(otherParameters(original));
+    }
+
+    /**
+     * Whether every date term of the scope is a REQ.21 {@code timeType} the Data Custodian accepts: an optional
+     * leading {@code +} then digits only (what {@link Long#parseLong} takes for a non-negative value), no later than
+     * the last second of year 9999 ({@value #MAX_AUTH_END_EPOCH_SECOND}). The AS keeps no dependency on
+     * openespi-common, so this mirrors its {@code EspiScope} check, stricter only in refusing {@code -0}. A scope that
+     * names either date term more than once (keys compared case-insensitively) is refused too: which one would apply
+     * is ambiguous. A scope with no date term is well formed. Checked on every requested authorization-code scope
+     * ({@link #requireAuthorizationCodeScopes}) and at registration ({@code ClientMetadataValidator.validateScopes}).
+     */
+    public static boolean dateTermsWellFormed(String scope) {
+        Set<String> seen = new HashSet<>();
+        for (String segment : scope.split(";")) {
+            String term = segment.trim();
+            int eq = term.indexOf('=');
+            String key = (eq < 0 ? term : term.substring(0, eq)).trim().toLowerCase(Locale.ROOT);
+            if (DATE_TERMS.contains(key) && (!seen.add(key)
+                    || eq < 0 || !isEpochSecondsUpTo9999(term.substring(eq + 1).trim()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isEpochSecondsUpTo9999(String value) {
+        String digits = value.startsWith("+") ? value.substring(1) : value;
+        if (digits.isEmpty() || !digits.chars().allMatch(c -> c >= '0' && c <= '9')) {
+            return false;
+        }
+        try {
+            return Long.parseLong(digits) <= MAX_AUTH_END_EPOCH_SECOND;
+        } catch (NumberFormatException e) {
+            return false; // more digits than a long holds
+        }
     }
 
     /** The non-{@code FB} terms of a scope, normalized as {@code lowercased-key=trimmed-value}. */
@@ -202,7 +247,9 @@ public final class EspiGrantScopePolicy {
             }
             int eq = term.indexOf('=');
             String key = (eq < 0 ? term : term.substring(0, eq)).trim().toLowerCase(Locale.ROOT);
-            if (!key.equals("fb")) {
+            // The two date terms (REQ.21.6.1.2.1) are the customer's own choice of end (#415): the Third Party
+            // may ask for them and the Data Custodian keeps them verbatim, so they never make a narrowing differ.
+            if (!key.equals("fb") && !DATE_TERMS.contains(key)) {
                 terms.add(eq < 0 ? key : key + "=" + term.substring(eq + 1).trim());
             }
         }
@@ -256,11 +303,15 @@ public final class EspiGrantScopePolicy {
 
     static void requireAuthorizationCodeScopes(OAuth2AuthorizationCodeRequestAuthenticationContext context) {
         OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
-        if (request.getScopes().stream().allMatch(EspiGrantScopePolicy::isAuthorizationCodeScope)) {
-            return;
+        if (!request.getScopes().stream().allMatch(EspiGrantScopePolicy::isAuthorizationCodeScope)) {
+            throw invalidScope(context,
+                    "OAuth 2.0 Parameter: scope (customer authorization grants only ESPI customer data scopes)");
         }
-        throw invalidScope(context,
-                "OAuth 2.0 Parameter: scope (customer authorization grants only ESPI customer data scopes)");
+        // #415: on every requested scope, an exactly registered one too (requireRegisteredOrNarrowing checks the
+        // date terms only of a narrowing, and a client may predate the registration check).
+        if (!request.getScopes().stream().allMatch(EspiGrantScopePolicy::dateTermsWellFormed)) {
+            throw invalidScope(context, "OAuth 2.0 Parameter: scope (PreferredAuthEndDate or MinAuthEndDate)");
+        }
     }
 
     /** Same shape as Spring's own invalid_scope error: redirected back to the client's redirect URI. */
