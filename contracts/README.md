@@ -113,18 +113,14 @@ The DC stores a customer grant it provisions as PENDING, never live: the AS can 
 token after provisioning. Once the AS has saved the grant's first token, it tells the DC
 (`POST {dc}/internal/backchannel/v1/authorizations/token-issued`, HTTP Basic, `204 No Content`
 on success; #415), which makes the grant ACTIVE. A `404` means the DC has no PENDING or ACTIVE
-grant for it (revoked meanwhile). The AS reads a `4xx`, or a connection never made, as "not
-activated"; any other failure (a read timeout or a reset after sending, a `5xx`, a success status
-other than `204`) leaves the outcome unknown, and the AS asks once more (activation is idempotent:
-an ACTIVE grant answers `204`). A failure does not take back the token when the authorization has a
-refresh token: unless the DC activated it, the grant stays PENDING until its first refresh, which
-activates it. Without a refresh token, the AS removes the authorization and answers the exchange
-`server_error` only when the DC appears certainly not to have activated; an outcome still unknown
-keeps the token. Known gap, deferred to #429 (PR #433 round 6): a retry after an unknown first
-call that fails with a refused connection, another 4xx, or a proxy's 404 still removes the
-authorization, which can leave a grant ACTIVE with no token; #429's compensating revoke closes it.
-A 404 is read from its status alone, not the DC's fixed body. An implementation contract, not
-part of the ESPI standard.
+grant for it (revoked meanwhile). The AS sends exactly one `token-issued` per code exchange, with no
+retry. Any failure (a `4xx`, a `5xx`, a timeout, a connection never made, a success status other
+than `204`) is refuse-and-revoke: the AS removes the authorization, queues a `revoked` message
+(reason `exchange_refused`) so an activation the call may have made is undone, and answers the
+exchange `server_error` ("The Data Custodian could not activate the grant"). A customer grant
+therefore never keeps a token the DC did not activate. A customer grant needs a client registered
+for `refresh_token`: otherwise `unauthorized_client`, at the authorization request (error redirect)
+and at the code exchange. An implementation contract, not part of the ESPI standard.
 
 | File | Direction | Bound by |
 |------|-----------|----------|
@@ -134,20 +130,40 @@ part of the ESPI standard.
 - **Consumer** (AS `DataCustodianBackchannelClient#tokenIssued`) — `DataCustodianBackchannelClientTest`.
 - **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
 
-When the AS revokes or removes a customer grant (#429), it tells the DC
+When the AS ends a customer grant (#429), it tells the DC
 (`POST {dc}/internal/backchannel/v1/authorizations/revoked`, HTTP Basic, `204 No Content`), which
 makes the ACTIVE or PENDING grant REVOKED. It is idempotent: a grant already REVOKED or EXPIRED
 answers `204`. A `404` (one fixed body) means the DC has no such customer grant (unknown
-correlation id, or a client Authorization); a malformed request is a fixed `400`. An
-implementation contract, not part of the ESPI standard.
+correlation id, or a client Authorization); a malformed request is a fixed `400`. Only the DC's own
+fixed 404 body counts as "grant ended"; a proxy's 404 is retried. An implementation contract, not
+part of the ESPI standard.
 
 | File | Direction | Bound by |
 |------|-----------|----------|
 | `backchannel-revoked-request.json` | AS → DC request | AS consumer / DC provider |
 
 - Request field: `correlation_id` (the grant's).
-- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`; the AS consumer
-  is added with the AS side of #429.
+- **Consumer** (AS `DataCustodianBackchannelClient#revoked`, sent by `GrantRevocationSender`) —
+  `DataCustodianBackchannelClientTest`.
+- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
+
+The AS queues the message in the same transaction that ends the grant (outbox table
+`dc_grant_revocation`, one row per correlation id, with the reason: `refresh_token_revoked`,
+`admin_token_revoked`, `client_tokens_revoked`, `client_deleted`, `exchange_refused` or
+`refresh_refused`), and sends it after commit. A retry job leases each
+due row (claim, push `next_attempt_at` out by `backoff-max`, commit), calls the DC with no
+transaction held, then deletes the row on `204` or the DC's fixed 404, or reschedules it with a
+doubling backoff. Two AS nodes never send the same row at once; delivery is at-least-once, which the
+idempotent endpoint allows. A row still unsent after `give-up-after` gets `failed_at`, is logged
+at ERROR once and kept, and is retried at `backoff-max`. What ends a grant at the AS: a save that
+invalidates a still-valid stored refresh token (a revocation at `/oauth2/revoke`, an admin
+token revocation, a client's tokens revoked or the client deleted), a code exchange the DC could not activate, and a refresh the DC refused with its own
+404 (the AS authorization is removed and the Third Party gets `invalid_grant`).
+
+Out of scope for #429: term expiry, the portal revoke, client status suspended/revoked/locked
+(#345), client tokens, the legacy `DataCustodianIntegrationController.revokeGrant` (#407), and Bulk
+notifications (#427). A customer grant without a refresh token created before this change is not
+reported to the DC.
 
 ### DC → TP notification (BatchList, XML)
 

@@ -137,11 +137,12 @@ validates and the Bulk releases exactly the customers whose grants are live.
   removes it and answers `server_error` (owner ruling 1b, PR #433 round 4), but only when the DC certainly did not
   activate: a `4xx`, or a connection never made. Any other failure (a read timeout or a reset after sending, a `5xx`,
   which a proxy can answer after the DC committed, a success status other than `204`) leaves the outcome unknown: the
-  AS asks once more (activation is idempotent), and if it is still unknown keeps the token, since removing it could
+  AS retries the call once (activation is idempotent), and if it is still unknown keeps the token, since removing it could
   leave an ACTIVE grant with no token behind it (owner ruling, PR #433 round 5, option A). Round 6 found the rule
   still incomplete (a retry's refused connection, another 4xx, or a proxy's 404 after an unknown first call still
   removes the authorization); the owner deferred both findings to #429, whose AS→DC compensating revoke makes
-  refusing an exchange safe in every case (2026-12-30). PENDING grants are already outside every
+  refusing an exchange safe in every case (2026-12-30; built as refuse-and-revoke, see
+  `2026-12-30-429-as-side-grant-revocation-design.md`, which replaces the retry and keep-the-token rules above). PENDING grants are already outside every
   feed, Bulk and export (#412); the portal labels one PENDING inside its term (revocable) and EXPIRED outside it,
   never by its stored expiry. Aligning client registration with the CMD requirement is a follow-up issue.
 - New `POST /internal/backchannel/v1/authorizations/token-refreshed` (name left to the builder) with

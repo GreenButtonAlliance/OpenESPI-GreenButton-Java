@@ -883,6 +883,38 @@ can run the job at the same time without duplicate audit records.
 Invalid values (a negative duration, a zero interval or batch size) stop the application at
 startup. Each run that deletes something logs one INFO summary from `AuthorizationPurgeService`.
 
+### Grant Revocation to the Data Custodian
+
+When the AS ends a customer grant (a revoked refresh token, a revoked or deleted client, a code
+exchange the Data Custodian could not activate, a refresh the Data Custodian refused), it queues
+a message in the `dc_grant_revocation` table in the same transaction and sends it to the Data
+Custodian (`POST /internal/backchannel/v1/authorizations/revoked`) right after commit. A job retries
+what the Data Custodian has not acknowledged. Each due row is leased (so two AS nodes never send the
+same row at once), sent with no transaction held, and deleted on `204` or the Data Custodian's own
+`404`; delivery is at-least-once and the endpoint is idempotent. A row that is still unsent after
+`give-up-after` gets `failed_at`, is logged at ERROR once, is kept and is still retried every
+`backoff-max`: watch for that ERROR line and for rows with `failed_at` set. `last_error` holds only
+`HTTP <status>`, `unexpected <status>` or `transport`.
+
+**Configuration** (`espi.authserver.grant-revocation.*`):
+
+| Property | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Set to `false` to disable the retry job |
+| `interval` | `5s` | Delay between retry runs |
+| `initial-delay` | `10s` | Delay after startup before the first run |
+| `batch-size` | `20` | Rows sent per run |
+| `backoff-initial` | `5s` | Delay after the first failure; doubles per failure |
+| `backoff-max` | `5m` | Longest delay between attempts, and the lease length of a row being sent |
+| `give-up-after` | `1d` | Age at which an unsent row is marked failed and logged |
+
+**Deploy the AS and the Data Custodian together:** the Data Custodian needs the `revoked` endpoint
+before the AS sends to it, and a Third Party whose client lacks the `refresh_token` grant type can no
+longer be granted customer access (`unauthorized_client`). Not covered: term expiry, the portal
+revoke, client status suspended/revoked/locked (#345), client tokens, and Bulk notifications
+(#427). A customer grant without a refresh token created before this release is not reported to the
+Data Custodian.
+
 ## Monitoring and Observability
 
 ### Metrics Configuration
