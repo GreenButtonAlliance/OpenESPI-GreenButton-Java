@@ -99,7 +99,9 @@ class GrantRevocationOutboxTest {
 		assertThat(jdbc.queryForObject("SELECT last_error FROM dc_grant_revocation", String.class)).isEqualTo("HTTP 503");
 
 		outbox.reschedule(ID, 3, later, "HTTP 400", later);
-		assertThat(inTx(() -> outbox.claimDue(later, 10))).isEmpty();
+		// a given-up row is kept and still retried once due
+		assertThat(inTx(() -> outbox.claimDue(later, 10))).singleElement()
+				.extracting(PendingRevocation::failedAt).isEqualTo(later);
 		assertThat(inTx(() -> outbox.claim(ID))).hasValueSatisfying(p -> assertThat(p.failedAt()).isEqualTo(later));
 
 		outbox.delete(ID);

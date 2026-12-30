@@ -93,6 +93,25 @@ class GrantRevocationOutboxVendorTest {
 		void skipLockedAndPrecision() {
 			verify(db, "postgresql");
 		}
+
+		@Test
+		@DisplayName("a duplicate enqueue keeps the transaction usable and the first reason")
+		void duplicateDoesNotAbortTransaction() {
+			DataSource ds = new DriverManagerDataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+			Flyway.configure().dataSource(ds).locations("classpath:db/vendor/postgresql").load().migrate();
+			GrantRevocationOutbox outbox = new GrantRevocationOutbox(new JdbcTemplate(ds));
+			TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+
+			List<Object> results = tx.execute(s -> {
+				boolean first = outbox.enqueue("dup", GrantRevocationReason.CLIENT_DELETED, PRECISE);
+				boolean second = outbox.enqueue("dup", GrantRevocationReason.EXCHANGE_REFUSED, PRECISE);
+				// would fail with "current transaction is aborted" had the duplicate raised
+				Optional<PendingRevocation> after = outbox.claim("dup");
+				return List.of(first, second, after.orElseThrow().reason());
+			});
+
+			assertThat(results).containsExactly(true, false, GrantRevocationReason.CLIENT_DELETED);
+		}
 	}
 
 	private static void verify(JdbcDatabaseContainer<?> db, String vendor) {

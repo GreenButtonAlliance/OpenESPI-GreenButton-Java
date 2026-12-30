@@ -13,10 +13,13 @@ package org.greenbuttonalliance.espi.authserver.revocation;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.JdbcUtils;
+import org.springframework.jdbc.support.MetaDataAccessException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.DatabaseMetaData;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -33,12 +36,13 @@ public class GrantRevocationOutbox {
 
 	private static final String COLUMNS = "correlation_id, reason, created_at, attempts, failed_at";
 
-	static final String EXISTS_SQL = "SELECT COUNT(*) FROM dc_grant_revocation WHERE correlation_id = ?";
 	static final String INSERT_SQL = "INSERT INTO dc_grant_revocation"
 			+ " (correlation_id, reason, created_at, attempts, next_attempt_at) VALUES (?, ?, ?, 0, ?)";
+	// PostgreSQL aborts the whole transaction on a failed statement, so a duplicate must not raise there
+	static final String INSERT_IGNORING_CONFLICT_SQL = INSERT_SQL + " ON CONFLICT (correlation_id) DO NOTHING";
 	// one SQL string for H2 2.x, MySQL 8 and PostgreSQL 15+
 	static final String CLAIM_DUE_SQL = "SELECT " + COLUMNS + " FROM dc_grant_revocation"
-			+ " WHERE next_attempt_at <= ? AND failed_at IS NULL ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED";
+			+ " WHERE next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED";
 	static final String CLAIM_SQL = "SELECT " + COLUMNS + " FROM dc_grant_revocation"
 			+ " WHERE correlation_id = ? FOR UPDATE SKIP LOCKED";
 	static final String DELETE_SQL = "DELETE FROM dc_grant_revocation WHERE correlation_id = ?";
@@ -53,9 +57,17 @@ public class GrantRevocationOutbox {
 			instant(rs.getObject("failed_at", LocalDateTime.class)));
 
 	private final JdbcTemplate jdbcTemplate;
+	private final boolean postgres;
 
 	public GrantRevocationOutbox(JdbcTemplate jdbcTemplate) {
 		this.jdbcTemplate = jdbcTemplate;
+		try {
+			this.postgres = "PostgreSQL".equals(JdbcUtils.extractDatabaseMetaData(jdbcTemplate.getDataSource(),
+					DatabaseMetaData::getDatabaseProductName));
+		}
+		catch (MetaDataAccessException e) {
+			throw new IllegalStateException("Cannot determine the database product", e);
+		}
 	}
 
 	/**
@@ -66,20 +78,20 @@ public class GrantRevocationOutbox {
 	 */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public boolean enqueue(String correlationId, GrantRevocationReason reason, Instant now) {
-		// checked first: on PostgreSQL a failed INSERT would abort the caller's whole transaction
-		if (jdbcTemplate.queryForObject(EXISTS_SQL, Integer.class, correlationId) > 0) {
-			return false;
+		if (postgres) {
+			return jdbcTemplate.update(INSERT_IGNORING_CONFLICT_SQL, correlationId, reason.code(), utc(now), utc(now)) == 1;
 		}
 		try {
 			jdbcTemplate.update(INSERT_SQL, correlationId, reason.code(), utc(now), utc(now));
 			return true;
 		}
-		catch (DuplicateKeyException concurrent) {
+		catch (DuplicateKeyException duplicate) {
+			// MySQL and H2 keep the transaction usable after a failed statement
 			return false;
 		}
 	}
 
-	/** Locks and returns up to {@code limit} unfailed rows due at {@code now}, skipping rows another node holds. */
+	/** Locks and returns up to {@code limit} rows due at {@code now}, skipping rows another node holds. */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public List<PendingRevocation> claimDue(Instant now, int limit) {
 		return jdbcTemplate.query(CLAIM_DUE_SQL, MAPPER, utc(now), limit);
