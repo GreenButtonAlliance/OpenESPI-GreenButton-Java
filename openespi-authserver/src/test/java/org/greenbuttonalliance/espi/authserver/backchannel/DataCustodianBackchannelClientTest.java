@@ -23,6 +23,9 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -447,6 +450,44 @@ class DataCustodianBackchannelClientTest {
 						e -> assertThat(e.isGrantEnded()).isFalse())
 				.hasMessageContaining("200");
 		assertThat(request.toString()).doesNotContain("corr-7f3a1c20");
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-issued: only a 4xx or a connection never made is not applied; 5xx, unexpected 2xx and a timeout or reset after sending are unknown")
+	void tokenIssuedNotAppliedOnlyWhenCertain() {
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new ConnectException("Connection refused");
+		});
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new UnknownHostException("dc.example");
+		});
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+		server.expect(requestTo(TOKEN_ISSUED_URL))
+				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new SocketTimeoutException("Read timed out");
+		});
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+			throw new IOException("connection reset");
+		});
+		TokenIssuedBackchannelRequest request = new TokenIssuedBackchannelRequest("corr-7f3a1c20");
+
+		for (String certain : List.of("404", "400", "401", "refused", "unknown host")) {
+			assertThatThrownBy(() -> client.tokenIssued(request)).as(certain)
+					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+							e -> assertThat(e.isNotApplied()).isTrue());
+		}
+		for (String unknown : List.of("500", "502", "504", "200", "read timeout", "reset")) {
+			assertThatThrownBy(() -> client.tokenIssued(request)).as(unknown)
+					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+							e -> assertThat(e.isNotApplied()).isFalse());
+		}
 		server.verify();
 	}
 

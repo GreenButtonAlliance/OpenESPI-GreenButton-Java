@@ -134,7 +134,11 @@ validates and the Bulk releases exactly the customers whose grants are live.
   stands (it is saved and valid) and the Third Party's reads are refused until its first refresh: the refresh call
   activates a grant still PENDING. That needs a refresh token, which every CMD-certified Third Party has (it must
   support `authorization_code`, `client_credentials` and `refresh_token`); for an authorization without one the AS
-  removes it and answers `server_error` (owner ruling 1b, PR #433 round 4). PENDING grants are already outside every
+  removes it and answers `server_error` (owner ruling 1b, PR #433 round 4), but only when the DC certainly did not
+  activate: a `4xx`, or a connection never made. Any other failure (a read timeout or a reset after sending, a `5xx`,
+  which a proxy can answer after the DC committed, a success status other than `204`) leaves the outcome unknown: the
+  AS asks once more (activation is idempotent), and if it is still unknown keeps the token, since removing it could
+  leave an ACTIVE grant with no token behind it (owner ruling, PR #433 round 5, option A). PENDING grants are already outside every
   feed, Bulk and export (#412); the portal labels one PENDING inside its term (revocable) and EXPIRED outside it,
   never by its stored expiry. Aligning client registration with the CMD requirement is a follow-up issue.
 - New `POST /internal/backchannel/v1/authorizations/token-refreshed` (name left to the builder) with

@@ -31,6 +31,9 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -56,14 +59,17 @@ import java.util.function.Supplier;
  *       {@code espi.backchannel.client-secret} must match on both sides).</li>
  *   <li>5s connect timeout, 10s read timeout. Anything slower than that means DC is unhealthy and
  *       failing the token-exchange is the correct response &mdash; better than a long-hanging TP.</li>
- *   <li>No retry. The token endpoint is itself a TP retry point; adding an inner retry doubles the
- *       worst-case latency for marginal reliability gain.</li>
+ *   <li>No retry here. The token endpoint is itself a TP retry point; adding an inner retry doubles the
+ *       worst-case latency for marginal reliability gain. (The one exception is {@code token-issued}, which
+ *       {@code EspiTokenResponseSuccessHandler} asks once more when the outcome is unknown, #415.)</li>
  * </ul>
  *
  * <h2>Error contract</h2>
  * Any failure &mdash; network, timeout, 4xx, 5xx, parse &mdash; surfaces as
  * {@link DataCustodianBackchannelException}. The caller at token-mint translates this into an
  * OAuth2 {@code server_error} so the TP receives a standard error and no token is issued.
+ * {@link DataCustodianBackchannelException#isNotApplied()} tells a certain refusal (a 4xx, or no connection made)
+ * from an unknown outcome.
  */
 @Slf4j
 @Service
@@ -154,7 +160,9 @@ public class DataCustodianBackchannelClient {
 	 *
 	 * @throws DataCustodianBackchannelException with {@link DataCustodianBackchannelException#isGrantEnded()}
 	 *                                           {@code true} on a {@code 404} (the DC has no such grant to activate:
-	 *                                           revoked meanwhile, or unknown), and {@code false} on any other failure
+	 *                                           revoked meanwhile, or unknown), and {@code false} on any other failure;
+	 *                                           {@link DataCustodianBackchannelException#isNotApplied()} {@code true}
+	 *                                           only when the DC certainly did not activate (a 4xx, or no connection)
 	 */
 	public void tokenIssued(TokenIssuedBackchannelRequest request) {
 		postExpectingNoContent(TOKEN_ISSUED_PATH, request, "token-issued");
@@ -193,9 +201,11 @@ public class DataCustodianBackchannelClient {
 					HttpStatus status = HttpStatus.resolve(code);
 					String statusLabel = (status != null) ? status.toString() : String.valueOf(code);
 					String body = readBodySafely(resp);
+					// A 4xx is the DC's own refusal: nothing applied. A 5xx may come from a proxy after the DC committed.
 					throw new DataCustodianBackchannelException(
 							"DC back-channel " + statusLabel + ": " + body,
-							notFoundMeansGrantEnded && code == HttpStatus.NOT_FOUND.value());
+							notFoundMeansGrantEnded && code == HttpStatus.NOT_FOUND.value(),
+							resp.getStatusCode().is4xxClientError());
 				});
 	}
 
@@ -204,15 +214,30 @@ public class DataCustodianBackchannelClient {
 		try {
 			return exchange.get();
 		} catch (ResourceAccessException e) {
-			// Network failure or read timeout
+			// Network failure or read timeout: only a connection never made certainly sent nothing
 			throw new DataCustodianBackchannelException(
-					"DC back-channel transport failure: " + e.getMessage(), e);
+					"DC back-channel transport failure: " + e.getMessage(), e, connectionNeverMade(e));
 		} catch (DataCustodianBackchannelException e) {
 			throw e;
 		} catch (RestClientException e) {
 			throw new DataCustodianBackchannelException(
 					"DC back-channel call failed: " + e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * Whether the failure happened before any connection to the DC existed: refused, no route, or an unknown host. A
+	 * connect timeout is not counted: it cannot be told apart from a read timeout here, and an unknown outcome is the
+	 * safe reading.
+	 */
+	private static boolean connectionNeverMade(Throwable failure) {
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+			if (cause instanceof ConnectException || cause instanceof NoRouteToHostException
+					|| cause instanceof UnknownHostException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static String readBodySafely(org.springframework.http.client.ClientHttpResponse resp) {
