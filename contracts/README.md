@@ -109,6 +109,22 @@ ESPI standard.
 - **Consumer** (AS `DataCustodianBackchannelClient#tokenRefreshed`) — `DataCustodianBackchannelClientTest`.
 - **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
 
+The DC stores a customer grant it provisions as PENDING, never live: the AS can still refuse the
+token after provisioning. Once the AS has saved the grant's first token, it tells the DC
+(`POST {dc}/internal/backchannel/v1/authorizations/token-issued`, HTTP Basic, `204 No Content`
+on success; #415), which makes the grant ACTIVE. A `404` means the DC has no PENDING or ACTIVE
+grant for it (revoked meanwhile). A failure does not take back the token: the grant stays PENDING
+until its first refresh, which activates it. An implementation contract, not part of the ESPI
+standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-token-issued-request.json` | AS → DC request | AS consumer / DC provider |
+
+- Request field: `correlation_id` (the grant's).
+- **Consumer** (AS `DataCustodianBackchannelClient#tokenIssued`) — `DataCustodianBackchannelClientTest`.
+- **Provider** (DC `TokenRefreshedController`) — `BackchannelWireContractTest`.
+
 ### DC → TP notification (BatchList, XML)
 
 When new/updated data is available, the Data Custodian POSTs an ESPI `BatchList` document to

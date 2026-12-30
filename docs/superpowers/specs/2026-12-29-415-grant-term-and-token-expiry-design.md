@@ -123,9 +123,19 @@ validates and the Bulk releases exactly the customers whose grants are live.
   the AS never got the reply, and the Third Party retries the code exchange) must carry the same
   `authorized_period` (else refused, as today's mismatch rule); its `expires_at` is a new token's and is applied
   with "later expiry wins", as on the refresh call. *(Builder's call, from the design check.)*
+- **A provisioned customer grant is PENDING until the AS has saved its first token** (owner ruling, 2026-12-29,
+  after PR #433's third review round). Provisioning runs inside the access-token customizer, before steps that can
+  still refuse the token (the FB_51 `customerResourceURI` check, refresh-token generation, the AS's save). Under A′
+  (§5) an ACTIVE grant whose exchange then failed would be live for its whole term with no token behind it, so the
+  DC stores it PENDING and `POST /internal/backchannel/v1/authorizations/token-issued` (`correlation_id`) makes it
+  ACTIVE. The AS sends it from its token response handler, which Spring AS runs only after the save, and only for
+  an `authorization_code` exchange of a customer grant. The update is atomic and only from PENDING, so a revoke is
+  never undone; 204, or the fixed 404 when the grant is neither PENDING nor ACTIVE. If the call fails, the token
+  stands (it is saved and valid) and the Third Party's reads are refused until its first refresh: the refresh call
+  activates a grant still PENDING. PENDING grants are already outside every feed, Bulk and export (#412).
 - New `POST /internal/backchannel/v1/authorizations/token-refreshed` (name left to the builder) with
   `correlation_id` and `expires_at`. The DC looks the Authorization up by correlation id, requires a customer
-  grant that is ACTIVE and inside its term, and sets `expiresIn` (never earlier than the stored value: refreshes
+  grant that is ACTIVE (or PENDING, which it activates first) and inside its term, and sets `expiresIn` (never earlier than the stored value: refreshes
   may race; the later expiry wins). Same HTTP Basic security as the other back-channel endpoints; fixed 400 /
   404 bodies with no hint which check failed; never logs customer data.
 

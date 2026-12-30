@@ -761,6 +761,61 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
             assertThat(authorizationRepository.findById(client.getId())).isPresent().get()
                     .returns(1_000L, AuthorizationEntity::getExpiresIn);
         }
+
+        @Test
+        void aPendingGrantsExpiryMovesAndItStaysPending() {
+            AuthorizationEntity grant = storedGrant("extend-pending", true, 1_000L);
+            setStatusInTheDatabase(grant, AuthorizationEntity.STATUS_PENDING);
+
+            int updated = authorizationRepository.extendCustomerGrantExpiry("extend-pending", 2_000L);
+            flushAndClear();
+
+            assertThat(updated).isEqualTo(1);
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(2_000L, AuthorizationEntity::getExpiresIn)
+                    .returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus);
+        }
+
+        private void setStatusInTheDatabase(AuthorizationEntity grant, String status) {
+            entityManager.getEntityManager().createNativeQuery(
+                    "UPDATE authorizations SET status = :status WHERE id = :id")
+                    .setParameter("status", status)
+                    .setParameter("id", grant.getId()).executeUpdate();
+            flushAndClear();
+        }
+
+        @Test
+        void activationMakesAPendingCustomerGrantActiveAndChangesNothingElse() {
+            AuthorizationEntity grant = storedGrant("activate-pending", true, 1_000L);
+            setStatusInTheDatabase(grant, AuthorizationEntity.STATUS_PENDING);
+
+            int updated = authorizationRepository.activatePendingCustomerGrant("activate-pending");
+            flushAndClear();
+
+            assertThat(updated).isEqualTo(1);
+            assertThat(authorizationRepository.findById(grant.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_ACTIVE, AuthorizationEntity::getStatus)
+                    .returns(1_000L, AuthorizationEntity::getExpiresIn);
+        }
+
+        @Test
+        void activationNeverRevivesARevokedGrantNorTouchesAnActiveOneAClientOneOrAnUnknownId() {
+            AuthorizationEntity revoked = storedGrant("activate-revoked", true, 1_000L);
+            setStatusInTheDatabase(revoked, AuthorizationEntity.STATUS_REVOKED);
+            storedGrant("activate-active", true, 1_000L);
+            AuthorizationEntity client = storedGrant("activate-client", false, 1_000L);
+            setStatusInTheDatabase(client, AuthorizationEntity.STATUS_PENDING);
+
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-revoked")).isZero();
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-active")).isZero();
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-client")).isZero();
+            assertThat(authorizationRepository.activatePendingCustomerGrant("activate-unknown")).isZero();
+            flushAndClear();
+            assertThat(authorizationRepository.findById(revoked.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity::getStatus);
+            assertThat(authorizationRepository.findById(client.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus);
+        }
     }
 
     @Nested

@@ -151,6 +151,56 @@ class TokenRefreshedControllerTest {
 		verifyNoInteractions(provisioningService);
 	}
 
+	// --- token-issued: the AS saved the grant's first token -------------------------------------------------------
+
+	private static final String ISSUED_URL = "/internal/backchannel/v1/authorizations/token-issued";
+
+	@Test
+	void anActivatedGrantIs204() throws Exception {
+		when(provisioningService.activateCustomerGrant("corr-7f3a1c20")).thenReturn(true);
+
+		String body = mockMvc.perform(post(ISSUED_URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"correlation_id\": \"corr-7f3a1c20\"}"))
+				.andExpect(status().isNoContent())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(body).isEmpty();
+	}
+
+	@Test
+	void aGrantThatCannotBeActivatedIsTheFixedNotFoundBody() throws Exception {
+		when(provisioningService.activateCustomerGrant(any())).thenReturn(false);
+
+		String body = mockMvc.perform(post(ISSUED_URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"correlation_id\": \"corr-7f3a1c20\"}"))
+				.andExpect(status().isNotFound())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(MAPPER.readTree(body)).isEqualTo(MAPPER.readTree(FIXED_404));
+		assertThat(body).doesNotContain("corr-7f3a1c20");
+	}
+
+	@Test
+	void tokenIssuedWithoutBackchannelCredentialsIs401() throws Exception {
+		mockMvc.perform(post(ISSUED_URL).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"correlation_id\": \"corr-7f3a1c20\"}"))
+				.andExpect(status().isUnauthorized());
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	void aMalformedTokenIssuedRequestIsTheFixed400Body() throws Exception {
+		for (String bad : new String[] {"{}", "{\"correlation_id\": \"\"}",
+				"{\"correlation_id\": \"" + "c".repeat(65) + "\"}", "not json"}) {
+			String body = mockMvc.perform(post(ISSUED_URL).with(httpBasic(CLIENT_ID, CLIENT_SECRET))
+							.contentType(MediaType.APPLICATION_JSON).content(bad))
+					.andExpect(status().isBadRequest())
+					.andReturn().getResponse().getContentAsString();
+			assertThat(MAPPER.readTree(body)).isEqualTo(MAPPER.readTree(FIXED_400));
+		}
+		verifyNoInteractions(provisioningService);
+	}
+
 	@Test
 	void theServiceIsAskedWithTheCurrentTime() throws Exception {
 		when(provisioningService.recordTokenRefresh(any(), any(), any())).thenReturn(true);

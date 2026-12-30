@@ -24,6 +24,7 @@ import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationResponse;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenIssuedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenRefreshedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionResponse;
@@ -176,6 +177,19 @@ class BackchannelWireContractTest {
 		TokenRefreshedRequest request = MAPPER.readValue(fixture, TokenRefreshedRequest.class);
 
 		assertThat(request).isEqualTo(new TokenRefreshedRequest("corr-7f3a1c20", Instant.parse("2027-02-01T11:00:00Z")));
+		JsonNode written = MAPPER.valueToTree(request);
+		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
+	}
+
+	// --- POST /internal/backchannel/v1/authorizations/token-issued (#415) --------------------------------------
+
+	@Test
+	@DisplayName("token-issued: the DC reads the request's correlation_id")
+	void consumesTokenIssuedRequest() throws Exception {
+		String fixture = readFixture("backchannel-token-issued-request.json");
+		TokenIssuedRequest request = MAPPER.readValue(fixture, TokenIssuedRequest.class);
+
+		assertThat(request).isEqualTo(new TokenIssuedRequest("corr-7f3a1c20"));
 		JsonNode written = MAPPER.valueToTree(request);
 		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
 	}

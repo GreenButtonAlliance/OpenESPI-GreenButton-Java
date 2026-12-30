@@ -121,7 +121,7 @@ class SubscriptionProvisioningServiceImplTest {
 				.containsExactly(
 						"FB=4_5_15",
 						CLIENT_ID,
-						AuthorizationEntity.STATUS_ACTIVE,
+						AuthorizationEntity.STATUS_PENDING, // #415: ACTIVE only once the AS has saved its first token
 						result.resourceUri(),
 						null);
 		assertThat(saved.getSubscriptions()).hasSize(1);
@@ -664,13 +664,117 @@ class SubscriptionProvisioningServiceImplTest {
 
 	private static final Instant REFRESH_NOW = Instant.ofEpochSecond(TERM_START + 100);
 
+	/** A provisioned grant the AS has completed (activated). */
 	private AuthorizationEntity provisionedGrant() {
+		AuthorizationEntity persisted = pendingGrant();
+		persisted.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		return persisted;
+	}
+
+	/** A provisioned grant whose first token the AS has not yet saved. */
+	private AuthorizationEntity pendingGrant() {
 		UUID upId = stubUsagePoint(customer);
 		stubGrantParties();
 		service.provisionFromGrant(command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId)));
 		AuthorizationEntity persisted = captureSavedAuthorization();
 		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(persisted));
 		return persisted;
+	}
+
+	@Test
+	void recordTokenRefresh_ofAPendingGrantInsideItsTerm_activatesItThenExtendsTheExpiry() {
+		AuthorizationEntity grant = pendingGrant();
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(1);
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(1);
+
+		boolean recorded = service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW);
+
+		assertThat(recorded).isTrue();
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(authorizationRepository);
+		order.verify(authorizationRepository).activatePendingCustomerGrant(CORRELATION_ID);
+		order.verify(authorizationRepository).extendCustomerGrantExpiry(CORRELATION_ID,
+				EXPIRES_AT.plusSeconds(3600).toEpochMilli());
+		assertThat(grant.getStatus()).isEqualTo(AuthorizationEntity.STATUS_PENDING); // the entity is not touched
+	}
+
+	@Test
+	void recordTokenRefresh_ofAPendingGrantRevokedMeanwhile_returnsFalse() {
+		pendingGrant();
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(0);
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(0);
+
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW)).isFalse();
+	}
+
+	@Test
+	void recordTokenRefresh_ofAPendingGrantOutsideItsTerm_returnsFalseAndActivatesNothing() {
+		pendingGrant();
+
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600),
+				Instant.ofEpochSecond(TERM_START + 31_536_000L))).isFalse();
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.activatePendingCustomerGrant(anyString());
+	}
+
+	@Test
+	void recordTokenRefresh_ofAnActiveGrant_neverCallsActivation() {
+		provisionedGrant();
+		when(authorizationRepository.extendCustomerGrantExpiry(anyString(), org.mockito.ArgumentMatchers.anyLong()))
+				.thenReturn(1);
+
+		assertThat(service.recordTokenRefresh(CORRELATION_ID, EXPIRES_AT.plusSeconds(3600), REFRESH_NOW)).isTrue();
+		org.mockito.Mockito.verify(authorizationRepository, org.mockito.Mockito.never())
+				.activatePendingCustomerGrant(anyString());
+	}
+
+	// --- activateCustomerGrant (#415) -------------------------------------------------------------------------
+
+	@Test
+	void activateCustomerGrant_ofAPendingGrant_usesTheAtomicUpdate() {
+		AuthorizationEntity grant = pendingGrant();
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(1);
+
+		assertThat(service.activateCustomerGrant(CORRELATION_ID)).isTrue();
+		assertThat(grant.getStatus()).isEqualTo(AuthorizationEntity.STATUS_PENDING); // never the loaded entity
+	}
+
+	@Test
+	void activateCustomerGrant_ofAnAlreadyActiveGrant_isSuccess() {
+		provisionedGrant();
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(0);
+
+		assertThat(service.activateCustomerGrant(CORRELATION_ID)).isTrue();
+	}
+
+	@Test
+	void activateCustomerGrant_ofAnActiveGrantWhoseAccessTokenExpired_isStillSuccess() {
+		AuthorizationEntity grant = provisionedGrant();
+		grant.setExpiresIn(1L); // A′: the stored expiry never decides
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(0);
+
+		assertThat(service.activateCustomerGrant(CORRELATION_ID)).isTrue();
+	}
+
+	@Test
+	void activateCustomerGrant_ofARevokedGrant_returnsFalse() {
+		AuthorizationEntity grant = pendingGrant();
+		grant.setStatus(AuthorizationEntity.STATUS_REVOKED);
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(0);
+
+		assertThat(service.activateCustomerGrant(CORRELATION_ID)).isFalse();
+	}
+
+	@Test
+	void activateCustomerGrant_ofAClientAuthorizationOrAnUnknownId_returnsFalse() {
+		AuthorizationEntity grant = provisionedGrant();
+		grant.setRetailCustomer(null);
+		when(authorizationRepository.findByCorrelationId("nope")).thenReturn(Optional.empty());
+
+		assertThat(service.activateCustomerGrant(CORRELATION_ID)).isFalse();
+		assertThat(service.activateCustomerGrant("nope")).isFalse();
+		assertThat(service.activateCustomerGrant(null)).isFalse();
 	}
 
 	@Test

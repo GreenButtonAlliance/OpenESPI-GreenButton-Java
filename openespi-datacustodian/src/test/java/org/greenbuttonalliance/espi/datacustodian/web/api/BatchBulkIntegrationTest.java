@@ -490,8 +490,34 @@ class BatchBulkIntegrationTest {
 					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString(), id.toString());
 		}
 
-		/** A TP1 customer grant with FB_35, provisioned through the back-channel's service; its Authorization id. */
+		@Test
+		@DisplayName("a grant provisioned but never completed by the AS (PENDING) is in neither view, inside its term")
+		void pending_grant_is_not_a_member() throws Exception {
+			UUID id = provisionedPending(new DateTimeInterval(YEAR, now - 60), Instant.now().plusSeconds(3_600));
+
+			assertThat(authorizationRepository.findById(id)).hasValueSatisfying(stored ->
+					assertThat(stored).returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus));
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1)))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString());
+			assertThat(fetch(tp1Client.resourceUri(), admin()))
+					.contains(POINT_A.toString()).doesNotContain(POINT_PROVISIONED.toString(), id.toString());
+
+			// the AS saved the token: the same grant becomes a member
+			assertThat(subscriptionProvisioning.activateCustomerGrant(CORRELATION_ID)).isTrue();
+			reload();
+			assertThat(fetch(tp1Client.resourceUri(), client(tp1Client, TP1))).contains(POINT_PROVISIONED.toString());
+		}
+
+		/** A TP1 customer grant with FB_35, provisioned and activated (the AS saved its token); its Authorization id. */
 		private UUID provisioned(DateTimeInterval term, Instant expiresAt) {
+			UUID id = provisionedPending(term, expiresAt);
+			assertThat(subscriptionProvisioning.activateCustomerGrant(CORRELATION_ID)).isTrue();
+			reload();
+			return id;
+		}
+
+		/** A TP1 customer grant with FB_35, provisioned through the back-channel's service only; its Authorization id. */
+		private UUID provisionedPending(DateTimeInterval term, Instant expiresAt) {
 			String key = "live" + POINT_PROVISIONED.toString().substring(0, 4);
 			RetailCustomerEntity customer = retailCustomerFactory.customer("bulk-party-" + key, "bulk" + key,
 					"Sample", "Customer", "bulk" + key + "@example.com");

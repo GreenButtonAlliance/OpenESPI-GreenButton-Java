@@ -43,7 +43,9 @@ import java.util.function.Supplier;
  * Third Party client access token ({@code client_credentials}, #202) it calls
  * {@code POST /internal/backchannel/v1/client-authorizations} instead ({@link #provisionClient}). Each refresh of a
  * customer grant posts the new access token's expiry to
- * {@code POST /internal/backchannel/v1/authorizations/token-refreshed} ({@link #tokenRefreshed}, #415).
+ * {@code POST /internal/backchannel/v1/authorizations/token-refreshed} ({@link #tokenRefreshed}, #415), and once the
+ * AS has saved a customer grant's first token it posts {@code POST /internal/backchannel/v1/authorizations/token-issued}
+ * ({@link #tokenIssued}, #415) so the DC makes the grant, provisioned PENDING, ACTIVE.
  *
  * <h2>Transport</h2>
  * <ul>
@@ -72,6 +74,7 @@ public class DataCustodianBackchannelClient {
 	private static final String SUBSCRIPTIONS_PATH = "/internal/backchannel/v1/subscriptions";
 	private static final String CLIENT_AUTHORIZATIONS_PATH = "/internal/backchannel/v1/client-authorizations";
 	private static final String TOKEN_REFRESHED_PATH = "/internal/backchannel/v1/authorizations/token-refreshed";
+	private static final String TOKEN_ISSUED_PATH = "/internal/backchannel/v1/authorizations/token-issued";
 
 	private final RestClient restClient;
 
@@ -139,14 +142,31 @@ public class DataCustodianBackchannelClient {
 	 *                                           status, or a success status other than {@code 204}
 	 */
 	public void tokenRefreshed(TokenRefreshedBackchannelRequest request) {
-		HttpStatusCode status = call(() -> retrieve(TOKEN_REFRESHED_PATH, request, true)
-				.toBodilessEntity().getStatusCode());
-		if (status.value() != HttpStatus.NO_CONTENT.value()) {
-			throw new DataCustodianBackchannelException(
-					"DC back-channel token-refreshed answered " + status.value() + ", expected 204");
-		}
+		postExpectingNoContent(TOKEN_REFRESHED_PATH, request, "token-refreshed");
 		// No correlation id and no expiry above DEBUG.
 		log.debug("DC back-channel token-refreshed ok: correlation_id={}", request.correlationId());
+	}
+
+	/**
+	 * Tell the DC that the AS has saved the first token of a customer grant, so the grant it provisioned PENDING
+	 * becomes ACTIVE (#415). Same authentication, timeouts and error mapping as {@link #tokenRefreshed}; the DC
+	 * answers {@code 204 No Content}.
+	 *
+	 * @throws DataCustodianBackchannelException with {@link DataCustodianBackchannelException#isGrantEnded()}
+	 *                                           {@code true} on a {@code 404} (the DC has no such grant to activate:
+	 *                                           revoked meanwhile, or unknown), and {@code false} on any other failure
+	 */
+	public void tokenIssued(TokenIssuedBackchannelRequest request) {
+		postExpectingNoContent(TOKEN_ISSUED_PATH, request, "token-issued");
+		log.debug("DC back-channel token-issued ok: correlation_id={}", request.correlationId());
+	}
+
+	private void postExpectingNoContent(String path, Object request, String name) {
+		HttpStatusCode status = call(() -> retrieve(path, request, true).toBodilessEntity().getStatusCode());
+		if (status.value() != HttpStatus.NO_CONTENT.value()) {
+			throw new DataCustodianBackchannelException(
+					"DC back-channel " + name + " answered " + status.value() + ", expected 204");
+		}
 	}
 
 	private <T> T post(String path, Object request, Class<T> responseType) {

@@ -67,16 +67,31 @@ public interface SubscriptionProvisioningService {
 
 	/**
 	 * Records the expiry of an access token the AS minted on a refresh (#415). A later expiry replaces the
-	 * stored one; an earlier one never shortens it.
+	 * stored one; an earlier one never shortens it. A refresh proves the AS saved the grant's first token, so a
+	 * PENDING grant inside its term is made ACTIVE first (the retry of {@link #activateCustomerGrant}).
 	 *
 	 * @param correlationId the grant's correlation id
 	 * @param expiresAt     the new access token's expiry
-	 * @param now           the time the refresh is recorded; the grant must be ACTIVE and inside its term at it
-	 * @return true when the grant is a live customer grant (whether or not the expiry moved); false for an
-	 *         unknown correlation id, a client Authorization (no RetailCustomer), a grant that is not ACTIVE or
-	 *         one outside its term. The caller must not tell which.
+	 * @param now           the time the refresh is recorded; the grant must be ACTIVE or PENDING and inside its term
+	 *                      at it
+	 * @return true when the grant is (now) a live customer grant (whether or not the expiry moved); false for an
+	 *         unknown correlation id, a client Authorization (no RetailCustomer), a grant that is neither ACTIVE nor
+	 *         PENDING, or one outside its term. The caller must not tell which.
 	 */
 	boolean recordTokenRefresh(String correlationId, Instant expiresAt, Instant now);
+
+	/**
+	 * Makes a provisioned customer grant ACTIVE once the AS has saved its first token (#415). Provisioning stores a
+	 * customer grant PENDING, because the AS can still refuse the token after the back-channel call (the FB_51
+	 * {@code customerResourceURI} check, refresh-token generation, its own save); a grant the AS never completed
+	 * must never be live.
+	 *
+	 * @param correlationId the grant's correlation id
+	 * @return true when the grant is now ACTIVE (it was PENDING, or was already ACTIVE); false for an unknown
+	 *         correlation id, a client Authorization (no RetailCustomer), or a grant that is neither (revoked,
+	 *         expired). The caller must not tell which.
+	 */
+	boolean activateCustomerGrant(String correlationId);
 
 	/**
 	 * Command-side payload for {@link #provisionFromGrant(SubscriptionProvisionCommand)}.

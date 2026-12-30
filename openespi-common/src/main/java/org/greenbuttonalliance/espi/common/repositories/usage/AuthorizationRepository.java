@@ -103,19 +103,35 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 	Optional<AuthorizationEntity> findByCorrelationId(String correlationId);
 
 	/**
-	 * Moves a live customer grant's access-token expiry later, never earlier (#415), in one statement that writes
+	 * Moves a customer grant's access-token expiry later, never earlier (#415), in one statement that writes
 	 * only {@code expires_in}. The caller never flushes a loaded entity for this, so a revoke committed in between
-	 * is not overwritten back to ACTIVE, and two racing refreshes cannot store the earlier expiry.
+	 * is not overwritten, and two racing refreshes cannot store the earlier expiry. A PENDING grant (provisioned,
+	 * its first token not yet saved by the AS) is moved too: a replayed code exchange reports a new expiry for it.
 	 *
 	 * @param expiresIn epoch milliseconds
-	 * @return 1 when the correlation id names an ACTIVE customer grant (whether or not the expiry moved), else 0
+	 * @return 1 when the correlation id names an ACTIVE or PENDING customer grant (whether or not the expiry moved),
+	 *         else 0
 	 */
 	@Modifying
 	@Query("UPDATE AuthorizationEntity a SET a.expiresIn = CASE WHEN a.expiresIn IS NULL OR a.expiresIn < :expiresIn"
 			+ " THEN :expiresIn ELSE a.expiresIn END"
-			+ " WHERE a.correlationId = :correlationId AND a.status = '" + AuthorizationEntity.STATUS_ACTIVE + "'"
-			+ " AND a.retailCustomer IS NOT NULL")
+			+ " WHERE a.correlationId = :correlationId AND a.status IN ('" + AuthorizationEntity.STATUS_ACTIVE + "', '"
+			+ AuthorizationEntity.STATUS_PENDING + "') AND a.retailCustomer IS NOT NULL")
 	int extendCustomerGrantExpiry(@Param("correlationId") String correlationId, @Param("expiresIn") long expiresIn);
+
+	/**
+	 * Makes a PENDING customer grant ACTIVE (#415): the AS saved the grant's first token, or a refresh proves it did.
+	 * One statement that writes only {@code status} and only from PENDING, so a grant revoked meanwhile is never
+	 * revived.
+	 *
+	 * @return 1 when a PENDING customer grant became ACTIVE, else 0 (unknown, a client Authorization, or not PENDING)
+	 */
+	// flush, then clear: no caller in the same transaction goes on reading the grant as PENDING from the context
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("UPDATE AuthorizationEntity a SET a.status = '" + AuthorizationEntity.STATUS_ACTIVE + "'"
+			+ " WHERE a.correlationId = :correlationId AND a.status = '" + AuthorizationEntity.STATUS_PENDING + "'"
+			+ " AND a.retailCustomer IS NOT NULL")
+	int activatePendingCustomerGrant(@Param("correlationId") String correlationId);
 
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.scope = :scope AND a.retailCustomer.id = :retailCustomerId")
 	Optional<AuthorizationEntity> findByScope(@Param("scope") String scope, @Param("retailCustomerId") UUID retailCustomerId);

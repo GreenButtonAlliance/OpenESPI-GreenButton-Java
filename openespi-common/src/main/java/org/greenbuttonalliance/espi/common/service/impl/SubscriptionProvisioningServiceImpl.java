@@ -212,14 +212,45 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		}
 		AuthorizationEntity grant = found.get();
 		// one answer for every refusal (the caller learns nothing about which check failed)
-		if (grant.getRetailCustomer() == null || !grant.isLiveCustomerGrant(now)) {
+		// the status itself, never isActive() (which also asks the stored expiry, and A′ never does)
+		boolean pending = grant.isPending();
+		boolean active = AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus());
+		if (grant.getRetailCustomer() == null || !(pending || active) || !grant.insideTerm(now)) {
 			log.debug("Token refresh not recorded: authorization {} is not a live customer grant", grant.getId());
 			return false;
 		}
+		if (pending) {
+			// a refresh token exists only once the AS saved the grant's first token: the retry of activation.
+			// 0 rows when a revoke (or a concurrent activation) got there first; the update below decides.
+			authorizationRepository.activatePendingCustomerGrant(correlationId);
+		}
 		// one statement that writes only expires_in: the loaded entity is never changed, so it is never flushed
-		// over a revoke committed meanwhile (the update itself requires ACTIVE)
+		// over a revoke committed meanwhile (the update itself requires ACTIVE or PENDING, and a grant this path
+		// found PENDING is ACTIVE by now unless revoked)
 		return authorizationRepository.extendCustomerGrantExpiry(correlationId,
 				clampToTerm(expiresAt, grant.getAuthorizedPeriod()).toEpochMilli()) > 0;
+	}
+
+	@Override
+	public boolean activateCustomerGrant(String correlationId) {
+		if (correlationId == null) {
+			return false;
+		}
+		if (authorizationRepository.activatePendingCustomerGrant(correlationId) > 0) {
+			log.info("Customer grant activated: the AS saved its first token (correlation_id={})", correlationId);
+			return true;
+		}
+		// Not PENDING: already ACTIVE (a repeated call, or a refresh activated it first) is success; anything else
+		// (unknown, a client Authorization, revoked, expired) is the one refusal
+		boolean active = authorizationRepository.findByCorrelationId(correlationId)
+				.filter(grant -> grant.getRetailCustomer() != null
+						&& AuthorizationEntity.STATUS_ACTIVE.equals(grant.getStatus()))
+				.isPresent();
+		if (!active) {
+			log.debug("Customer grant not activated: correlation_id={} names no PENDING or ACTIVE customer grant",
+					correlationId);
+		}
+		return active;
 	}
 
 	/**
@@ -312,7 +343,10 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		AuthorizationEntity authorization = new AuthorizationEntity(customer, application, command.grantedScope());
 		authorization.setId(ids.authorizationId(command.correlationId()));
 		authorization.setThirdParty(command.clientId());
-		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
+		// #415: PENDING until the AS has saved the grant's first token (activateCustomerGrant). The AS can still refuse
+		// the token after this call, and a grant it never completed must never be live (A′: a live grant is ACTIVE
+		// and inside its term, whatever its stored expiry, so an ACTIVE orphan would stay live for its whole term).
+		authorization.setStatus(AuthorizationEntity.STATUS_PENDING);
 		authorization.setGrantType(GrantType.AUTHORIZATION_CODE);
 		authorization.setTokenType(TokenType.BEARER); // token_type is required in espi.xsd (#412)
 		authorization.setCorrelationId(command.correlationId());

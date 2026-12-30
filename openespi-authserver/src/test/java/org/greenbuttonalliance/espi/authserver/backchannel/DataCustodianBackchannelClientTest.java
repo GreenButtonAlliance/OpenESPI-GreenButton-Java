@@ -409,6 +409,47 @@ class DataCustodianBackchannelClientTest {
 		assertThat(tokenRefreshedRequest().toString()).doesNotContain("corr-7f3a1c20");
 	}
 
+	private static final String TOKEN_ISSUED_URL =
+			"http://dc.example/internal/backchannel/v1/authorizations/token-issued";
+
+	@Test
+	@DisplayName("token-issued: posts exactly the pinned request JSON and accepts 204 No Content")
+	void tokenIssuedWireContract() throws Exception {
+		server.expect(requestTo(TOKEN_ISSUED_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(readContract("backchannel-token-issued-request.json"), JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+		client.tokenIssued(new TokenIssuedBackchannelRequest("corr-7f3a1c20"));
+
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("token-issued: a 404 is grant-ended; 500 and a 2xx other than 204 are failures")
+	void tokenIssuedFailures() {
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+		server.expect(requestTo(TOKEN_ISSUED_URL))
+				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
+		TokenIssuedBackchannelRequest request = new TokenIssuedBackchannelRequest("corr-7f3a1c20");
+
+		assertThatThrownBy(() -> client.tokenIssued(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isTrue());
+		assertThatThrownBy(() -> client.tokenIssued(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("500");
+		assertThatThrownBy(() -> client.tokenIssued(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse())
+				.hasMessageContaining("200");
+		assertThat(request.toString()).doesNotContain("corr-7f3a1c20");
+		server.verify();
+	}
+
 	/** Reads a shared wire-contract fixture from the repo-root {@code contracts/} directory. */
 	private static String readContract(String name) throws Exception {
 		for (Path candidate : new Path[] { Path.of("..", "contracts"), Path.of("contracts") }) {

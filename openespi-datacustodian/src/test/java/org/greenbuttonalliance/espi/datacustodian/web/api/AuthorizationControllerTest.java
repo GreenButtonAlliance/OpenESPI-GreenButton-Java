@@ -348,10 +348,12 @@ class AuthorizationControllerTest {
 			usagePoint.setServiceCategory(ServiceCategory.ELECTRICITY);
 			usagePoint.setRetailCustomer(customer);
 			usagePointRepository.saveAndFlush(usagePoint);
-			return subscriptionProvisioning.provisionFromGrant(new SubscriptionProvisionCommand(
+			UUID id = subscriptionProvisioning.provisionFromGrant(new SubscriptionProvisionCommand(
 					correlationId, CUSTOMER_CLIENT, "FB=1_3_4_5_15;IntervalDuration=3600;BlockDuration=daily",
 					customer.getId(), List.of(POINT), new DateTimeInterval(31_536_000L, start), expiresAt))
 					.authorizationId();
+			subscriptionProvisioning.activateCustomerGrant(correlationId); // the AS saved the grant's first token
+			return id;
 		}
 
 		@Test
@@ -380,6 +382,7 @@ class AuthorizationControllerTest {
 					"authz-export-415-grant", CUSTOMER_CLIENT, "FB=1_3_4_5_15;IntervalDuration=3600;BlockDuration=daily",
 					customer.getId(), List.of(POINT), new DateTimeInterval(31_536_000L, start), expiresAt))
 					.authorizationId();
+			subscriptionProvisioning.activateCustomerGrant("authz-export-415-grant"); // the AS saved its first token
 
 			String xml = mockMvc.perform(get("/espi/1_1/resource/Authorization/" + id)
 							.with(opaqueToken().authorities(new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))))

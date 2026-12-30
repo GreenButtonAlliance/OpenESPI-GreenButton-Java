@@ -20,6 +20,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenIssuedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenRefreshedRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -38,12 +39,17 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * AS&rarr;DC back-channel (#415): the AS reports each refreshed access token's expiry so the DC's
- * stored expiry follows the token. Not part of the ESPI standard; same HTTP Basic chain as the other
- * {@code /internal/backchannel/} endpoints.
+ * AS&rarr;DC back-channel (#415) for a customer grant's tokens. Not part of the ESPI standard; same HTTP Basic chain as
+ * the other {@code /internal/backchannel/} endpoints.
+ * <ul>
+ *   <li>{@code token-issued}: the AS saved the grant's first token, so the PENDING grant provisioning stored becomes
+ *       ACTIVE. Until then the grant is never live: the AS can still refuse the token after provisioning.</li>
+ *   <li>{@code token-refreshed}: the AS reports each refreshed access token's expiry so the DC's stored expiry follows
+ *       the token (and activates a grant still PENDING, the retry of {@code token-issued}).</li>
+ * </ul>
  *
- * <p>Every refusal (unknown correlation id, a client Authorization, a grant that is not ACTIVE, one outside
- * its term) is the same 404 body, so the answer says nothing about which check failed.</p>
+ * <p>Every refusal (unknown correlation id, a client Authorization, a grant revoked or ended, one outside its term)
+ * is the same 404 body, so the answer says nothing about which check failed.</p>
  */
 @Slf4j
 @RestController
@@ -53,11 +59,22 @@ public class TokenRefreshedController {
 
 	private final SubscriptionProvisioningService provisioningService;
 
+	@PostMapping("/token-issued")
+	public ResponseEntity<Map<String, String>> tokenIssued(@Valid @RequestBody TokenIssuedRequest request) {
+		return provisioningService.activateCustomerGrant(request.correlationId())
+				? ResponseEntity.noContent().build()
+				: notFound();
+	}
+
 	@PostMapping("/token-refreshed")
 	public ResponseEntity<Map<String, String>> tokenRefreshed(@Valid @RequestBody TokenRefreshedRequest request) {
 		if (provisioningService.recordTokenRefresh(request.correlationId(), request.expiresAt(), Instant.now())) {
 			return ResponseEntity.noContent().build();
 		}
+		return notFound();
+	}
+
+	private static ResponseEntity<Map<String, String>> notFound() {
 		return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(Map.of(
 				"error", "not_found",
 				"error_description", "The request cannot be processed"));

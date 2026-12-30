@@ -91,8 +91,14 @@ import java.util.UUID;
  * <h2>Failure handling</h2>
  * Any {@link DataCustodianBackchannelException} is rethrown as an {@link OAuth2AuthenticationException}
  * with error code {@code server_error}. Spring AS's token endpoint converts that into a standard
- * OAuth2 error response, so the TP receives a clean failure and no token is issued. No half-issued
- * grants &mdash; the back-channel result is the gate.
+ * OAuth2 error response, so the TP receives a clean failure and no token is issued.
+ *
+ * <h2>No half-issued customer grants (#415)</h2>
+ * The DC stores the customer grant this customizer provisions as PENDING, never live: after this call the token can
+ * still be refused (the FB_51 {@code customerResourceURI} check below, refresh-token generation, the AS's save of the
+ * authorization). Only once Spring Authorization Server has saved the authorization does
+ * {@link EspiTokenResponseSuccessHandler} tell the DC ({@code token-issued}) to make it ACTIVE; a refresh activates a
+ * grant still PENDING too ({@code token-refreshed}). A refused exchange leaves a PENDING grant that never releases data.
  */
 @Slf4j
 @Service
