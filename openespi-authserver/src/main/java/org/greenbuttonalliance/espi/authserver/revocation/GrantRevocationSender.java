@@ -92,8 +92,9 @@ public class GrantRevocationSender {
 	}
 
 	/**
-	 * Sends up to {@code batchSize} due rows, one at a time, each leased just before its own send; one bad row never
-	 * stops the rest. Returns the number of rows removed from the outbox.
+	 * Sends up to {@code batchSize} due rows, one at a time, each leased just before its own send; one failed send
+	 * (or outcome write) never stops the rest. A failed lease write (the database is down) ends the run by throwing:
+	 * the job logs it and the next run continues. Returns the number of rows removed from the outbox.
 	 */
 	public int sendDue() {
 		int removed = 0;
@@ -191,7 +192,12 @@ public class GrantRevocationSender {
 		return delay.compareTo(properties.backoffMax()) > 0 ? properties.backoffMax() : delay;
 	}
 
+	/**
+	 * What the log says about a failure: the back-channel code, else the exception's simple class name (never its
+	 * message), so a database failure on the lease or outcome write is not mistaken for a network one. Only the
+	 * stored {@code last_error} is limited to the fixed codes.
+	 */
 	private static String code(RuntimeException e) {
-		return e instanceof DataCustodianBackchannelException back ? back.failureCode() : TRANSPORT;
+		return e instanceof DataCustodianBackchannelException back ? back.failureCode() : e.getClass().getSimpleName();
 	}
 }

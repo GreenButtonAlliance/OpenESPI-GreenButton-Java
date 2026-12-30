@@ -107,16 +107,22 @@ public class GrantRevocationOutbox {
 		return jdbcTemplate.query(CLAIM_SQL, MAPPER, correlationId, utc(now)).stream().findFirst();
 	}
 
-	/** Removes the row; runs inside the transaction that claimed it. */
+	/**
+	 * Removes the row, in the caller's transaction. The sender calls it after its send, in a second short transaction:
+	 * the claiming transaction has already committed by then, and the row's lease (a pushed-out {@code nextAttemptAt})
+	 * keeps other nodes off it meanwhile.
+	 */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void delete(String correlationId) {
 		jdbcTemplate.update(DELETE_SQL, correlationId);
 	}
 
 	/**
-	 * Records an attempt's outcome, inside the transaction that claimed the row. A row with {@code failedAt} set is
-	 * given up but kept, and is claimed again once its {@code nextAttemptAt} is due: the sender must push
-	 * {@code nextAttemptAt} out (to the longest backoff) when it sets {@code failedAt}.
+	 * Writes the row's schedule, in the caller's transaction: the sender leases a claimed row with it (pushing
+	 * {@code nextAttemptAt} out) in the claiming transaction, and records the attempt's outcome with it in a second
+	 * short transaction after the send. A row with {@code failedAt} set is given up but kept, and is claimed again
+	 * once its {@code nextAttemptAt} is due: the sender must push {@code nextAttemptAt} out (to the longest backoff)
+	 * when it sets {@code failedAt}.
 	 */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void reschedule(String correlationId, int attempts, Instant nextAttemptAt, String lastError,

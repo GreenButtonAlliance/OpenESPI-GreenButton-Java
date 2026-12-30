@@ -195,11 +195,14 @@ public class RegisteredClientAdminDao {
      * row. Telling those grants apart here would add a rule that could only ever skip a revocation.</p>
      */
     private void revokeCustomerGrants(String id, GrantRevocationReason reason) {
-        // read fully before queueing: no insert runs while the result set is open
-        List<StoredAttributes> stored = jdbcTemplate.query(SELECT_ATTRIBUTES_SQL,
-                (rs, rowNum) -> new StoredAttributes(rs.getString(ID_COLUMN), text(rs.getObject("attributes"))), id);
-        for (StoredAttributes row : stored) {
-            customerGrantCorrelationId(row).ifPresent(correlationId -> revocations.revoke(correlationId, reason));
+        // Each row is parsed as it is read and only its correlation id is kept (about 100 bytes per customer grant),
+        // never the serialized attributes text (1-3 KB per row). All are read before queueing: no insert runs while
+        // the result set is open.
+        List<Optional<String>> correlationIds = jdbcTemplate.query(SELECT_ATTRIBUTES_SQL,
+                (rs, rowNum) -> customerGrantCorrelationId(
+                        new StoredAttributes(rs.getString(ID_COLUMN), text(rs.getObject("attributes")))), id);
+        for (Optional<String> correlationId : correlationIds) {
+            correlationId.ifPresent(value -> revocations.revoke(value, reason));
         }
     }
 

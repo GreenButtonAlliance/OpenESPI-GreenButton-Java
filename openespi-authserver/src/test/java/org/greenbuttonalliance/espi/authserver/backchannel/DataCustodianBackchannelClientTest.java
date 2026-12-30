@@ -539,6 +539,29 @@ class DataCustodianBackchannelClientTest {
 		server.verify();
 	}
 
+	@Test
+	@DisplayName("revoked: a 404 with an empty body or a JSON-array body is not grant-ended (retried, not dropped)")
+	void revokedEmptyOrArrayNotFoundIsNotGrantEnded() {
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body("[]"));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body("[{\"error\":\"not_found\"}]"));
+		GrantRevokedBackchannelRequest request = revokedRequest();
+
+		assertThatThrownBy(() -> client.revoked(request)).as("empty body")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e).extracting(DataCustodianBackchannelException::isGrantEnded,
+								DataCustodianBackchannelException::failureCode).containsExactly(false, "HTTP 404"));
+		assertThatThrownBy(() -> client.revoked(request)).as("empty JSON array")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse());
+		assertThatThrownBy(() -> client.revoked(request)).as("JSON array holding the DC's error")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse());
+		server.verify();
+	}
+
 	/** Reads a shared wire-contract fixture from the repo-root {@code contracts/} directory. */
 	private static String readContract(String name) throws Exception {
 		for (Path candidate : new Path[] { Path.of("..", "contracts"), Path.of("contracts") }) {

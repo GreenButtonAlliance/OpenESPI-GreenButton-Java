@@ -18,6 +18,8 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
+import java.sql.ResultSet;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -147,9 +149,21 @@ class RegisteredClientAdminDaoTest {
 				+ "\"name\":\"89b48a80-4453-5af4-beec-f80e151886f9\"}}").toString();
 	}
 
+	/** Runs the DAO's own RowMapper over one mocked result-set row per stored authorization. */
+	@SuppressWarnings("unchecked")
 	private void storedAuthorizations(String id, RegisteredClientAdminDao.StoredAttributes... rows) {
 		when(jdbcTemplate.query(eq(RegisteredClientAdminDao.SELECT_ATTRIBUTES_SQL), any(RowMapper.class), eq(id)))
-				.thenReturn(List.of(rows));
+				.thenAnswer(invocation -> {
+					RowMapper<Object> mapper = invocation.getArgument(1);
+					List<Object> mapped = new ArrayList<>();
+					for (int i = 0; i < rows.length; i++) {
+						ResultSet rs = mock(ResultSet.class);
+						when(rs.getString("id")).thenReturn(rows[i].id());
+						when(rs.getObject("attributes")).thenReturn(rows[i].attributes());
+						mapped.add(mapper.mapRow(rs, i));
+					}
+					return mapped;
+				});
 	}
 
 	private static RegisteredClientAdminDao.StoredAttributes[] mixedAuthorizations() {

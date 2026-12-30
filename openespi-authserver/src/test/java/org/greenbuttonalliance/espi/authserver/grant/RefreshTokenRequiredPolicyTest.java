@@ -56,9 +56,14 @@ class RefreshTokenRequiredPolicyTest {
 	}
 
 	private static OAuth2AuthorizationCodeRequestAuthenticationContext request(RegisteredClient client) {
+		return request(client, "https://tp.example/cb");
+	}
+
+	private static OAuth2AuthorizationCodeRequestAuthenticationContext request(RegisteredClient client,
+			String redirectUri) {
 		OAuth2AuthorizationCodeRequestAuthenticationToken request = new OAuth2AuthorizationCodeRequestAuthenticationToken(
 				"https://as.example/oauth2/authorize", client.getClientId(),
-				new TestingAuthenticationToken("customer", null), "https://tp.example/cb", "state-1",
+				new TestingAuthenticationToken("customer", null), redirectUri, "state-1",
 				Set.of("FB=4_5_15"), Map.of());
 		return OAuth2AuthorizationCodeRequestAuthenticationContext.with(request).registeredClient(client).build();
 	}
@@ -79,5 +84,23 @@ class RefreshTokenRequiredPolicyTest {
 								x -> x.getAuthorizationCodeRequestAuthentication().getRedirectUri(),
 								x -> x.getAuthorizationCodeRequestAuthentication().getState())
 						.containsExactly(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT, "https://tp.example/cb", "state-1"));
+	}
+
+	@Test
+	@DisplayName("an absent or blank redirect_uri is answered at the client's single registered redirect URI")
+	void fallsBackToTheRegisteredRedirectUri() {
+		RegisteredClient client = client(false);
+
+		assertThatThrownBy(() -> RefreshTokenRequiredPolicy.authorizationCodeValidator().accept(request(client, null)))
+				.as("absent")
+				.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class, e -> assertThat(e)
+						.extracting(x -> x.getError().getErrorCode(),
+								x -> x.getAuthorizationCodeRequestAuthentication().getRedirectUri())
+						.containsExactly(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT, "https://tp.example/cb"));
+		assertThatThrownBy(() -> RefreshTokenRequiredPolicy.authorizationCodeValidator().accept(request(client, " ")))
+				.as("blank")
+				.isInstanceOfSatisfying(OAuth2AuthorizationCodeRequestAuthenticationException.class, e -> assertThat(e)
+						.extracting(x -> x.getAuthorizationCodeRequestAuthentication().getRedirectUri())
+						.isEqualTo("https://tp.example/cb"));
 	}
 }

@@ -155,10 +155,15 @@ due row (claim, push `next_attempt_at` out by `backoff-max`, commit), calls the 
 transaction held, then deletes the row on `204` or the DC's fixed 404, or reschedules it with a
 doubling backoff. Two AS nodes never send the same row at once; delivery is at-least-once, which the
 idempotent endpoint allows. A row still unsent after `give-up-after` gets `failed_at`, is logged
-at ERROR once and kept, and is retried at `backoff-max`. What ends a grant at the AS: a save that
-invalidates a still-valid stored refresh token (a revocation at `/oauth2/revoke`, an admin
-token revocation, a client's tokens revoked or the client deleted), a code exchange the DC could not activate, and a refresh the DC refused with its own
-404 (the AS authorization is removed and the Third Party gets `invalid_grant`).
+at ERROR once and kept, and is retried at `backoff-max`. What ends a grant at the AS:
+- a save that invalidates a still-valid stored refresh token: the Third Party's revocation at
+  `/oauth2/revoke`, or a replayed authorization code (`refresh_token_revoked`);
+- an administrator's revocation of one token, which removes the authorization (`admin_token_revoked`);
+- an administrator's revoke-all of a client's tokens, or the deletion of the client, which delete its
+  authorizations in bulk (`client_tokens_revoked`, `client_deleted`);
+- a code exchange the DC could not activate (`exchange_refused`);
+- a refresh the DC refused with its own 404: the AS authorization is removed and the Third Party gets
+  `invalid_grant` (`refresh_refused`).
 
 Out of scope for #429: term expiry, the portal revoke, client status suspended/revoked/locked
 (#345), client tokens, the legacy `DataCustodianIntegrationController.revokeGrant` (#407), and Bulk
