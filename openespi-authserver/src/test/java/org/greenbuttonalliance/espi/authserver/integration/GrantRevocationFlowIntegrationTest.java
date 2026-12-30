@@ -316,14 +316,19 @@ class GrantRevocationFlowIntegrationTest {
 		doThrow(new DataCustodianBackchannelException("DC back-channel 500: dc-private-detail", false, 500))
 				.when(backchannelClient).tokenRefreshed(any());
 
-		mockMvc.perform(post("/oauth2/token")
+		String body = mockMvc.perform(post("/oauth2/token")
 						.with(httpBasic(clientId, clientSecret))
 						.param("grant_type", "refresh_token")
 						.param("refresh_token", grant.refreshToken()))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.error").value("server_error"))
-				.andExpect(jsonPath("$.access_token").doesNotExist());
+				.andExpect(jsonPath("$.error_description")
+						.value("The Data Custodian could not record the refreshed access token"))
+				.andExpect(jsonPath("$.access_token").doesNotExist())
+				.andReturn().getResponse().getContentAsString();
 
+		assertThat(body).doesNotContain("dc-private-detail");
+		verify(backchannelClient, times(1)).tokenRefreshed(any());
 		assertThat(authorizationService.findByToken(grant.refreshToken(), OAuth2TokenType.REFRESH_TOKEN)).isNotNull();
 		assertThat(rows(grant)).isEmpty();
 	}

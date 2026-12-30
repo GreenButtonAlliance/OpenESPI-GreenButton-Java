@@ -31,7 +31,7 @@ public class DataCustodianBackchannelException extends RuntimeException {
 	private final Integer status;
 
 	public DataCustodianBackchannelException(String message) {
-		this(message, false);
+		this(message, false, null);
 	}
 
 	/** A failure with no answer from the DC (transport): no status. */
@@ -39,11 +39,6 @@ public class DataCustodianBackchannelException extends RuntimeException {
 		super(message, cause);
 		this.grantEnded = false;
 		this.status = null;
-	}
-
-	/** @param grantEnded whether the DC answered that it no longer has the grant */
-	public DataCustodianBackchannelException(String message, boolean grantEnded) {
-		this(message, grantEnded, null);
 	}
 
 	/**

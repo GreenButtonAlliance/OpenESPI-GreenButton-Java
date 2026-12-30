@@ -35,6 +35,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
@@ -101,6 +104,9 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	@Autowired
 	private SignedHandoffCodec codec;
+
+	@Autowired
+	private OAuth2AuthorizationService authorizationService;
 
 	@MockitoBean
 	private DataCustodianBackchannelClient backchannelClient;
@@ -413,6 +419,9 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.andExpect(jsonPath("$.access_token").doesNotExist());
 
 		verify(backchannelClient, times(1)).tokenIssued(any());
+		assertThat(authorizationService.findByToken(code, new OAuth2TokenType(OAuth2ParameterNames.CODE)))
+				.as("the refused exchange's authorization is removed")
+				.isNull();
 		// The removal queued exchange_refused; after its commit the DC is told revoked (sent on the task executor)
 		verify(backchannelClient, timeout(10_000)).revoked(new GrantRevokedBackchannelRequest(correlationId));
 	}

@@ -14,6 +14,10 @@ import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackchannelRequest;
@@ -27,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -315,23 +320,46 @@ class GrantBackchannelTokenCustomizerTest {
 	@Test
 	@DisplayName("#429 refresh: the DC's 404 is invalid_grant even when the authorization is already gone or its removal fails")
 	void refreshDcGrantEndedIsInvalidGrantWhateverTheRemoval() {
-		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: detail", true, 404))
+		String correlationId = "corr-r-404b";
+		String dcDetail = "dc-private-detail";
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: " + dcDetail, true, 404))
 				.when(client).tokenRefreshed(any());
-		OAuth2Authorization auth = withPriorAccessToken(
-				authorizationWithGrantContext("corr-r-404b", CUSTOMER, "FB_1", ""));
-		when(authorizationService.findById("auth-corr-r-404b")).thenReturn(null, auth);
-		doThrow(new IllegalStateException("database down"))
+		// An authorization id unrelated to the correlation id, as Spring Authorization Server assigns it
+		OAuth2Authorization auth = OAuth2Authorization.from(withPriorAccessToken(
+				authorizationWithGrantContext(correlationId, CUSTOMER, "FB_1", "")))
+				.id("7c1e9a52-3d4b-4f60-9a8e-2b5d6c7e8f90")
+				.build();
+		when(authorizationService.findById(auth.getId())).thenReturn(null, auth);
+		// The removal failure quotes the correlation id, as a database error can
+		doThrow(new IllegalStateException("duplicate key " + correlationId))
 				.when(authorizationService).remove(auth, GrantRevocationReason.REFRESH_REFUSED);
-
-		for (int i = 0; i < 2; i++) {
-			OAuth2TokenClaimsContext ctx = buildContext(auth, AuthorizationGrantType.REFRESH_TOKEN);
-			assertThatThrownBy(() -> customizer.customize(ctx))
-					.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
-							e -> assertThat(e.getError())
-									.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
-									.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+		ListAppender<ILoggingEvent> logs = new ListAppender<>();
+		Logger logger = (Logger) LoggerFactory.getLogger(GrantBackchannelTokenCustomizer.class);
+		Level previousLevel = logger.getLevel();
+		logger.setLevel(Level.DEBUG);
+		logs.start();
+		logger.addAppender(logs);
+		try {
+			for (int i = 0; i < 2; i++) {
+				OAuth2TokenClaimsContext ctx = buildContext(auth, AuthorizationGrantType.REFRESH_TOKEN);
+				assertThatThrownBy(() -> customizer.customize(ctx))
+						.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+								e -> assertThat(e.getError())
+										.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+										.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+			}
+		} finally {
+			logger.detachAppender(logs);
+			logger.setLevel(previousLevel);
 		}
 		verify(authorizationService, times(1)).remove(auth, GrantRevocationReason.REFRESH_REFUSED);
+		assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR)
+				.singleElement()
+				.extracting(ILoggingEvent::getFormattedMessage).asString()
+				.contains("Could not remove")
+				.doesNotContain(correlationId, dcDetail);
+		assertThat(logs.list).filteredOn(e -> e.getLevel().isGreaterOrEqual(Level.INFO))
+				.allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain(correlationId, dcDetail));
 	}
 
 	@Test
