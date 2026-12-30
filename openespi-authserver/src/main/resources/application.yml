@@ -152,6 +152,16 @@ espi:
       grace-period: 7d      # keep rows this long after their latest token expiry
       batch-size: 500       # rows per transaction
       audit-retention: 395d # keep purge audit rows ~13 months; extend to regulatory requirement
+    # Grant revocations owed to the Data Custodian (#429): sent right after the AS transaction commits, and
+    # retried from the dc_grant_revocation outbox. Values shown are the defaults.
+    grant-revocation:
+      enabled: true
+      interval: 5s          # delay between retry runs
+      initial-delay: 10s    # delay before the first run after startup
+      batch-size: 20        # rows per run
+      backoff-initial: 5s   # delay after the first failure; doubles per failure
+      backoff-max: 5m       # longest delay between attempts
+      give-up-after: 1d     # then mark failed and log ERROR once; the row is still retried every backoff-max
     # RFC 7591 dynamic client registration (POST /oauth2/register, #196). The espi_registrar client
     # obtains the single-use client.create initial access token via client_credentials. Its secret is
     # stored bcrypt-encoded; leave unset to keep dynamic registration disabled (registrar not seeded).
