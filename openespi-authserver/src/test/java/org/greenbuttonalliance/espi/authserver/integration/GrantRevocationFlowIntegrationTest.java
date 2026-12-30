@@ -216,6 +216,20 @@ class GrantRevocationFlowIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("revoke-all of a grant whose revocation is still pending succeeds and keeps the one row and its reason")
+	void revokeAllAfterARefreshTokenRevocationKeepsOneRow() throws Exception {
+		Grant grant = grant();
+		revoke(grant.refreshToken(), "refresh_token");
+
+		mockMvc.perform(delete("/admin/oauth2/clients/" + clientId + "/tokens")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken()))
+				.andExpect(status().isOk());
+
+		assertThat(rows(grant)).containsExactly(Map.of("correlation_id", grant.correlationId(),
+				"reason", "refresh_token_revoked"));
+	}
+
+	@Test
 	@DisplayName("a client delete queues client_deleted for each customer grant, none for a client token")
 	void clientDeleteQueuesEachCustomerGrant() throws Exception {
 		Grant first = grant();

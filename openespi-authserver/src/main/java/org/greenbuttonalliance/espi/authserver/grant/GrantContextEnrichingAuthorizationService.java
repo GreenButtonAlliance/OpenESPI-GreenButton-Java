@@ -129,11 +129,11 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	}
 
 	/**
-	 * Saves the authorization. #429: when the save ends a customer grant's refresh token (the stored one is valid,
-	 * the saved one is the same token value and is invalidated: {@code /oauth2/revoke} of the refresh token, or an
-	 * authorization-code replay), its revocation is queued for the Data Custodian in the same transaction as the
-	 * save. A refresh, whether it keeps the refresh token or rotates it, and a revocation of the access token alone,
-	 * end nothing and queue nothing.
+	 * Saves the authorization. #429: when the save ends a customer grant's refresh token (the saved refresh token is
+	 * invalidated and the stored one is present and valid, whatever its value: {@code /oauth2/revoke} of the refresh
+	 * token, or an authorization-code replay), its revocation is queued for the Data Custodian in the same
+	 * transaction as the save. A refresh, whether it keeps the refresh token or rotates it, saves a valid refresh
+	 * token, and a revocation of the access token alone leaves it valid: both end nothing and queue nothing.
 	 */
 	@Override
 	public void save(OAuth2Authorization authorization) {
@@ -146,7 +146,7 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 			return;
 		}
 		transactions.executeWithoutResult(status -> {
-			boolean endsTheGrant = endsRefreshToken(delegate.findById(toSave.getId()), refreshToken);
+			boolean endsTheGrant = holdsAValidRefreshToken(delegate.findById(toSave.getId()));
 			delegate.save(toSave);
 			if (endsTheGrant) {
 				log.debug("Refresh token of correlation_id={} revoked; queueing the grant's revocation",
@@ -157,18 +157,17 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	}
 
 	/**
-	 * Whether the save of {@code saved} (an invalidated refresh token) ends the stored one: the stored refresh token
-	 * exists, is not invalidated, and has the same value. A rotated token (another value) never counts, and neither
-	 * does a refresh token invalidated already.
+	 * Whether the stored authorization still holds a usable refresh token: present and not invalidated, whatever its
+	 * value. Saving an invalidated refresh token over it ends the grant. The value is deliberately not compared: a
+	 * rotating client's refresh can commit a new token B while a revocation of A is in flight, and the revocation's
+	 * save then writes A invalidated over B, which ends the grant just the same (#429 security review).
 	 */
-	private static boolean endsRefreshToken(OAuth2Authorization stored,
-			OAuth2Authorization.Token<OAuth2RefreshToken> saved) {
+	private static boolean holdsAValidRefreshToken(OAuth2Authorization stored) {
 		if (stored == null) {
 			return false;
 		}
 		OAuth2Authorization.Token<OAuth2RefreshToken> storedToken = stored.getRefreshToken();
-		return storedToken != null && !storedToken.isInvalidated()
-				&& storedToken.getToken().getTokenValue().equals(saved.getToken().getTokenValue());
+		return storedToken != null && !storedToken.isInvalidated();
 	}
 
 	/**

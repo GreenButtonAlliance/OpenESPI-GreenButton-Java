@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -41,8 +42,18 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
@@ -342,7 +353,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 		Instant termEnd = TERM_START.plusSeconds(duration);
 		service.save(withRefreshToken(termed("auth-r9", TERM_START, duration), REFRESH_EXPIRY));
 		OAuth2Authorization first = savedOnce();
-		org.mockito.Mockito.clearInvocations(delegate);
+		clearInvocations(delegate);
 		// the refresh_token grant with rotation: a new value from the generator, with the client's TTL
 		Instant rotatedIssued = REFRESH_ISSUED.plusSeconds(86_400);
 		OAuth2Authorization rotated = OAuth2Authorization.from(first)
@@ -366,7 +377,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 						.token(new OAuth2RefreshToken("refresh-value", REFRESH_ISSUED, REFRESH_EXPIRY)).build());
 
 		assertThat(cases).allSatisfy((name, auth) -> {
-			org.mockito.Mockito.clearInvocations(delegate);
+			clearInvocations(delegate);
 			service.save(auth);
 			assertThat(savedOnce()).as(name).isSameAs(auth);
 		});
@@ -391,10 +402,10 @@ class GrantContextEnrichingAuthorizationServiceTest {
 				"no end", withRefreshToken(termed("auth-r10", TERM_START, 0), REFRESH_EXPIRY));
 
 		assertThat(cases).allSatisfy((name, auth) -> {
-			org.mockito.Mockito.clearInvocations(delegate);
+			clearInvocations(delegate);
 			service.save(auth);
 			OAuth2Authorization first = savedOnce();
-			org.mockito.Mockito.clearInvocations(delegate);
+			clearInvocations(delegate);
 			service.save(first);
 			assertThat(savedOnce()).as(name).isSameAs(first);
 		});
@@ -428,8 +439,8 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	private final List<Integer> transactionsOpenAtRevoke = new java.util.ArrayList<>();
 
 	private void recordTransactionAtRevoke() {
-		org.mockito.Mockito.doAnswer(invocation -> transactionsOpenAtRevoke.add(openTransactions))
-				.when(revocations).revoke(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
+		doAnswer(invocation -> transactionsOpenAtRevoke.add(openTransactions))
+				.when(revocations).revoke(anyString(), any());
 	}
 
 	@Test
@@ -437,17 +448,34 @@ class GrantContextEnrichingAuthorizationServiceTest {
 			+ " with the save, in one transaction")
 	void refreshTokenRevokedQueuesTheRevocation() {
 		OAuth2Authorization stored = customerGrant("auth-429-1");
-		org.mockito.Mockito.when(delegate.findById("auth-429-1")).thenReturn(stored);
+		when(delegate.findById("auth-429-1")).thenReturn(stored);
 		recordTransactionAtRevoke();
 		OAuth2Authorization revoked = refreshTokenInvalidated(stored);
 
 		service.save(revoked);
 
-		org.mockito.InOrder order = org.mockito.Mockito.inOrder(delegate, revocations);
+		InOrder order = inOrder(delegate, revocations);
 		order.verify(delegate).findById("auth-429-1");
 		order.verify(delegate).save(revoked);
 		order.verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.REFRESH_TOKEN_REVOKED);
 		assertThat(transactionsOpenAtRevoke).containsExactly(1);
+	}
+
+	@Test
+	@DisplayName("#429 security review: a revocation of A saved over a rotated, valid B (a refresh committed meanwhile)"
+			+ " ends the grant and queues refresh_token_revoked")
+	void invalidatingSaveOverARotatedTokenQueuesTheRevocation() {
+		OAuth2Authorization tokenA = customerGrant("auth-429-11");
+		OAuth2Authorization storedB = withTokens(OAuth2Authorization.from(tokenA), "rotated-value-b");
+		when(delegate.findById("auth-429-11")).thenReturn(storedB);
+		OAuth2Authorization revokedA = refreshTokenInvalidated(tokenA);
+
+		service.save(revokedA);
+
+		InOrder order = inOrder(delegate, revocations);
+		order.verify(delegate).save(revokedA);
+		order.verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.REFRESH_TOKEN_REVOKED);
+		verifyNoMoreInteractions(revocations);
 	}
 
 	@Test
@@ -462,14 +490,13 @@ class GrantContextEnrichingAuthorizationServiceTest {
 						OAuth2Authorization.from(stored).invalidate(stored.getAccessToken().getToken()).build()},
 				"refresh, token kept", new OAuth2Authorization[] {stored, OAuth2Authorization.from(stored).build()},
 				"refresh, token rotated", new OAuth2Authorization[] {stored, rotated},
-				"rotated value invalidated", new OAuth2Authorization[] {stored, refreshTokenInvalidated(rotated)},
 				"already invalidated", new OAuth2Authorization[] {refreshTokenInvalidated(stored),
 						refreshTokenInvalidated(stored)},
 				"not stored", new OAuth2Authorization[] {null, refreshTokenInvalidated(stored)});
 
 		assertThat(cases).allSatisfy((name, pair) -> {
-			org.mockito.Mockito.reset(delegate);
-			org.mockito.Mockito.lenient().when(delegate.findById("auth-429-2")).thenReturn(pair[0]);
+			reset(delegate);
+			lenient().when(delegate.findById("auth-429-2")).thenReturn(pair[0]);
 			service.save(pair[1]);
 			verify(delegate).save(pair[1]);
 		});
@@ -495,7 +522,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 			service.save(refreshTokenInvalidated(auth));
 			service.remove(auth);
 		});
-		verify(delegate, org.mockito.Mockito.never()).findById(org.mockito.ArgumentMatchers.anyString());
+		verify(delegate, never()).findById(anyString());
 		verifyNoInteractions(revocations);
 	}
 
@@ -503,9 +530,9 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	@DisplayName("#429: a failing save queues nothing")
 	void failingSaveQueuesNothing() {
 		OAuth2Authorization stored = customerGrant("auth-429-7");
-		org.mockito.Mockito.when(delegate.findById("auth-429-7")).thenReturn(stored);
+		when(delegate.findById("auth-429-7")).thenReturn(stored);
 		OAuth2Authorization revoked = refreshTokenInvalidated(stored);
-		org.mockito.Mockito.doThrow(new IllegalStateException("database down")).when(delegate).save(revoked);
+		doThrow(new IllegalStateException("database down")).when(delegate).save(revoked);
 
 		assertThatThrownBy(() -> service.save(revoked)).isInstanceOf(IllegalStateException.class);
 		verifyNoInteractions(revocations);
@@ -521,7 +548,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 		service.remove(grant);
 		service.remove(grant, GrantRevocationReason.EXCHANGE_REFUSED);
 
-		org.mockito.InOrder order = org.mockito.Mockito.inOrder(delegate, revocations);
+		InOrder order = inOrder(delegate, revocations);
 		order.verify(delegate).remove(grant);
 		order.verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED);
 		order.verify(delegate).remove(grant);
@@ -533,7 +560,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	@DisplayName("#429: a failing remove queues nothing")
 	void failingRemoveQueuesNothing() {
 		OAuth2Authorization grant = customerGrant("auth-429-9");
-		org.mockito.Mockito.doThrow(new IllegalStateException("database down")).when(delegate).remove(grant);
+		doThrow(new IllegalStateException("database down")).when(delegate).remove(grant);
 
 		assertThatThrownBy(() -> service.remove(grant, GrantRevocationReason.ADMIN_TOKEN_REVOKED))
 				.isInstanceOf(IllegalStateException.class);

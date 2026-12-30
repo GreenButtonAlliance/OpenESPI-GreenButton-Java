@@ -188,6 +188,11 @@ public class RegisteredClientAdminDao {
      * (see the class comment), so the correlation id is read here from the serialized {@code attributes}. A client
      * access token (no grant context) gets nothing; an {@code attributes} value that does not parse is logged by
      * authorization id and skipped, never failing the delete.
+     *
+     * <p>Deliberately, a row is queued even for a grant already ended at the AS (its refresh token already
+     * invalidated, or its term ended but not yet purged), unless one is still pending for it: the DC answers a grant
+     * it already revoked with {@code 204} and one it does not know with its fixed {@code 404}, and both delete the
+     * row. Telling those grants apart here would add a rule that could only ever skip a revocation.</p>
      */
     private void revokeCustomerGrants(String id, GrantRevocationReason reason) {
         // read fully before queueing: no insert runs while the result set is open
