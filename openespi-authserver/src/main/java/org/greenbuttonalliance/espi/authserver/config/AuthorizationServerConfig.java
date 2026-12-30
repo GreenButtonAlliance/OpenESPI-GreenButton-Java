@@ -1111,10 +1111,14 @@ public class AuthorizationServerConfig {
         // idempotent for repeated saves on the same authorization. #429: a save or remove that ends a customer
         // grant queues its revocation for the DC in the same transaction. Declared as the concrete type so the
         // token endpoint's handler and customizer can remove an authorization with its revocation reason.
+        // #429 (PR #435 round 2): a customer grant's token save locks its stored row through the same JdbcTemplate,
+        // in the same transaction manager's transaction, and refuses an authorization an admin removed meanwhile.
         org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService delegate =
                 new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
         return new org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService(delegate,
-                grantRevocations, new org.springframework.transaction.support.TransactionTemplate(transactionManager));
+                grantRevocations, new org.springframework.transaction.support.TransactionTemplate(transactionManager),
+                org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService
+                        .StoredAuthorizationLock.jdbc(jdbcTemplate));
     }
 
     @Bean

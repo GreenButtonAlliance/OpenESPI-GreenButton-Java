@@ -75,7 +75,9 @@ Token handler on a failed `token-issued`: **R, refuse and revoke (owner, 2026-12
 - **Scheduled sender**, registered like `AuthorizationPurgeConfig` (fixed delay, own properties
   `espi.authserver.grant-revocation.*`, a `Clock` bean in tests): claims due rows with `SELECT ... FOR UPDATE SKIP
   LOCKED` (MySQL 8 and PostgreSQL) in small batches, posts each, and in the same transaction:
-  - `204`, or the DC's own fixed 404 body → delete the row (done: revoked, or nothing live to revoke);
+  - `204`, or the DC's own fixed 404 body → delete the row (done: revoked, or nothing live to revoke). The 404 is
+    final at once, with no time window: a revocation that reaches the DC before a code exchange of the same grant
+    was provisioned there is handled at the exchange instead (§5b);
   - anything else (transport failure, 5xx, a 4xx or 404 without the DC's fixed body, a 2xx other than 204) →
     `attempts + 1`, `next_attempt_at` with exponential backoff from a few seconds up to a 5-minute ceiling;
   - after a configurable give-up age (default about one day) → set `failed_at`, keep the row, log at ERROR once. A
@@ -101,6 +103,8 @@ Token handler on a failed `token-issued`: **R, refuse and revoke (owner, 2026-12
     the delete, in one transaction. This covers the admin single-token revoke and the refused exchange (§5).
   - A customer grant is recognised exactly as the token response handler does today (both attributes present and
     non-blank). Client access tokens never get a row.
+  - `save` of a customer grant that carries an access token locks its stored row first and refuses an authorization
+    removed meanwhile (§5b).
 - **Bulk deletes** (`ClientAdminService.revokeTokens`, `RegisteredClientAdminDao.deleteByClientId`) bypass the
   decorator with SQL. The correlation id is inside the serialized `attributes` column, so the AS reads the client's
   authorizations first (the existing row lock on the client is already held), extracts each customer grant's
@@ -152,6 +156,39 @@ Provisioning (`GrantBackchannelTokenCustomizer`) is unchanged: a provisioned gra
 refused exchange there leaves only PENDING. Whether to also enqueue a revocation for it (tidiness, not safety) is the
 builder's call.
 
+## 5b. An authorization removed during its exchange (PR #435 rounds 1-2, owner 2026-12-30)
+
+**The race.** An admin removes a customer grant's authorization (revokes one token, revokes all of a client's tokens,
+or deletes the client) while a code exchange of that grant is waiting on the DC's `subscriptions` provisioning. The
+admin's revocation reaches the DC before the DC has saved the grant; the DC answers its own fixed 404 and the outbox
+row ends. The exchange then completes: `JdbcOAuth2AuthorizationService.save` finds no row and inserts the
+authorization again, and `token-issued` activates the grant, live on both sides with nothing pending. The same
+removal can land during a refresh.
+
+**The rule (option B).** In `GrantContextEnrichingAuthorizationService.save`, every save of a customer grant that
+carries an access token (the code exchange, a refresh, a token revocation; not the first save at the authorization
+request) runs in the decorator's transaction and first locks the stored row: `SELECT id FROM oauth2_authorization
+WHERE id = ? FOR UPDATE`, through the delegate's `JdbcTemplate`, under the one transaction manager (H2, MySQL,
+PostgreSQL).
+- **Row present:** the save goes on unchanged (the refresh-token valid → invalidated rule of §4.3 included), holding
+  the lock; an admin delete that arrives now waits, runs after the commit, and its revocation reaches a DC that knows
+  the grant.
+- **Row gone:** the authorization is never inserted again. A code exchange (the token request's `grant_type` is
+  `authorization_code`; the authorization cannot tell, it keeps its invalidated code on every later save) queues
+  `exchange_refused` in that transaction: provisioning precedes the save, so the DC knows the grant by now and the
+  revocation ends the PENDING grant (`204`). A refresh queues nothing: the admin's own revocation already reached a
+  DC that knew the grant. The transaction commits, and only then the request is refused with `invalid_grant` "The
+  authorization was revoked" (Spring AS's token endpoint answers it as a 400 OAuth2 error; no token, no
+  `token-issued`). A save that only invalidates a token (`/oauth2/revoke`, a code replay) has nothing left to end:
+  it saves and queues nothing and does not fail.
+- The correlation id is logged at DEBUG only.
+
+**Removed: the time window (commit 0f257b78).** Round 1's first fix kept the DC's 404 from ending a row younger than
+`backoff-max`. Round 2 showed it leaked (`backoff-max` has no floor; the age ran from queue time, not first send) and
+that the AS still re-inserted the revoked authorization; it depended on guessing how long an exchange takes. It was
+reverted: the DC's own fixed 404 ends a row at once (§4.2). Settled by the owner; later reviews should not re-raise
+the window or the race without a new failure case.
+
 ## 6. Refresh refused by the DC
 
 When `token-refreshed` gets the DC's fixed 404, the AS answers `invalid_grant` as today **and removes its
@@ -170,7 +207,9 @@ is deleted), or the builder may skip the row for this reason.
   claim the same row (Testcontainers MySQL and PostgreSQL, `testcontainers-it`); a client without `refresh_token`
   is refused at the authorization request and at the code exchange, and nothing is provisioned; handler: any `token-issued` failure
   refuses and writes `exchange_refused`; refresh 404 removes the authorization; only the DC's fixed body is "grant
-  ended".
+  ended"; §5b: an admin revoke-all during provisioning refuses the exchange with `invalid_grant`, leaves no
+  authorization, queues `exchange_refused` and sends no `token-issued` (H2, end to end); a refresh whose row is gone is
+  `invalid_grant` with nothing queued; the locked save on MySQL and PostgreSQL (`testcontainers-it`).
 
 ## 8. Docs
 

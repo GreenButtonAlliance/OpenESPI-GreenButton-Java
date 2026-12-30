@@ -79,13 +79,22 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	/** How many transactions are open: a fake {@code TransactionTemplate} that runs the callback in place. */
 	private int openTransactions;
 	private int transactionsRun;
+	/** Transactions whose callback returned (committed), and those it threw out of (rolled back). */
+	private int commits;
+	private int rollbacks;
 	private final TransactionOperations transactions = new TransactionOperations() {
 		@Override
 		public <T> T execute(TransactionCallback<T> action) {
 			openTransactions++;
 			transactionsRun++;
 			try {
-				return action.doInTransaction(new SimpleTransactionStatus());
+				T result = action.doInTransaction(new SimpleTransactionStatus());
+				commits++;
+				return result;
+			}
+			catch (RuntimeException | Error e) {
+				rollbacks++;
+				throw e;
 			}
 			finally {
 				openTransactions--;
@@ -93,12 +102,20 @@ class GrantContextEnrichingAuthorizationServiceTest {
 		}
 	};
 
+	/** Whether the stored row is there when the save locks it, and how many transactions were open at each lock. */
+	private boolean storedRowPresent = true;
+	private final List<Integer> transactionsOpenAtLock = new java.util.ArrayList<>();
+	private final GrantContextEnrichingAuthorizationService.StoredAuthorizationLock lock = id -> {
+		transactionsOpenAtLock.add(openTransactions);
+		return storedRowPresent;
+	};
+
 	private GrantContextEnrichingAuthorizationService service;
 	private MockHttpServletRequest request;
 
 	@BeforeEach
 	void setUp() {
-		service = new GrantContextEnrichingAuthorizationService(delegate, revocations, transactions);
+		service = new GrantContextEnrichingAuthorizationService(delegate, revocations, transactions, lock);
 		request = new MockHttpServletRequest();
 		// Spring AS calls save() inside an HTTP request thread; emulate that here so the wrapper
 		// can resolve the current request via RequestContextHolder.
@@ -147,7 +164,7 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	void stampsTheTerm() {
 		Instant now = Instant.parse("2027-01-31T10:00:00Z");
 		// Code issue is 4 minutes after the consent.
-		service = new GrantContextEnrichingAuthorizationService(delegate, revocations, transactions,
+		service = new GrantContextEnrichingAuthorizationService(delegate, revocations, transactions, lock,
 				java.time.Clock.fixed(now.plusSeconds(240), java.time.ZoneOffset.UTC));
 		GrantContext c = context("corr-t1", GrantContexts.CUSTOMER, "FB_1", List.of());
 		replayOf(new GrantContext(c.correlationId(), c.clientId(), c.registeredClientId(), c.principal(), c.replay(),
@@ -568,11 +585,105 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	}
 
 	@Test
-	@DisplayName("#429: a save that queues nothing opens no transaction of its own")
-	void plainSaveOpensNoTransaction() {
-		service.save(customerGrant("auth-429-10"));
+	@DisplayName("#429: a client credentials save and a customer grant's first save (its code) open no transaction"
+			+ " and lock nothing")
+	void savesWithoutACustomerGrantsTokenOpenNoTransaction() {
+		OAuth2Authorization clientCredentials = withTokens(authorization("auth-429-10"), "refresh-10");
+		OAuth2Authorization codeOnly = OAuth2Authorization.from(codeAuthorization("auth-429-12"))
+				.attribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE, "FB_1")
+				.attribute(GrantContextEnrichingAuthorizationService.ATTR_CORRELATION_ID, CORRELATION_ID)
+				.build();
+		storedRowPresent = false; // a lock would refuse them: these must never take it
 
-		assertThat(transactionsRun).isZero();
+		service.save(clientCredentials);
+		service.save(codeOnly);
+
+		verify(delegate).save(clientCredentials);
+		verify(delegate).save(codeOnly);
+		assertThat(List.of(transactionsRun, transactionsOpenAtLock.size())).containsExactly(0, 0);
+		verifyNoInteractions(revocations);
+	}
+
+	// --- #429, PR #435 round 2 (owner 2026-12-30): an authorization removed during its exchange or refresh ---------
+
+	/** The code exchange's save: the customer grant's new tokens, its code invalidated, on a grant_type=authorization_code request. */
+	private OAuth2Authorization codeExchangeSave(String id) {
+		request.setParameter("grant_type", "authorization_code");
+		OAuth2Authorization grant = customerGrant(id);
+		Instant now = Instant.now();
+		return OAuth2Authorization.from(grant)
+				.token(new OAuth2AuthorizationCode("code-" + id, now, now.plusSeconds(300)),
+						metadata -> metadata.put(OAuth2Authorization.Token.INVALIDATED_METADATA_NAME, true))
+				.build();
+	}
+
+	@Test
+	@DisplayName("#429 round 2: a code exchange's save locks the stored row in its transaction, then saves as before")
+	void codeExchangeLocksTheRowThenSaves() {
+		OAuth2Authorization exchange = codeExchangeSave("auth-429-20");
+
+		service.save(exchange);
+
+		verify(delegate).save(exchange);
+		assertThat(transactionsOpenAtLock).containsExactly(1);
+		assertThat(List.of(commits, rollbacks)).containsExactly(1, 0);
+		verifyNoInteractions(revocations);
+	}
+
+	@Test
+	@DisplayName("#429 round 2: a code exchange whose authorization was removed is not saved again, queues"
+			+ " exchange_refused in a committed transaction and is then refused with invalid_grant")
+	void codeExchangeOfARemovedAuthorizationIsRefused() {
+		OAuth2Authorization exchange = codeExchangeSave("auth-429-21");
+		storedRowPresent = false;
+		recordTransactionAtRevoke();
+
+		assertThatThrownBy(() -> service.save(exchange))
+				.isInstanceOfSatisfying(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(org.springframework.security.oauth2.core.OAuth2Error::getErrorCode,
+										org.springframework.security.oauth2.core.OAuth2Error::getDescription)
+								.containsExactly("invalid_grant", "The authorization was revoked"));
+
+		verify(delegate, never()).save(any());
+		verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.EXCHANGE_REFUSED);
+		// queued inside the transaction, which committed: the exception came after it
+		assertThat(transactionsOpenAtRevoke).containsExactly(1);
+		assertThat(List.of(commits, rollbacks, openTransactions)).containsExactly(1, 0, 0);
+	}
+
+	@Test
+	@DisplayName("#429 round 2: a refresh whose authorization was removed is not saved again, queues nothing and is"
+			+ " refused with invalid_grant")
+	void refreshOfARemovedAuthorizationIsRefused() {
+		request.setParameter("grant_type", "refresh_token");
+		OAuth2Authorization refreshed = withTokens(OAuth2Authorization.from(customerGrant("auth-429-22")),
+				"rotated-value");
+		storedRowPresent = false;
+
+		assertThatThrownBy(() -> service.save(refreshed))
+				.isInstanceOfSatisfying(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo("invalid_grant"));
+
+		verify(delegate, never()).save(any());
+		verifyNoInteractions(revocations);
+		assertThat(List.of(commits, rollbacks)).containsExactly(1, 0);
+	}
+
+	@Test
+	@DisplayName("#429 round 2: a save that only invalidates a token of a removed authorization (/oauth2/revoke, a code"
+			+ " replay) saves nothing, queues nothing and does not fail")
+	void invalidatingSaveOfARemovedAuthorizationDoesNothing() {
+		request.setParameter("grant_type", "authorization_code"); // a code replay's invalidation runs on the exchange
+		OAuth2Authorization grant = customerGrant("auth-429-23");
+		storedRowPresent = false;
+
+		service.save(refreshTokenInvalidated(grant));
+		service.save(OAuth2Authorization.from(grant).invalidate(grant.getAccessToken().getToken()).build());
+
+		verify(delegate, never()).save(any());
+		verify(delegate, never()).findById(anyString());
+		verifyNoInteractions(revocations);
 	}
 
 	private void assertNotEnriched() {

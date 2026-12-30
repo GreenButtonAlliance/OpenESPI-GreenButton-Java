@@ -16,16 +16,21 @@
 
 package org.greenbuttonalliance.espi.authserver.grant;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.greenbuttonalliance.espi.handoff.HandoffTerm;
 import org.greenbuttonalliance.espi.handoff.InvalidHandoffException;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.OAuth2Token;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
@@ -78,6 +83,28 @@ import java.util.stream.Collectors;
  * Spring AS calls {@code save()} repeatedly across the authorization lifecycle (code issue, token
  * exchange, token use). Only the replay request carries the context, and an authorization already stamped is
  * left alone; later saves (token exchange, token use) see no context and pass through.
+ *
+ * <h2>An authorization removed during its exchange or refresh (#429, PR #435 rounds 1-2, owner 2026-12-30)</h2>
+ * An admin can remove a customer grant's authorization (revoke one token, revoke all of a client's tokens, delete the
+ * client) while a code exchange of that grant is waiting on the Data Custodian's {@code subscriptions} provisioning.
+ * The admin's revocation then reaches the DC before the DC has saved the grant, the DC answers its own {@code 404}
+ * and the outbox row ends. Spring Authorization Server's {@code JdbcOAuth2AuthorizationService.save} would then find
+ * no row and insert the authorization again, and {@code token-issued} would activate the grant: live on both sides,
+ * nothing pending. So every save of a customer grant that carries an access token (the code exchange, a refresh, a
+ * token revocation; not the first save at the authorization request) first locks the stored row
+ * ({@code SELECT ... FOR UPDATE}, {@link StoredAuthorizationLock}) in this decorator's transaction:
+ * <ul>
+ *   <li>the row is there: the save goes on as before, holding the lock, so an admin delete that arrives now waits
+ *       and runs after this commit; its revocation then reaches a DC that knows the grant;</li>
+ *   <li>the row is gone: it is never inserted again. A code exchange queues {@code exchange_refused} in that
+ *       transaction (provisioning precedes the save, so the DC knows the grant by now and ends the PENDING grant),
+ *       a refresh queues nothing (the admin's revocation already reached a DC that knew the grant); after the
+ *       commit the token request is refused with {@code invalid_grant} "The authorization was revoked". A save that
+ *       only invalidates a token (a {@code /oauth2/revoke}, a code replay) has nothing left to end and returns.</li>
+ * </ul>
+ * There is deliberately no time window on the DC's {@code 404} (the earlier fix, commit 0f257b78, removed): it
+ * depended on guessing how long an exchange takes, and still let the AS re-insert the revoked authorization. The
+ * DC's own fixed {@code 404} ends an outbox row at once. Settled; do not re-raise without a new failure case.
  */
 @Slf4j
 public class GrantContextEnrichingAuthorizationService implements OAuth2AuthorizationService {
@@ -87,26 +114,52 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	public static final String ATTR_SELECTED_USAGE_POINT_IDS = "espi.selected_usage_point_ids";
 	public static final String ATTR_CORRELATION_ID = "espi.correlation_id";
 
+	/** The error of a token request whose authorization was removed while it ran (see the class). */
+	static final String AUTHORIZATION_REVOKED = "The authorization was revoked";
+
+	/**
+	 * Locks the stored row of an authorization for the rest of the caller's transaction (see the class).
+	 */
+	@FunctionalInterface
+	public interface StoredAuthorizationLock {
+
+		/** The lock on Spring Authorization Server's {@code oauth2_authorization} table (H2, MySQL, PostgreSQL). */
+		String LOCK_SQL = "SELECT id FROM oauth2_authorization WHERE id = ? FOR UPDATE";
+
+		/** @return false when there is no stored row with this id */
+		boolean lock(String authorizationId);
+
+		/** The lock through the {@code JdbcTemplate} of the delegate {@code JdbcOAuth2AuthorizationService}. */
+		static StoredAuthorizationLock jdbc(JdbcOperations jdbc) {
+			return id -> !jdbc.queryForList(LOCK_SQL, String.class, id).isEmpty();
+		}
+	}
+
 	private final OAuth2AuthorizationService delegate;
 	private final GrantRevocations revocations;
 	private final TransactionOperations transactions;
+	private final StoredAuthorizationLock storedAuthorizations;
 	private final Clock clock;
 
 	/**
-	 * @param revocations  queues a grant's revocation at the Data Custodian (#429)
-	 * @param transactions runs a write that ends a customer grant and the queueing of its revocation as one
-	 *                     transaction (joining the caller's, if one is open)
+	 * @param revocations          queues a grant's revocation at the Data Custodian (#429)
+	 * @param transactions         runs a write that ends a customer grant and the queueing of its revocation as one
+	 *                             transaction (joining the caller's, if one is open), and a customer grant's token save
+	 *                             with the lock on its stored row; on the delegate's {@code DataSource}
+	 * @param storedAuthorizations locks the stored row, in {@code transactions}
 	 */
 	public GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate,
-			GrantRevocations revocations, TransactionOperations transactions) {
-		this(delegate, revocations, transactions, Clock.systemUTC());
+			GrantRevocations revocations, TransactionOperations transactions,
+			StoredAuthorizationLock storedAuthorizations) {
+		this(delegate, revocations, transactions, storedAuthorizations, Clock.systemUTC());
 	}
 
 	GrantContextEnrichingAuthorizationService(OAuth2AuthorizationService delegate, GrantRevocations revocations,
-			TransactionOperations transactions, Clock clock) {
+			TransactionOperations transactions, StoredAuthorizationLock storedAuthorizations, Clock clock) {
 		this.delegate = delegate;
 		this.revocations = revocations;
 		this.transactions = transactions;
+		this.storedAuthorizations = storedAuthorizations;
 		this.clock = clock;
 	}
 
@@ -134,26 +187,63 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	 * token, or an authorization-code replay), its revocation is queued for the Data Custodian in the same
 	 * transaction as the save. A refresh, whether it keeps the refresh token or rotates it, saves a valid refresh
 	 * token, and a revocation of the access token alone leaves it valid: both end nothing and queue nothing.
+	 *
+	 * <p>A customer grant's save that carries an access token locks its stored row first, and is refused when the
+	 * row is gone (an authorization removed during its exchange or refresh: see the class).</p>
+	 *
+	 * @throws OAuth2AuthenticationException {@code invalid_grant}, after the transaction committed, when a code
+	 *                                        exchange's or a refresh's authorization was removed meanwhile
 	 */
 	@Override
 	public void save(OAuth2Authorization authorization) {
 		OAuth2Authorization toSave = refreshTokenForTerm(maybeEnrich(authorization));
 		Optional<String> correlationId = customerGrantCorrelationId(toSave);
-		OAuth2Authorization.Token<OAuth2RefreshToken> refreshToken = toSave.getRefreshToken();
-		if (correlationId.isEmpty() || refreshToken == null || !refreshToken.isInvalidated()) {
-			// ends no refresh token: no read back, no transaction of its own
+		OAuth2Authorization.Token<OAuth2AccessToken> accessToken = toSave.getAccessToken();
+		if (correlationId.isEmpty() || accessToken == null) {
+			// not a customer grant, or its first save at the authorization request: no lock, no transaction of its own
 			delegate.save(toSave);
 			return;
 		}
-		transactions.executeWithoutResult(status -> {
-			boolean endsTheGrant = holdsAValidRefreshToken(delegate.findById(toSave.getId()));
+		OAuth2Authorization.Token<OAuth2RefreshToken> refreshToken = toSave.getRefreshToken();
+		boolean endsARefreshToken = refreshToken != null && refreshToken.isInvalidated();
+		boolean invalidatesOnly = endsARefreshToken || accessToken.isInvalidated();
+		boolean codeExchange = isCodeExchange();
+		boolean saved = Boolean.TRUE.equals(transactions.execute(status -> {
+			if (!storedAuthorizations.lock(toSave.getId())) {
+				// removed meanwhile (see the class): never insert it again
+				if (codeExchange && !invalidatesOnly) {
+					log.debug("Authorization of correlation_id={} removed during its code exchange; queueing"
+							+ " exchange_refused", correlationId.get());
+					revocations.revoke(correlationId.get(), GrantRevocationReason.EXCHANGE_REFUSED);
+				}
+				return false;
+			}
+			boolean endsTheGrant = endsARefreshToken && holdsAValidRefreshToken(delegate.findById(toSave.getId()));
 			delegate.save(toSave);
 			if (endsTheGrant) {
 				log.debug("Refresh token of correlation_id={} revoked; queueing the grant's revocation",
 						correlationId.get());
 				revocations.revoke(correlationId.get(), GrantRevocationReason.REFRESH_TOKEN_REVOKED);
 			}
-		});
+			return true;
+		}));
+		if (!saved && !invalidatesOnly) {
+			// after the commit, so the queued exchange_refused stays
+			log.info("Token request refused: authorization id={} was removed while it ran", toSave.getId());
+			throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT,
+					AUTHORIZATION_REVOKED, null));
+		}
+	}
+
+	/**
+	 * Whether this save runs in a code exchange: the token request's {@code grant_type} is
+	 * {@code authorization_code}, the check {@code EspiTokenResponseSuccessHandler} makes. The authorization itself
+	 * cannot tell: it keeps its (invalidated) code token on every later save, a refresh's included.
+	 */
+	private static boolean isCodeExchange() {
+		HttpServletRequest request = GrantContextSessionStore.currentRequest();
+		return request != null && AuthorizationGrantType.AUTHORIZATION_CODE.getValue()
+				.equals(request.getParameter(OAuth2ParameterNames.GRANT_TYPE));
 	}
 
 	/**

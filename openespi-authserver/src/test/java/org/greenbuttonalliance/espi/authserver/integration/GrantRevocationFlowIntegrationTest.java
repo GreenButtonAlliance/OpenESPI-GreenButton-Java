@@ -16,6 +16,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationSender;
+import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegationStateService;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
@@ -52,10 +53,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -109,6 +114,9 @@ class GrantRevocationFlowIntegrationTest {
 
 	@Autowired
 	private OAuth2AuthorizationService authorizationService;
+
+	@Autowired
+	private ClientAdminService clientAdminService;
 
 	@MockitoBean
 	private DataCustodianBackchannelClient backchannelClient;
@@ -331,6 +339,55 @@ class GrantRevocationFlowIntegrationTest {
 		verify(backchannelClient, times(1)).tokenRefreshed(any());
 		assertThat(authorizationService.findByToken(grant.refreshToken(), OAuth2TokenType.REFRESH_TOKEN)).isNotNull();
 		assertThat(rows(grant)).isEmpty();
+	}
+
+	@Test
+	@DisplayName("PR #435 round 2: an admin revoke-all while the code exchange is provisioning at the DC refuses the"
+			+ " exchange with invalid_grant, never re-inserts the authorization, queues exchange_refused and never"
+			+ " sends token-issued")
+	void adminRevocationDuringTheExchangeRefusesIt() throws Exception {
+		String correlationId = "corr-429-" + UUID.randomUUID();
+		String code = authorizationCode(correlationId);
+		UUID dcAuthorizationId = UUID.randomUUID();
+		UUID subscriptionId = UUID.randomUUID();
+		BackchannelResponse provisioned = new BackchannelResponse(dcAuthorizationId, subscriptionId, null,
+				"https://dc.example/Batch/Subscription/" + subscriptionId,
+				"https://dc.example/Authorization/" + dcAuthorizationId, null);
+		when(backchannelClient.provision(any())).thenAnswer(call -> {
+			// The admin's revoke-all, its own request on another thread, while the DC is still provisioning
+			ExecutorService admin = Executors.newSingleThreadExecutor();
+			try {
+				assertThat(admin.submit(() -> clientAdminService.revokeTokens(clientId)).get(30, TimeUnit.SECONDS))
+						.hasValue(1);
+			}
+			finally {
+				admin.shutdown();
+			}
+			// Its revocation reached the DC before the DC saved the grant: the DC's own 404 ended the row
+			assertThat(rows(new Grant(correlationId, code, null, null))).containsExactly(
+					Map.of("correlation_id", correlationId, "reason", "client_tokens_revoked"));
+			jdbcTemplate.update("DELETE FROM dc_grant_revocation WHERE correlation_id = ?", correlationId);
+			return provisioned; // the DC has now saved the grant, PENDING
+		});
+
+		String body = mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "authorization_code")
+						.param("code", code)
+						.param("redirect_uri", REDIRECT_URI))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(body).doesNotContain("access_token");
+		assertThat(List.<String>of(JsonPath.read(body, "$.error"), JsonPath.read(body, "$.error_description")))
+				.containsExactly("invalid_grant", "The authorization was revoked");
+		verify(backchannelClient, times(1)).provision(any());
+		verify(backchannelClient, never()).tokenIssued(any());
+		assertThat(authorizationService.findByToken(code, new OAuth2TokenType(OAuth2ParameterNames.CODE))).isNull();
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM oauth2_authorization WHERE registered_client_id ="
+				+ " (SELECT id FROM oauth2_registered_client WHERE client_id = ?)", Integer.class, clientId)).isZero();
+		assertThat(rows(new Grant(correlationId, code, null, null))).containsExactly(
+				Map.of("correlation_id", correlationId, "reason", "exchange_refused"));
 	}
 
 	// --- helpers ---------------------------------------------------------------------------------------------
