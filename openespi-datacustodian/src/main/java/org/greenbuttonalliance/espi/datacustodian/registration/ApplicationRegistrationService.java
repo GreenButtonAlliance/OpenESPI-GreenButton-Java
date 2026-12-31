@@ -141,7 +141,7 @@ public class ApplicationRegistrationService {
 				new RegistrationToken(request.grantKey(), request.accessToken(), request.expiresAt()));
 
 		application.setRegistrationAccessToken(request.accessToken());
-		int revoked = authorizationRepository.revokeActiveByClientIdAndScope(application.getClientId(),
+		int revoked = authorizationRepository.revokeActiveByApplicationInformationIdAndScope(applicationId,
 				RegistrationAccessTokenScope.VALUE);
 		// The revocation cleared the persistence context, so the Authorization refers to the row by a fresh reference
 		record(authorization, applicationInformationRepository.getReferenceById(applicationId));

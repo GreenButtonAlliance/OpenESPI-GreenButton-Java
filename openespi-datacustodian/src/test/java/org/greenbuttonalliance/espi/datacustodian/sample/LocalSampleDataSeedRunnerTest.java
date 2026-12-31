@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.IntervalBlockRepository;
+import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
 import org.greenbuttonalliance.espi.datacustodian.security.DevSandboxAdminSeedRunner;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -131,6 +132,23 @@ class LocalSampleDataSeedRunnerTest {
                 "ApplicationInformation", List.of(ids.applicationInformationId(LocalSampleDataSeedRunner.THIRD_PARTY_CLIENT_ID)),
                 "Customer", List.of(ids.customerId("sample-customer-1")),
                 "CustomerAccount", List.of(ids.customerAccountId(supplier, "SAMPLE-ACCT-0001")));
+    }
+
+    @Test
+    @DisplayName("the sample Third Party application, as the DataCustodian admin reads it, is schema-valid (#251)")
+    void sampleApplicationIsSchemaValid() throws Exception {
+        String url = "/espi/1_1/resource/ApplicationInformation/"
+                + ids.applicationInformationId(LocalSampleDataSeedRunner.THIRD_PARTY_CLIENT_ID);
+
+        String xml = mockMvc.perform(get(url)
+                        .with(opaqueToken().authorities(new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(xml)
+                .contains("registration_client_uri>http://localhost:8081/DataCustodian" + url + "<")
+                .contains("client_secret_expires_at>0<")
+                .satisfies(entry -> assertThat(EspiXmlSchemaValidator.instance().validate(entry).issues()).isEmpty());
     }
 
     @Test

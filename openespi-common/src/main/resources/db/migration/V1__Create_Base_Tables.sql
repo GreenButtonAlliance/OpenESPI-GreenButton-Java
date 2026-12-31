@@ -53,7 +53,7 @@ CREATE TABLE application_information
     client_secret_expires_at        BIGINT,
     registration_client_uri         TEXT,
     registration_access_token       TEXT,
-    software_id                    VARCHAR(256),
+    software_id                     VARCHAR(256),
     software_version                VARCHAR(255),
     
     -- OAuth2 and Third Party specific fields

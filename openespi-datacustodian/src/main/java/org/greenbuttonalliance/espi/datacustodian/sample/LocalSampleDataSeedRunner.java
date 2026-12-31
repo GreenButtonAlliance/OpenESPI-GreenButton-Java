@@ -59,6 +59,7 @@ import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepo
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
+import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.datacustodian.config.ApplicationInformationSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
@@ -335,6 +336,11 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         app.setContacts(Set.of("thirdparty@example.com"));
         app.setTokenEndpointAuthMethod("client_secret_basic");
         app.setClientIdIssuedAt(START);
+        app.setClientSecretExpiresAt(0L); // never expires
+        app.setSoftwareId("local-third-party");
+        app.setSoftwareVersion("1.0.0");
+        app.setRegistrationClientUri(EspiBatchUri.applicationInformation(
+                dataCustodianBaseUrl + "/espi/1_1/resource", app.getId()));
         // HistoryLength is in seconds (REQ.21.6.1.2.1): 34128000 = 395 days, as in REQ.21.4.2.1.2.1's example.
         // The three client access token scopes (#202) are the AS seed client's, as is this application's.
         app.setScope(Set.of(

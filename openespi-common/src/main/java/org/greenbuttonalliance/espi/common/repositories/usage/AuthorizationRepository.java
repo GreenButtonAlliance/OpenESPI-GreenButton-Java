@@ -149,18 +149,19 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 	/**
 	 * Revokes a Third Party's own ACTIVE Authorizations (no RetailCustomer) with exactly this scope (#251): a new
 	 * registration access token replaces the former one. One statement that writes only {@code status}; a customer
-	 * grant is never touched.
+	 * grant is never touched. Selected by the indexed ApplicationInformation id, not by a subquery on its
+	 * {@code client_id}, so that MySQL locks no other Third Party's rows.
 	 *
 	 * @return how many Authorizations became REVOKED
 	 */
 	// flush, then clear: the new token set on the ApplicationInformation is written, and no loaded entity stays ACTIVE
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("UPDATE AuthorizationEntity a SET a.status = '" + AuthorizationEntity.STATUS_REVOKED + "'"
-			+ " WHERE a.applicationInformation.id IN"
-			+ " (SELECT ai.id FROM ApplicationInformationEntity ai WHERE ai.clientId = :clientId)"
+			+ " WHERE a.applicationInformation.id = :applicationInformationId"
 			+ " AND a.scope = :scope AND a.status = '" + AuthorizationEntity.STATUS_ACTIVE + "'"
 			+ " AND a.retailCustomer IS NULL")
-	int revokeActiveByClientIdAndScope(@Param("clientId") String clientId, @Param("scope") String scope);
+	int revokeActiveByApplicationInformationIdAndScope(
+			@Param("applicationInformationId") UUID applicationInformationId, @Param("scope") String scope);
 
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.scope = :scope AND a.retailCustomer.id = :retailCustomerId")
 	Optional<AuthorizationEntity> findByScope(@Param("scope") String scope, @Param("retailCustomerId") UUID retailCustomerId);

@@ -44,8 +44,8 @@ public final class RegistrationScenario {
 	}
 
 	/**
-	 * {@link AuthorizationRepository#revokeActiveByClientIdAndScope}: revokes the client's ACTIVE Authorization with
-	 * that scope, and none with another scope, of another client, of a customer, or not ACTIVE. The row is locked
+	 * {@link AuthorizationRepository#revokeActiveByApplicationInformationIdAndScope}: revokes the client's ACTIVE
+	 * Authorization with that scope, and none with another scope, of another client, of a customer, or not ACTIVE. The row is locked
 	 * first with {@link ApplicationInformationRepository#findWithLockByClientId}, as a renewal does, and an entity
 	 * loaded before the update does not keep its old status.
 	 */
@@ -69,7 +69,7 @@ public final class RegistrationScenario {
 						.returns(LockModeType.PESSIMISTIC_WRITE, entityManager.getEntityManager()::getLockMode));
 		assertThat(authorizations.findById(former)).isPresent();
 
-		assertThat(authorizations.revokeActiveByClientIdAndScope(application.getClientId(), SCOPE)).isEqualTo(1);
+		assertThat(authorizations.revokeActiveByApplicationInformationIdAndScope(application.getId(), SCOPE)).isEqualTo(1);
 
 		assertThat(authorizations.findAllById(Set.of(former, expired, bulk, ofCustomer, ofOther)))
 				.extracting(AuthorizationEntity::getId, AuthorizationEntity::getStatus)
