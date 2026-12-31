@@ -53,6 +53,7 @@ import org.springframework.security.oauth2.server.resource.introspection.OpaqueT
 import org.springframework.security.oauth2.server.resource.introspection.SpringOpaqueTokenIntrospector;
 import org.springframework.security.web.SecurityFilterChain;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
+import org.greenbuttonalliance.espi.authserver.registration.EspiRegistrationMetadata;
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegateAuthorizationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
@@ -302,9 +303,9 @@ public class AuthorizationServerConfig {
     /**
      * Registration-request validator applying ESPI policy (Spring Security &ge; 7.0.5 hook): the
      * {@link ClientMetadataValidator.Policy#SELF_REGISTRATION} rules of the validator the admin client API uses
-     * too (#344, D2). A registrant may only create a confidential ESPI Third Party authorization_code client: one
-     * or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code} and {@code refresh_token},
-     * both required (#434); {@code response_types} {@code code}; {@code client_secret_basic}; at least one
+     * too (#344, D2), then {@link EspiRegistrationMetadata#from}. A registrant may only create a confidential ESPI
+     * Third Party client: one or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code},
+     * {@code refresh_token} and {@code client_credentials}, all three required (#251); {@code response_types} {@code code}; {@code client_secret_basic}; at least one
      * redirect URI, an absolute http or https URI with a host as {@code java.net.URI} parses it (a host name
      * with an underscore is refused) and without a fragment, https only where
      * {@code espi.security.require-https-redirect-uris} is set. A violation is RFC 7591's
@@ -324,6 +325,8 @@ public class AuthorizationServerConfig {
                     try {
                         clientMetadataValidator.validate(registrationMetadata(registrationRequest.getClientRegistration()),
                                 ClientMetadataValidator.Policy.SELF_REGISTRATION);
+                        EspiRegistrationMetadata.from(registrationRequest.getClientRegistration().getClaims(),
+                                clientMetadataValidator.requireHttpsRedirectUris());
                     } catch (ClientMetadataValidator.InvalidClientMetadataException e) {
                         throw new OAuth2AuthenticationException(
                                 new OAuth2Error(e.getError(), e.getMessage(), RFC7591_ERROR_URI));
@@ -334,7 +337,7 @@ public class AuthorizationServerConfig {
     /**
      * A registration request's metadata, with RFC 7591's defaults for what it leaves out: {@code grant_types}
      * {@code authorization_code}, {@code token_endpoint_auth_method} {@code client_secret_basic}. The default grant
-     * type is refused by {@link #espiRegistrationValidator}: a registrant must name {@code refresh_token} (#434).
+     * type is refused by {@link #espiRegistrationValidator}: a registrant names all three grant types (#251).
      */
     static ClientMetadataValidator.ClientMetadata registrationMetadata(OAuth2ClientRegistration registration) {
         List<String> grantTypes = registration.getGrantTypes() == null || registration.getGrantTypes().isEmpty()
@@ -361,6 +364,14 @@ public class AuthorizationServerConfig {
                             .accessTokenFormat(OAuth2TokenFormat.REFERENCE) // ESPI standard: opaque tokens
                             .accessTokenTimeToLive(Duration.ofMinutes(360))
                             .build())
+                    // every self-registered client has the three grants and both server-assigned scopes (#251)
+                    .authorizationGrantTypes(grants -> {
+                        grants.clear();
+                        grants.add(AuthorizationGrantType.AUTHORIZATION_CODE);
+                        grants.add(AuthorizationGrantType.REFRESH_TOKEN);
+                        grants.add(AuthorizationGrantType.CLIENT_CREDENTIALS);
+                    })
+                    .scopes(scopes -> scopes.addAll(ClientMetadataValidator.SERVER_ASSIGNED_SCOPES))
                     .clientSettings(ClientSettings.withSettings(client.getClientSettings().getSettings())
                             // PKCE accepted, not required (#274): REQ.21 does not require it; a client that
                             // sends a code_challenge has it enforced (RFC 9700 2.1.1). See #148.

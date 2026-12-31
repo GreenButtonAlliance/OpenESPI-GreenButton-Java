@@ -59,8 +59,9 @@ import java.util.TreeSet;
  * </ul>
  *
  * <p>{@link Policy#SELF_REGISTRATION} adds the rules for a Third Party registering itself: exactly
- * {@code authorization_code} and {@code refresh_token}, {@code response_types} {@code code},
- * {@code client_secret_basic}, and at least one scope, each one of {@link #THIRD_PARTY_SCOPES}.
+ * the three grant types, {@code response_types} {@code code}, {@code client_secret_basic}, and scopes that hold at
+ * least one of {@link #THIRD_PARTY_SCOPES}, besides which only {@link #SERVER_ASSIGNED_SCOPES} may be named. Its
+ * redirect URIs have no comma and fit Spring's column (1000 characters, comma-joined).
  *
  * <p>A violation is an {@link InvalidClientMetadataException}, whose error is RFC 7591's
  * {@code invalid_redirect_uri} or {@code invalid_client_metadata}. Its message quotes request values only through
@@ -90,6 +91,12 @@ public class ClientMetadataValidator {
 	public static final List<String> THIRD_PARTY_SCOPES = List.of(
 			"FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
 			"FB=4_5_15_17;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000");
+
+	/** The scopes the AS gives every self-registered client: client access token (bulk) and registration renewal. */
+	public static final Set<String> SERVER_ASSIGNED_SCOPES = Set.of("FB=34_35", "FB=36_40");
+
+	/** The longest comma-joined redirect URI list Spring's {@code redirect_uris} column holds. */
+	private static final int MAX_JOINED_REDIRECT_URIS = 1000;
 
 	/** The grant types any client may have. */
 	static final Set<String> GRANT_TYPES = Set.of(AuthorizationGrantType.AUTHORIZATION_CODE.getValue(),
@@ -138,7 +145,7 @@ public class ClientMetadataValidator {
 
 		private final String error;
 
-		InvalidClientMetadataException(String error, String message) {
+		public InvalidClientMetadataException(String error, String message) {
 			super(message);
 			this.error = error;
 		}
@@ -154,6 +161,11 @@ public class ClientMetadataValidator {
 	public ClientMetadataValidator(
 			@Value("${espi.security.require-https-redirect-uris:false}") boolean requireHttpsRedirectUris) {
 		this.requireHttpsRedirectUris = requireHttpsRedirectUris;
+	}
+
+	/** Whether {@code http} URLs are refused ({@code espi.security.require-https-redirect-uris}). */
+	public boolean requireHttpsRedirectUris() {
+		return requireHttpsRedirectUris;
 	}
 
 	/**
@@ -253,18 +265,16 @@ public class ClientMetadataValidator {
 	}
 
 	private static void validateSelfRegistration(ClientMetadata metadata) {
-		if (metadata.scopes().isEmpty()) {
-			throw metadataError("scope is required (ESPI Third Party scopes only)");
+		if (metadata.scopes().stream().noneMatch(THIRD_PARTY_SCOPES::contains)) {
+			throw metadataError("scope is required (at least one ESPI Third Party scope)");
 		}
 		for (String scope : metadata.scopes()) {
-			if (!THIRD_PARTY_SCOPES.contains(scope)) {
+			if (!THIRD_PARTY_SCOPES.contains(scope) && !SERVER_ASSIGNED_SCOPES.contains(scope)) {
 				throw metadataError("scope not allowed for dynamic registration: " + printable(scope));
 			}
 		}
-		// client_credentials is refused here until #251 adds it together with its server-assigned scopes
-		if (!Set.copyOf(metadata.grantTypes()).equals(Set.of(AuthorizationGrantType.AUTHORIZATION_CODE.getValue(),
-				AuthorizationGrantType.REFRESH_TOKEN.getValue()))) {
-			throw metadataError("grant_types must be authorization_code and refresh_token");
+		if (!Set.copyOf(metadata.grantTypes()).equals(GRANT_TYPES)) {
+			throw metadataError("grant_types must be authorization_code, refresh_token and client_credentials");
 		}
 		if (!metadata.responseTypes().isEmpty() && !metadata.responseTypes().equals(List.of("code"))) {
 			throw metadataError("response_types must be [\"code\"]");
@@ -272,33 +282,57 @@ public class ClientMetadataValidator {
 		if (!metadata.authenticationMethods().equals(List.of(ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue()))) {
 			throw metadataError("token_endpoint_auth_method must be client_secret_basic");
 		}
+		// Spring stores the URIs comma-joined in a VARCHAR(1000): a comma would read back as two URIs
+		Set<String> uris = new java.util.LinkedHashSet<>(metadata.redirectUris());
+		for (String uri : uris) {
+			if (uri != null && uri.contains(",")) {
+				throw redirectError("Invalid redirect_uri: " + printable(uri) + " (it must not contain a comma)");
+			}
+		}
+		if (String.join(",", uris).length() > MAX_JOINED_REDIRECT_URIS) {
+			throw redirectError("redirect_uris are too long: at most " + MAX_JOINED_REDIRECT_URIS
+					+ " characters, comma-joined");
+		}
 	}
 
 	private void requireValidRedirectUri(String name, String uri) {
+		requireValidUri(name, uri, requireHttpsRedirectUris, INVALID_REDIRECT_URI);
+	}
+
+	/**
+	 * The rule for every URL a client gives: an absolute {@code http} or {@code https} URI with a host and no
+	 * fragment, {@code https} only if {@code requireHttps}. Shared by redirect URIs and the ESPI registration URLs.
+	 *
+	 * @param error the RFC 7591 error of the exception thrown
+	 */
+	public static void requireValidUri(String name, String uri, boolean requireHttps, String error) {
 		if (!StringUtils.hasText(uri)) {
-			throw redirectError("Invalid " + name + ": it is empty");
+			throw new InvalidClientMetadataException(error, "Invalid " + name + ": it is empty");
 		}
 		URI parsed;
 		try {
 			parsed = new URI(uri);
 		} catch (URISyntaxException e) {
-			throw redirectError("Invalid " + name + ": " + printable(uri));
+			throw new InvalidClientMetadataException(error, "Invalid " + name + ": " + printable(uri));
 		}
 		String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase(Locale.ROOT);
 		if (!scheme.equals("http") && !scheme.equals("https")) {
-			throw redirectError("Invalid " + name + ": " + printable(uri) + " (an absolute http or https URI)");
+			throw new InvalidClientMetadataException(error,
+					"Invalid " + name + ": " + printable(uri) + " (an absolute http or https URI)");
 		}
 		// #344 (owner design review): the host is the one java.net.URI parses (RFC 2396: a host name or an IP
 		// address); no host parsing of our own. A name with an underscore (e.g. a Docker service) has none: use '-'.
 		if (!StringUtils.hasText(parsed.getHost())) {
-			throw redirectError("Invalid " + name + ": " + printable(uri)
+			throw new InvalidClientMetadataException(error, "Invalid " + name + ": " + printable(uri)
 					+ " (no valid host: check the host name and the port)");
 		}
 		if (parsed.getRawFragment() != null) {
-			throw redirectError("Invalid " + name + ": " + printable(uri) + " (it must not have a fragment)");
+			throw new InvalidClientMetadataException(error,
+					"Invalid " + name + ": " + printable(uri) + " (it must not have a fragment)");
 		}
-		if (requireHttpsRedirectUris && !scheme.equals("https")) {
-			throw redirectError("Invalid " + name + ": " + printable(uri) + " (https is required)");
+		if (requireHttps && !scheme.equals("https")) {
+			throw new InvalidClientMetadataException(error,
+					"Invalid " + name + ": " + printable(uri) + " (https is required)");
 		}
 	}
 
