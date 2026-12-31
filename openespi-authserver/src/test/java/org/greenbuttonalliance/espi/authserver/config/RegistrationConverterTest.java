@@ -47,6 +47,16 @@ class RegistrationConverterTest {
 	}
 
 	@Test
+	@DisplayName("a redirect URI named twice is read back once")
+	void duplicateRedirectUriIsStoredOnce() {
+		RegisteredClient client = AuthorizationServerConfig.espiRegisteredClientConverter()
+				.convert(request().redirectUri("https://tp.example/cb").build());
+
+		assertThat(client).isNotNull();
+		assertThat(client.getRedirectUris()).containsExactly("https://tp.example/cb");
+	}
+
+	@Test
 	@DisplayName("a request that already names the server-assigned scopes gets each once")
 	void namedServerAssignedScopesAreNotDoubled() {
 		RegisteredClient client = AuthorizationServerConfig.espiRegisteredClientConverter()

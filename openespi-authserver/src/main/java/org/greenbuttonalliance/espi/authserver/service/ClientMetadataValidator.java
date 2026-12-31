@@ -31,6 +31,7 @@ import org.springframework.util.StringUtils;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -283,7 +284,7 @@ public class ClientMetadataValidator {
 			throw metadataError("token_endpoint_auth_method must be client_secret_basic");
 		}
 		// Spring stores the URIs comma-joined in a VARCHAR(1000): a comma would read back as two URIs
-		Set<String> uris = new java.util.LinkedHashSet<>(metadata.redirectUris());
+		Set<String> uris = new LinkedHashSet<>(metadata.redirectUris());
 		for (String uri : uris) {
 			if (uri != null && uri.contains(",")) {
 				throw redirectError("Invalid redirect_uri: " + printable(uri) + " (it must not contain a comma)");

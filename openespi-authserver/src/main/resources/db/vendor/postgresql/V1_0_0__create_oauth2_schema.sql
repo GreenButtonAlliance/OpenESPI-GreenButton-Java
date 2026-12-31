@@ -122,7 +122,7 @@ CREATE TABLE espi_application_info (
 );
 
 -- Create indexes for espi_application_info
-CREATE INDEX idx_espi_application_info_client_id ON espi_application_info(client_id);
+CREATE UNIQUE INDEX idx_espi_application_info_client_id ON espi_application_info(client_id);
 CREATE INDEX idx_espi_application_info_uuid ON espi_application_info(uuid);
 
 -- Create foreign key constraints

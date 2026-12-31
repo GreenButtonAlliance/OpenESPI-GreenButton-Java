@@ -19,8 +19,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -358,14 +360,14 @@ class ClientMetadataValidatorTest {
 		refused(() -> anyScheme.validate(thirdParty(List.of("https://tp.example/cb?a=1,2"), List.of(CUSTOMER_SCOPE)),
 				Policy.SELF_REGISTRATION), ClientMetadataValidator.INVALID_REDIRECT_URI, "comma");
 		// each URI is 100 characters; 10 of them comma-joined are 1009
-		List<String> ten = java.util.stream.IntStream.range(0, 10)
+		List<String> ten = IntStream.range(0, 10)
 				.mapToObj(i -> "https://tp.example/" + "a".repeat(80) + i).toList();
 		refused(() -> anyScheme.validate(thirdParty(ten, List.of(CUSTOMER_SCOPE)), Policy.SELF_REGISTRATION),
 				ClientMetadataValidator.INVALID_REDIRECT_URI, "redirect_uris");
 		assertThatCode(() -> anyScheme.validate(thirdParty(ten.subList(0, 9), List.of(CUSTOMER_SCOPE)),
 				Policy.SELF_REGISTRATION)).doesNotThrowAnyException();
 		// a duplicate is stored once, so it does not count twice
-		List<String> duplicated = new java.util.ArrayList<>(ten.subList(0, 9));
+		List<String> duplicated = new ArrayList<>(ten.subList(0, 9));
 		duplicated.addAll(ten.subList(0, 9));
 		assertThatCode(() -> anyScheme.validate(thirdParty(duplicated, List.of(CUSTOMER_SCOPE)),
 				Policy.SELF_REGISTRATION)).doesNotThrowAnyException();

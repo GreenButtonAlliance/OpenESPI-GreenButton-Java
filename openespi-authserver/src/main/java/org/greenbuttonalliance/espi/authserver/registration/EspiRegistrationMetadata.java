@@ -52,6 +52,7 @@ public record EspiRegistrationMetadata(String clientName, String softwareId, Str
 
 	private static final int MAX_URL = 500;
 	private static final int MAX_CONTACTS = 10;
+	private static final int MAX_CONTACT = 256;
 
 	public EspiRegistrationMetadata {
 		contacts = contacts == null ? List.of() : List.copyOf(contacts);
@@ -176,8 +177,8 @@ public record EspiRegistrationMetadata(String clientName, String softwareId, Str
 				throw error("contacts must hold only non-blank strings");
 			}
 			requireWritable("contacts", contact);
-			if (contact.codePointCount(0, contact.length()) > 256) {
-				throw error("each of contacts must be at most 256 characters");
+			if (contact.codePointCount(0, contact.length()) > MAX_CONTACT) {
+				throw error("each of contacts must be at most " + MAX_CONTACT + " characters");
 			}
 			contacts.add(contact);
 		}
