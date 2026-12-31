@@ -143,7 +143,8 @@ checked, so a client stored before these rules can still be renamed. A violation
 nothing is saved:
 
 - **grant types:** `authorization_code`, `client_credentials` and `refresh_token` only (default
-  `authorization_code` and `refresh_token`);
+  `authorization_code` and `refresh_token`). `authorization_code` requires `refresh_token`: a customer grant lasts its
+  term only through its refresh token (#434);
 - **authentication methods:** `client_secret_basic`, `client_secret_post` and `none` only, as above;
 - **redirect URIs:** at least one for an `authorization_code` client. Each one, and each post-logout redirect URI,
   is an absolute `http` or `https` URI with a host and no fragment, and `https` only where
@@ -157,7 +158,7 @@ nothing is saved:
   it could never be given (default scopes: `openid`, `profile` and
   `FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000`).
 
-Registration adds only the Third Party's own limits: `authorization_code` (with `refresh_token` if wanted),
+Registration adds only the Third Party's own limits: exactly `authorization_code` and `refresh_token`,
 `client_secret_basic`, and the ESPI Third Party scopes.
 
 ### 3. Get Client Details

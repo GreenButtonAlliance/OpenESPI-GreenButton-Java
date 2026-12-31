@@ -43,7 +43,9 @@ import java.util.TreeSet;
  *
  * <p>Both policies apply the same rules:
  * <ul>
- *   <li><b>grant types</b>: {@code authorization_code}, {@code client_credentials} and {@code refresh_token} only;</li>
+ *   <li><b>grant types</b>: {@code authorization_code}, {@code client_credentials} and {@code refresh_token} only,
+ *       and {@code authorization_code} only together with {@code refresh_token}, since a customer grant lasts its
+ *       term only through its refresh token (#434);</li>
  *   <li><b>authentication methods</b>: {@code client_secret_basic}, {@code client_secret_post} and {@code none} only,
  *       and a public client ({@code none} only) cannot use {@code client_credentials};</li>
  *   <li><b>redirect URIs</b>: at least one for {@code authorization_code}; each an absolute {@code http} or
@@ -56,8 +58,8 @@ import java.util.TreeSet;
  *       registered with a scope it could never be given.</li>
  * </ul>
  *
- * <p>{@link Policy#SELF_REGISTRATION} adds the rules for a Third Party registering itself: only
- * {@code authorization_code} (with {@code refresh_token} if wanted), {@code response_types} {@code code},
+ * <p>{@link Policy#SELF_REGISTRATION} adds the rules for a Third Party registering itself: exactly
+ * {@code authorization_code} and {@code refresh_token}, {@code response_types} {@code code},
  * {@code client_secret_basic}, and at least one scope, each one of {@link #THIRD_PARTY_SCOPES}.
  *
  * <p>A violation is an {@link InvalidClientMetadataException}, whose error is RFC 7591's
@@ -172,6 +174,11 @@ public class ClientMetadataValidator {
 				throw metadataError("Unsupported grant_type: " + printable(grantType));
 			}
 		}
+		if (metadata.grantTypes().contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
+				&& !metadata.grantTypes().contains(AuthorizationGrantType.REFRESH_TOKEN.getValue())) {
+			throw metadataError("grant_types with authorization_code must include refresh_token: a customer grant lasts"
+					+ " its term only through its refresh token");
+		}
 		for (String method : metadata.authenticationMethods()) {
 			if (!AUTHENTICATION_METHODS.contains(method)) {
 				throw metadataError("Unsupported authentication_methods value: " + printable(method) + " (supported: "
@@ -260,11 +267,10 @@ public class ClientMetadataValidator {
 				throw metadataError("scope not allowed for dynamic registration: " + printable(scope));
 			}
 		}
-		List<String> grantTypes = metadata.grantTypes();
-		if (!grantTypes.contains(AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
-				|| !grantTypes.stream().allMatch(grant -> AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(grant)
-						|| AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(grant))) {
-			throw metadataError("grant_types must be authorization_code, optionally with refresh_token");
+		// client_credentials is refused here until #251 adds it together with its server-assigned scopes
+		if (!Set.copyOf(metadata.grantTypes()).equals(Set.of(AuthorizationGrantType.AUTHORIZATION_CODE.getValue(),
+				AuthorizationGrantType.REFRESH_TOKEN.getValue()))) {
+			throw metadataError("grant_types must be authorization_code and refresh_token");
 		}
 		if (!metadata.responseTypes().isEmpty() && !metadata.responseTypes().equals(List.of("code"))) {
 			throw metadataError("response_types must be [\"code\"]");

@@ -394,6 +394,14 @@ class OAuth2ClientManagementControllerTest {
 		verify(clients, never()).save(any());
 	}
 
+	@Test
+	@DisplayName("#434: an update cannot change grant_types, so it cannot take refresh_token from a client with grants")
+	void updateCannotChangeGrantTypes() throws Exception {
+		assertThat(update("{\"grant_types\":[\"authorization_code\"]}")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("grant_types");
+		verify(clients, never()).save(any());
+	}
+
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"{\"require_proof_key\":true}", "{\"redirect_uris\":[\"ftp://tp.example/cb\"]}",
 			"{\"client_name\":\" \"}", "{\"security_level\":\"bogus\"}", "{\"rate_limit_per_minute\":0}",
@@ -843,9 +851,11 @@ class OAuth2ClientManagementControllerTest {
 			"{\"client_name\":\"TP\",\"grant_types\":[\"client_credentials\"],\"scopes\":[\"FB=4_5_15\"]}|cannot be granted",
 			"{\"client_name\":\"TP\",\"redirect_uris\":[\"https://tp.example/cb\"],\"scopes\":[\"DataCustodian_Admin_Access\"]}|cannot be granted",
 			"{\"client_name\":\"TP\",\"scopes\":[\"FB=4_5_15\"]}|redirect_uris is required",
+			"{\"client_name\":\"TP\",\"redirect_uris\":[\"https://tp.example/cb\"],\"grant_types\":[\"authorization_code\"],\"scopes\":[\"FB=4_5_15\"]}|refresh_token",
 			"{\"client_name\":\"TP\",\"redirect_uris\":[\"https://tp.example/cb#x\"]}|fragment"})
 	@DisplayName("#344 (D2): create refuses what /oauth2/register's shared rules refuse: a scope the client's grants"
-			+ " cannot get, an authorization_code client without a redirect URI, a redirect URI with a fragment")
+			+ " cannot get, an authorization_code client without a redirect URI or (#434) without refresh_token, a"
+			+ " redirect URI with a fragment")
 	void createAppliesTheSharedRules(String json, String message) throws Exception {
 		assertThat(create(json)).returns(400, Result::status)
 				.extracting(Result::body, STRING).contains("invalid_request").contains(message);

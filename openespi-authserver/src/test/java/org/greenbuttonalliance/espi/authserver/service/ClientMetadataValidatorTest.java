@@ -150,8 +150,8 @@ class ClientMetadataValidatorTest {
 	void absentListsAreRefusedByTheirRule() {
 		refused(() -> anyScheme.validate(new ClientMetadata(null, null, null, null, null, null), Policy.SELF_REGISTRATION),
 				ClientMetadataValidator.INVALID_CLIENT_METADATA, "scope is required");
-		refused(() -> anyScheme.validate(new ClientMetadata(List.of("authorization_code"), null, null, null,
-				List.of(CUSTOMER_SCOPE), null), Policy.ADMINISTRATOR),
+		refused(() -> anyScheme.validate(new ClientMetadata(List.of("authorization_code", "refresh_token"), null, null,
+				null, List.of(CUSTOMER_SCOPE), null), Policy.ADMINISTRATOR),
 				ClientMetadataValidator.INVALID_CLIENT_METADATA, "redirect_uris is required");
 	}
 
@@ -190,11 +190,22 @@ class ClientMetadataValidatorTest {
 				ClientMetadataValidator.INVALID_CLIENT_METADATA, "redirect_uris is required");
 	}
 
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(Policy.class)
+	@DisplayName("#434: an authorization_code client without refresh_token is refused, by both policies")
+	void authorizationCodeNeedsRefreshToken(Policy policy) {
+		ClientMetadata metadata = new ClientMetadata(List.of("authorization_code"), List.of("client_secret_basic"),
+				List.of(REDIRECT_URI), List.of(), List.of(CUSTOMER_SCOPE), List.of("code"));
+		refused(() -> anyScheme.validate(metadata, policy), ClientMetadataValidator.INVALID_CLIENT_METADATA,
+				"refresh_token");
+	}
+
 	@Test
 	@DisplayName("a post-logout redirect URI follows the redirect URI rule")
 	void postLogoutRedirectUriFollowsTheSameRule() {
-		ClientMetadata metadata = new ClientMetadata(List.of("authorization_code"), List.of("client_secret_basic"),
-				List.of(REDIRECT_URI), List.of("myapp://out"), List.of(CUSTOMER_SCOPE), List.of());
+		ClientMetadata metadata = new ClientMetadata(List.of("authorization_code", "refresh_token"),
+				List.of("client_secret_basic"), List.of(REDIRECT_URI), List.of("myapp://out"), List.of(CUSTOMER_SCOPE),
+				List.of());
 		refused(() -> anyScheme.validate(metadata, Policy.ADMINISTRATOR), ClientMetadataValidator.INVALID_REDIRECT_URI,
 				"post_logout_redirect_uri");
 	}
@@ -294,10 +305,10 @@ class ClientMetadataValidatorTest {
 				thirdParty(List.of(REDIRECT_URI), List.of("FB=4_5_15")),
 				thirdParty(List.of(REDIRECT_URI), List.of()),
 				clientCredentials("FB=34_35"),
-				new ClientMetadata(List.of("authorization_code"), List.of("client_secret_post"), List.of(REDIRECT_URI),
-						List.of(), List.of(CUSTOMER_SCOPE), List.of()),
-				new ClientMetadata(List.of("authorization_code"), List.of("client_secret_basic"), List.of(REDIRECT_URI),
-						List.of(), List.of(CUSTOMER_SCOPE), List.of("token")));
+				new ClientMetadata(List.of("authorization_code", "refresh_token"), List.of("client_secret_post"),
+						List.of(REDIRECT_URI), List.of(), List.of(CUSTOMER_SCOPE), List.of()),
+				new ClientMetadata(List.of("authorization_code", "refresh_token"), List.of("client_secret_basic"),
+						List.of(REDIRECT_URI), List.of(), List.of(CUSTOMER_SCOPE), List.of("token")));
 		for (ClientMetadata metadata : administratorOnly) {
 			refused(() -> anyScheme.validate(metadata, Policy.SELF_REGISTRATION),
 					ClientMetadataValidator.INVALID_CLIENT_METADATA, "");
