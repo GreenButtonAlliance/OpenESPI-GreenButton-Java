@@ -42,7 +42,7 @@ Logs go to `.local-run/<app>.log`. Run the smoke check before testing by hand; i
 | `third_party` | `tp-secret` | authorization_code, refresh_token | ESPI FB scopes (`FB=4_5_15_17;IntervalDuration=3600;…`) | The TP's customer flow (customer access token) |
 | `third_party` | `tp-secret` | client_credentials | `FB=34_35` | The TP's client access token: the only TP token the ESPI Authorization (and later Bulk) APIs accept |
 | `third_party` | `tp-secret` | client_credentials | `ThirdParty_Admin_Access` | TP actuator |
-| `data_custodian_admin` | `dc-secret` | client_credentials | `DataCustodian_Admin_Access` | DC operator: every ESPI resource, DC actuator |
+| `data_custodian_admin` | `dc-secret` | client_credentials | `DataCustodian_Admin_Access` | DC operator: every ESPI resource, DC actuator; every ApplicationInformation with `client_secret` and `registration_access_token` masked (`[PROTECTED]`) |
 | `third_party_admin` | `tpadmin-secret` | client_credentials | `ThirdParty_Admin_Access` | Legacy separate TP admin client |
 | `datacustodian` | `datacustodian-secret` | client_credentials | – | DC token introspection |
 | `espi_admin` | `local-admin-secret` | client_credentials | `authserver.admin` | AS admin APIs, AS actuator |

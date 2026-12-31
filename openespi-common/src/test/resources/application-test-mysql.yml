@@ -17,6 +17,10 @@ espi:
   ids:
     custodian-domain: datacustodian.dev.invalid
     name-secret: dev-only-espi-ids-name-secret-not-for-deployment
+  # Field encryption at rest (#251): the committed dev key, also the DC's and on the published list.
+  field:
+    encryption:
+      key: dH0UOHkfcSqegOlcbkdQjxPgAKFvduVqdoKg6pMr5eQ=
 
 # JT Commenting out to reduce logging in builds
 #logging:

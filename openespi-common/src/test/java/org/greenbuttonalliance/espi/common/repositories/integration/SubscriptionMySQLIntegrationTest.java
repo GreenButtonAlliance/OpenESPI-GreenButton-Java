@@ -77,6 +77,13 @@ class SubscriptionMySQLIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("Should store a client secret and the tokens encrypted, and read them back (#251)")
+    void shouldStoreSecretsEncrypted() {
+        RegistrationScenario.verifyEncryptedAtRest(applicationInformationRepository, authorizationRepository,
+                entityManager);
+    }
+
+    @Test
     @DisplayName("Should store the longest ApplicationInformation values espi.xsd allows (#251)")
     void shouldStoreTheLongestApplicationInformationValues() {
         RegistrationScenario.verifySchemaLengthsFit(applicationInformationRepository, entityManager);

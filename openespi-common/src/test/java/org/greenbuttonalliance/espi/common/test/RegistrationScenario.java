@@ -104,6 +104,49 @@ public final class RegistrationScenario {
 						.returns(Set.of(longest), a -> Set.copyOf(a.getContacts())));
 	}
 
+	/**
+	 * Encryption at rest (#251): with {@code espi.field.encryption.key} set (the container profiles), the stored
+	 * {@code client_secret}, {@code registration_access_token} and {@code access_token} are neither the plaintext nor
+	 * contain it, and the entities read back equal. Run only where the profile has the key: the H2 repository tests
+	 * have none.
+	 */
+	public static void verifyEncryptedAtRest(ApplicationInformationRepository applications,
+											 AuthorizationRepository authorizations, TestEntityManager entityManager) {
+		String unique = UUID.randomUUID().toString();
+		String clientSecret = "client-secret-" + unique;
+		String registrationToken = "registration-token-" + unique;
+		String accessToken = "access-token-" + unique;
+		ApplicationInformationEntity application = TestDataBuilders.createValidApplicationInformation();
+		application.setClientSecret(clientSecret);
+		application.setRegistrationAccessToken(registrationToken);
+		applications.save(application);
+		AuthorizationEntity authorization = TestDataBuilders.createValidAuthorization();
+		authorization.setAccessToken(accessToken);
+		authorization.setCorrelationId("encrypted-" + unique);
+		authorizations.save(authorization);
+		entityManager.flush();
+		entityManager.clear();
+
+		Object[] applicationRow = (Object[]) entityManager.getEntityManager()
+				.createNativeQuery("SELECT client_secret, registration_access_token FROM application_information"
+						+ " WHERE client_id = ?1")
+				.setParameter(1, application.getClientId()).getSingleResult();
+		Object storedToken = entityManager.getEntityManager()
+				.createNativeQuery("SELECT access_token FROM authorizations WHERE correlation_id = ?1")
+				.setParameter(1, authorization.getCorrelationId()).getSingleResult();
+
+		assertThat(applicationRow).hasSize(2).allSatisfy(value -> assertThat(value.toString())
+				.isNotBlank().doesNotContain(unique));
+		assertThat(storedToken.toString()).isNotBlank().doesNotContain(unique);
+		assertThat(applications.findById(application.getId()))
+				.hasValueSatisfying(stored -> assertThat(stored)
+						.returns(clientSecret, ApplicationInformationEntity::getClientSecret)
+						.returns(registrationToken, ApplicationInformationEntity::getRegistrationAccessToken));
+		assertThat(authorizations.findById(authorization.getId()))
+				.hasValueSatisfying(stored -> assertThat(stored)
+						.returns(accessToken, AuthorizationEntity::getAccessToken));
+	}
+
 	private static UUID authorization(AuthorizationRepository authorizations, ApplicationInformationEntity application,
 									  RetailCustomerEntity customer, String scope, String status) {
 		AuthorizationEntity authorization = TestDataBuilders.createValidAuthorization();

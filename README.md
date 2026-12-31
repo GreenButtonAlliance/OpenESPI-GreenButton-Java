@@ -259,6 +259,12 @@ resource id is a UUID v5 built from them and a business key (#368, #372). **Both
 are published:** changing either changes every id, so a Third Party would see every resource as new. Keep
 the secret in a secrets store and never rotate it.
 
+The Data Custodian also refuses to start without `ESPI_FIELD_ENCRYPTION_KEY` (32 random bytes in Base64, for
+example `openssl rand -base64 32`), which encrypts a Third Party's client secret and registration access token in
+its database, and without `ESPI_DATACUSTODIAN_ID`, the `dataCustodianId` it publishes (2 to 64 characters, not a
+secret). The Third Party needs neither. Keep the key in a secrets store: values stored under a lost or changed
+key cannot be read back.
+
 ### Container images
 ```bash
 # OCI image via Cloud Native Buildpacks (what the release workflow uses for the Data Custodian)
