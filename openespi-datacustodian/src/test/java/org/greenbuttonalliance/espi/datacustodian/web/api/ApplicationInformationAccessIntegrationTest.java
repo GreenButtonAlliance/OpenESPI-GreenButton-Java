@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
+import org.greenbuttonalliance.espi.common.service.ApplicationInformationService;
 import org.greenbuttonalliance.espi.common.xml.EspiXmlSchemaValidator;
 import org.greenbuttonalliance.espi.datacustodian.config.EspiScopeOpaqueTokenIntrospector;
 import org.greenbuttonalliance.espi.datacustodian.registration.ApplicationRegistrationService;
@@ -48,6 +49,7 @@ import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrinci
 import org.springframework.security.oauth2.server.resource.introspection.OpaqueTokenIntrospector;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +67,8 @@ import static org.greenbuttonalliance.espi.datacustodian.registration.Registrati
 import static org.greenbuttonalliance.espi.datacustodian.registration.RegistrationRequests.NEW_TOKEN;
 import static org.greenbuttonalliance.espi.datacustodian.registration.RegistrationRequests.TOKEN;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -103,6 +107,7 @@ class ApplicationInformationAccessIntegrationTest {
 	@Autowired private CustodianIdGenerator ids;
 	@Autowired private EntityManager entityManager;
 	@MockitoBean private OpaqueTokenIntrospector introspector;
+	@MockitoSpyBean private ApplicationInformationService applicationInformationService;
 
 	private UUID ownId;
 	private UUID otherId;
@@ -166,14 +171,28 @@ class ApplicationInformationAccessIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("the registration token's feed holds its own entry only, with the real secrets")
+	@DisplayName("the registration token's feed holds its own entry only, with the real secrets; no other record is read")
 	void registrationTokenReadsItsOwnFeed() throws Exception {
 		String xml = body(sendRegistrationToken(HttpMethod.GET, FEED));
 
+		verify(applicationInformationService, never()).findAll();
 		assertThat(xml)
 				.satisfies(feed -> assertThat(elements(feed, "client_id")).containsExactly(CLIENT_ID))
 				.satisfies(feed -> assertThat(elements(feed, "client_secret")).containsExactly(CLIENT_SECRET))
 				.satisfies(feed -> assertThat(elements(feed, "registration_access_token")).containsExactly(TOKEN))
+				.satisfies(feed -> assertThat(issues(feed)).isEmpty());
+	}
+
+	@Test
+	@DisplayName("a registration token whose client has no record gets a valid feed without entries")
+	void unknownClientGetsAnEmptyFeed() throws Exception {
+		String unknownClient = "5e0c7a92-1d4b-5f86-b3a8-9c2e6d0f7b41";
+
+		String xml = body(send(HttpMethod.GET, FEED, unknownClient, unknownClient, REGISTRATION_SCOPE));
+
+		assertThat(xml)
+				.contains("ApplicationInformation Feed")
+				.doesNotContain("<atom:entry", "client_id")
 				.satisfies(feed -> assertThat(issues(feed)).isEmpty());
 	}
 

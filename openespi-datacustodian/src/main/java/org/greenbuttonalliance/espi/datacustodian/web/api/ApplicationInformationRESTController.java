@@ -51,9 +51,12 @@ import java.util.UUID;
  * GET-only. The CRUD write endpoints (POST/PUT/DELETE) are deferred — they are admin/sandbox-DB
  * management APIs to be delivered in the separate admin-CRUD track (see issue #119 build plan).
  * <p>
- * Two callers only (#251), the same in {@code SecurityConfiguration}: a Third Party's registration access token reads
- * its own record with the real {@code client_secret} and {@code registration_access_token}; the DataCustodian admin
- * reads every record with both masked. The stored Authorization's status is not consulted.
+ * Two callers only (#251): a Third Party's registration access token reads its own record with the real
+ * {@code client_secret} and {@code registration_access_token}; the DataCustodian admin reads every record with both
+ * masked. The stored Authorization's status is not consulted.
+ * <p>
+ * {@code SecurityConfiguration} admits the same two callers for GET. HEAD, which Spring answers with these GET
+ * methods, is admin only there, as on every ESPI resource, so a registration access token gets 403 on HEAD.
  */
 @RestController
 @RequestMapping("/espi/1_1/resource/ApplicationInformation")
@@ -84,8 +87,15 @@ public class ApplicationInformationRESTController {
     @PreAuthorize("hasAnyAuthority('SCOPE_DataCustodian_Admin_Access', 'ESPI_REGISTRATION_ACCESS_TOKEN')")
     public ResponseEntity<byte[]> getAllApplicationInformation(Authentication authentication) {
         // Row-level scope (AdminCaller): ApplicationInformation carries client_secret and
-        // registration_access_token, so a Third Party must only ever see its own application.
-        List<ApplicationInformationEntity> entities = applicationInformationService.findAll().stream()
+        // registration_access_token, so a Third Party must only ever see its own application. Only its own record
+        // is read, so no other Third Party's secrets are decrypted for it; canSee still checks the owner.
+        List<ApplicationInformationEntity> readable = AdminCaller.isDataCustodianAdmin(authentication)
+                ? applicationInformationService.findAll()
+                : AdminCaller.clientId(authentication)
+                        .map(applicationInformationService::findByClientId)
+                        .map(List::of)
+                        .orElse(List.of());
+        List<ApplicationInformationEntity> entities = readable.stream()
                 .filter(entity -> AdminCaller.canSee(authentication, entity.getClientId()))
                 .toList();
         // Masked unless the caller may see the secrets of every record in the feed.

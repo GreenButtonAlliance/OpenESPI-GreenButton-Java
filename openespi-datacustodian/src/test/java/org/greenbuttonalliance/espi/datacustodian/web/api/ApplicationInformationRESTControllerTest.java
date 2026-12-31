@@ -24,12 +24,17 @@ import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEn
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.test.context.support.WithMockUser;
 
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -37,6 +42,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @DisplayName("ApplicationInformationRESTController Mock MVC Tests")
 public class ApplicationInformationRESTControllerTest extends AbstractControllerMockTest {
+
+    @Autowired
+    private ApplicationInformationRESTController controller;
+
+    /** Calls the controller bean itself: over HTTP the URL rule refuses first, so nothing else tests these rules. */
+    @Test
+    @WithMockUser(authorities = "SCOPE_ThirdParty_Admin_Access")
+    @DisplayName("Both methods' own @PreAuthorize refuse third party admin, without the URL rule (#251)")
+    void methodSecurityRefusesThirdPartyAdmin() {
+        Authentication thirdPartyAdmin = SecurityContextHolder.getContext().getAuthentication();
+
+        assertThatExceptionOfType(AccessDeniedException.class)
+                .isThrownBy(() -> controller.getAllApplicationInformation(thirdPartyAdmin));
+        assertThatExceptionOfType(AccessDeniedException.class)
+                .isThrownBy(() -> controller.getApplicationInformation(UUID.randomUUID(), thirdPartyAdmin));
+        verifyNoInteractions(applicationInformationService);
+    }
 
     @Nested
     @DisplayName("GET /espi/1_1/resource/ApplicationInformation")

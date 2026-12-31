@@ -124,14 +124,28 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
         }
 
         @Test
-        @DisplayName("feed: a registration access token gets only its own application, unmasked")
+        @DisplayName("feed: a registration access token is looked up by its own client_id, unmasked, never findAll")
         void registrationTokenFeedIsScoped() throws Exception {
-            when(applicationInformationService.findAll()).thenReturn(List.of(appA, appB));
+            when(applicationInformationService.findByClientId(TP_A)).thenReturn(appA);
 
             mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(registrationToken(TP_A)))
                     .andExpect(status().isOk());
 
             assertThat(exported(false)).containsExactly(appA);
+            verify(applicationInformationService, never()).findAll();
+        }
+
+        @Test
+        @DisplayName("feed: a record the lookup returns for another client_id is still left out")
+        void registrationTokenFeedChecksTheOwner() throws Exception {
+            // As a database that compares client_ids ignoring case could
+            when(applicationInformationService.findByClientId(TP_A)).thenReturn(application("THIRD_PARTY_A"));
+
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(registrationToken(TP_A)))
+                    .andExpect(status().isOk());
+
+            assertThat(exported(false)).isEmpty();
+            verify(applicationInformationService).findByClientId(TP_A);
         }
 
         @Test
@@ -148,12 +162,12 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
         @Test
         @DisplayName("feed: a registration access token without client_id gets nothing")
         void registrationTokenWithoutClientIdGetsNothing() throws Exception {
-            when(applicationInformationService.findAll()).thenReturn(List.of(appA, appB));
-
             mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(registrationToken(null)))
                     .andExpect(status().isOk());
 
             assertThat(exported(false)).isEmpty();
+            verify(applicationInformationService, never()).findAll();
+            verify(applicationInformationService, never()).findByClientId(any());
         }
 
         @Test
