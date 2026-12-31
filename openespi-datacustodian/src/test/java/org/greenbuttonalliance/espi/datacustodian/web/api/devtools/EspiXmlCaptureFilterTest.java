@@ -19,9 +19,12 @@
 package org.greenbuttonalliance.espi.datacustodian.web.api.devtools;
 
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -99,6 +102,26 @@ class EspiXmlCaptureFilterTest {
                 .doFilter(request, response, chain("application/atom+xml", XML));
 
         assertThat(xmlFiles(dir)).isEmpty();
+        assertThat(response.getContentAsString()).isEqualTo(XML);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/espi/1_1/resource/ApplicationInformation",
+            "/DataCustodian/espi/1_1/resource/ApplicationInformation/3f7a2c91-4e8d-5b06-9a1c-7d2e4f8b3c15",
+            "/espi/1_1/resource/%41pplicationInformation"})
+    @DisplayName("#251: never writes ApplicationInformation, which holds a Third Party's real secrets")
+    void neverCapturesApplicationInformation(String uri, @TempDir Path dir) throws Exception {
+        EspiXmlCaptureFilter filter = new EspiXmlCaptureFilter(true, dir.toString());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(new MockHttpServletRequest("GET", uri), response, chain("application/atom+xml", XML));
+        filter.doFilter(new MockHttpServletRequest("GET", uri), new MockHttpServletResponse(), (req, res) -> {
+            ((HttpServletResponse) res).setStatus(500);
+            res.getOutputStream().write(XML.getBytes());
+        });
+
+        assertThat(files(dir, "")).filteredOn(Files::isRegularFile).isEmpty();
         assertThat(response.getContentAsString()).isEqualTo(XML);
     }
 

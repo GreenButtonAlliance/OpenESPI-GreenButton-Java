@@ -140,6 +140,25 @@ public class ApplicationInformationExportServiceTest {
     }
 
     @Test
+    @DisplayName("The largest status, type and use codes espi.xsd allows (UInt16) are exported")
+    void exportsTheLargestCodes() {
+        ApplicationInformationEntity app = application("secret", "registration-token");
+        app.setDataCustodianApplicationStatus("65535");
+        app.setThirdPartyApplicationStatus("65535");
+        app.setThirdPartyApplicationType("65535");
+        app.setThirdPartyApplicationUse("65535");
+
+        String xml = export(app, false);
+
+        assertThat(xml)
+                .satisfies(x -> assertThat(EspiXmlSchemaValidator.instance().validate(x).issues()).isEmpty())
+                .satisfies(x -> assertThat(valuesOf(x, "dataCustodianApplicationStatus")).containsExactly("65535"))
+                .satisfies(x -> assertThat(valuesOf(x, "thirdPartyApplicationStatus")).containsExactly("65535"))
+                .satisfies(x -> assertThat(valuesOf(x, "thirdPartyApplicationType")).containsExactly("65535"))
+                .satisfies(x -> assertThat(valuesOf(x, "thirdPartyApplicationUse")).containsExactly("65535"));
+    }
+
+    @Test
     @DisplayName("The entry's self and up links are the absolute ones the caller passed")
     void entryCarriesTheAbsoluteSelfAndUpLinks() {
         ApplicationInformationEntity app = application("secret", "registration-token");

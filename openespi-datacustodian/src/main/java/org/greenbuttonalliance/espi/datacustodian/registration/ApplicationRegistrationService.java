@@ -132,8 +132,10 @@ public class ApplicationRegistrationService {
 	 *                                  nothing is changed
 	 */
 	public ApplicationInformationResponse replaceToken(RegistrationTokenRequest request) {
+		// Compared again here: MySQL's default collation also finds a client_id that differs only in case
 		ApplicationInformationEntity application = applicationInformationRepository
 				.findWithLockByClientId(request.clientId())
+				.filter(found -> request.clientId().equals(found.getClientId()))
 				.orElseThrow(UnknownClientException::new);
 		UUID applicationId = application.getId();
 		// Refuses an unusable grant key or expiry, so it comes before the first change

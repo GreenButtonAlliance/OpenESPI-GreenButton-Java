@@ -104,20 +104,20 @@ public class ApplicationInformationDto {
     // 1. dataCustodianId - Required
     private String dataCustodianId;
 
-    // 2. dataCustodianApplicationStatus - Required
-    private Short dataCustodianApplicationStatus;
+    // 2. dataCustodianApplicationStatus - Required (UInt16, as the three codes below: wider than a Short)
+    private Integer dataCustodianApplicationStatus;
 
     // 3. thirdPartyApplicationDescription - Optional
     private String thirdPartyApplicationDescription;
 
     // 4. thirdPartyApplicationStatus - Optional
-    private Short thirdPartyApplicationStatus;
+    private Integer thirdPartyApplicationStatus;
 
     // 5. thirdPartyApplicationType - Optional
-    private Short thirdPartyApplicationType;
+    private Integer thirdPartyApplicationType;
 
     // 6. thirdPartyApplicationUse - Optional
-    private Short thirdPartyApplicationUse;
+    private Integer thirdPartyApplicationUse;
 
     // 7. thirdPartyPhone - Optional
     private String thirdPartyPhone;

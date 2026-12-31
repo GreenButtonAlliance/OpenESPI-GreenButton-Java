@@ -62,6 +62,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -438,6 +439,30 @@ class ApplicationRegistrationServiceTest {
 		void anUnknownClientIsRefused() {
 			assertThatExceptionOfType(UnknownClientException.class)
 					.isThrownBy(() -> replaceToken(RegistrationRequests.token()));
+		}
+
+		/** As MySQL answers, whose default collation compares client_ids ignoring case. */
+		@Test
+		@DisplayName("a row found for a client_id in another case is not that client's: refused, nothing changed")
+		void aClientIdInAnotherCaseIsUnknown() {
+			register(RegistrationRequests.application());
+			String otherCase = CLIENT_ID.toUpperCase(Locale.ROOT);
+			ApplicationInformationRepository ignoringCase = mock(ApplicationInformationRepository.class,
+					delegatesTo(applications));
+			doReturn(applications.findWithLockByClientId(CLIENT_ID)).when(ignoringCase)
+					.findWithLockByClientId(otherCase);
+			RegistrationTokenRequest request = RegistrationRequests.as(
+					RegistrationRequests.token().put("client_id", otherCase), RegistrationTokenRequest.class);
+
+			assertThat(otherCase).isNotEqualTo(CLIENT_ID);
+			assertThatExceptionOfType(UnknownClientException.class)
+					.isThrownBy(() -> service(ignoringCase).replaceToken(request));
+			flushAndClear();
+
+			assertThat(stored().getRegistrationAccessToken()).isEqualTo(TOKEN);
+			assertThat(storedAuthorizations()).singleElement()
+					.returns(ids.authorizationId(GRANT_KEY), AuthorizationEntity::getId)
+					.returns(AuthorizationEntity.STATUS_ACTIVE, AuthorizationEntity::getStatus);
 		}
 
 		@Test

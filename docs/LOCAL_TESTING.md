@@ -89,7 +89,7 @@ open "$TP/oauth2/authorization/datacustodian-monthly"
 
 ## Captured ESPI XML
 
-On the `local` profile the DC writes every ESPI resource response to `dev-xml-capture/run-<timestamp>/` at the repository root (`GET_UsagePoint.xml`, …), and an `.error.txt` with the status, body or exception chain for any 4xx/5xx or unhandled exception. The folder is git-ignored.
+On the `local` profile the DC writes every ESPI resource response to `dev-xml-capture/run-<timestamp>/` at the repository root (`GET_UsagePoint.xml`, …), and an `.error.txt` with the status, body or exception chain for any 4xx/5xx or unhandled exception. ApplicationInformation is never written, because it holds a Third Party's real client secret and registration access token (#251). The folder is git-ignored.
 
 On the `local`, `dev`, `dev-mysql` and `dev-postgresql` profiles the TP captures each `Batch/Subscription` fetch to `dev-xml-capture/thirdparty-run-<yyyyMMdd-HHmmss>/GET_Batch_Subscription_<subscriptionId>_<n>.xml` (a non-200 response goes to `.error.txt` instead).
 
