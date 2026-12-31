@@ -23,6 +23,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -43,6 +44,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -76,6 +78,8 @@ class GrantRevocationSenderTest {
 	@BeforeEach
 	void setUp() {
 		when(txManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+		when(outbox.delete(anyString(), anyLong())).thenReturn(true);
+		when(outbox.reschedule(anyString(), anyLong(), anyInt(), any(), any(), any())).thenReturn(true);
 		logger.setLevel(Level.DEBUG);
 		logs.start();
 		logger.addAppender(logs);
@@ -87,7 +91,8 @@ class GrantRevocationSenderTest {
 	}
 
 	private static PendingRevocation row(String id, int attempts, Instant createdAt, Instant failedAt) {
-		return new PendingRevocation(id, GrantRevocationReason.REFRESH_TOKEN_REVOKED, createdAt, attempts, failedAt, null);
+		return new PendingRevocation(id, GrantRevocationReason.REFRESH_TOKEN_REVOKED, createdAt, attempts, failedAt, null,
+				0);
 	}
 
 	private static DataCustodianBackchannelException http(int status) {
@@ -102,8 +107,8 @@ class GrantRevocationSenderTest {
 		sender.sendNow(ID);
 
 		verify(client).revoked(new GrantRevokedBackchannelRequest(ID));
-		verify(outbox).delete(ID);
-		verify(outbox, times(1)).reschedule(anyString(), anyInt(), any(), any(), any()); // the lease only
+		verify(outbox).delete(ID, 0L);
+		verify(outbox, times(1)).reschedule(anyString(), anyLong(), anyInt(), any(), any(), any()); // the lease only
 	}
 
 	@Test
@@ -114,8 +119,8 @@ class GrantRevocationSenderTest {
 
 		sender.sendNow(ID);
 
-		verify(outbox).delete(ID);
-		verify(outbox, times(1)).reschedule(anyString(), anyInt(), any(), any(), any()); // the lease only
+		verify(outbox).delete(ID, 0L);
+		verify(outbox, times(1)).reschedule(anyString(), anyLong(), anyInt(), any(), any(), any()); // the lease only
 	}
 
 	@Test
@@ -137,8 +142,8 @@ class GrantRevocationSenderTest {
 
 		sender.sendNow(ID);
 
-		verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "HTTP 500", null);
-		verify(outbox, never()).delete(anyString());
+		verify(outbox).reschedule(ID, 0L, 1, NOW.plusSeconds(5), "HTTP 500", null);
+		verify(outbox, never()).delete(anyString(), anyLong());
 	}
 
 	@Test
@@ -156,7 +161,7 @@ class GrantRevocationSenderTest {
 
 			s.sendNow(ID);
 
-			verify(o).reschedule(ID, attemptsBefore[i] + 1, NOW.plusSeconds(expectedSeconds[i]), "HTTP 503", null);
+			verify(o).reschedule(ID, 0L, attemptsBefore[i] + 1, NOW.plusSeconds(expectedSeconds[i]), "HTTP 503", null);
 		}
 	}
 
@@ -166,15 +171,15 @@ class GrantRevocationSenderTest {
 		when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(row(ID, 0, NOW, null)));
 		doThrow(new DataCustodianBackchannelException("x", false, 200)).when(client).revoked(any());
 		sender.sendNow(ID);
-		verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "unexpected 200", null);
+		verify(outbox).reschedule(ID, 0L, 1, NOW.plusSeconds(5), "unexpected 200", null);
 
 		doThrow(new DataCustodianBackchannelException("x", new RuntimeException("io"))).when(client).revoked(any());
 		sender.sendNow(ID);
-		verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "transport", null);
+		verify(outbox).reschedule(ID, 0L, 1, NOW.plusSeconds(5), "transport", null);
 
 		doThrow(new IllegalStateException("whatever the body was")).when(client).revoked(any());
 		sender.sendNow(ID);
-		verify(outbox, times(2)).reschedule(ID, 1, NOW.plusSeconds(5), "transport", null);
+		verify(outbox, times(2)).reschedule(ID, 0L, 1, NOW.plusSeconds(5), "transport", null);
 	}
 
 	@Test
@@ -186,7 +191,7 @@ class GrantRevocationSenderTest {
 
 		sender.sendNow(ID);
 
-		verify(outbox).reschedule(ID, 401, NOW.plus(Duration.ofMinutes(5)), "HTTP 500", NOW);
+		verify(outbox).reschedule(ID, 0L, 401, NOW.plus(Duration.ofMinutes(5)), "HTTP 500", NOW);
 		assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR).hasSize(1)
 				.allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain(ID)
 						.doesNotContain("body must never"));
@@ -197,7 +202,22 @@ class GrantRevocationSenderTest {
 		when(outbox.claim(eq(ID2), any())).thenReturn(Optional.of(row(ID2, 401, created, failedAt)));
 		sender.sendNow(ID2);
 
-		verify(outbox).reschedule(ID2, 402, NOW.plus(Duration.ofMinutes(5)), "HTTP 500", failedAt);
+		verify(outbox).reschedule(ID2, 0L, 402, NOW.plus(Duration.ofMinutes(5)), "HTTP 500", failedAt);
+		assertThat(logs.list).noneMatch(e -> e.getLevel() == Level.ERROR);
+	}
+
+	@Test
+	@DisplayName("an outcome whose row was re-queued meanwhile counts as not removed and logs no give-up")
+	void supersededOutcome() {
+		when(outbox.claimDue(NOW, 1)).thenReturn(List.of(row(ID, 0, NOW, null)),
+				List.of(row(ID2, 400, NOW.minus(Duration.ofDays(1)), null)), List.of());
+		when(outbox.delete(ID, 0L)).thenReturn(false);
+		doThrow(http(500)).when(client).revoked(new GrantRevokedBackchannelRequest(ID2));
+		when(outbox.reschedule(ID2, 0L, 401, NOW.plus(Duration.ofMinutes(5)), "HTTP 500", NOW)).thenReturn(false);
+
+		int removed = sender.sendDue();
+
+		assertThat(removed).isZero();
 		assertThat(logs.list).noneMatch(e -> e.getLevel() == Level.ERROR);
 	}
 
@@ -225,8 +245,8 @@ class GrantRevocationSenderTest {
 
 		sender.sendNow(ID);
 
-		verify(outbox, never()).delete(anyString());
-		verify(outbox).reschedule(ID, 1, NOW.plusSeconds(5), "transport", null);
+		verify(outbox, never()).delete(anyString(), anyLong());
+		verify(outbox).reschedule(ID, 0L, 1, NOW.plusSeconds(5), "transport", null);
 	}
 
 	@Test
@@ -250,8 +270,8 @@ class GrantRevocationSenderTest {
 		int delivered = sender.sendDue();
 
 		assertThat(delivered).isEqualTo(2);
-		verify(outbox).delete(ID);
-		verify(outbox).delete(ID2);
+		verify(outbox).delete(ID, 0L);
+		verify(outbox).delete(ID2, 0L);
 	}
 
 	@Test
@@ -264,8 +284,8 @@ class GrantRevocationSenderTest {
 		int delivered = sender.sendDue();
 
 		assertThat(delivered).isEqualTo(1);
-		verify(outbox).reschedule(eq(ID), eq(1), eq(NOW.plusSeconds(5)), eq("transport"), eq(null));
-		verify(outbox).delete(ID2);
+		verify(outbox).reschedule(eq(ID), eq(0L), eq(1), eq(NOW.plusSeconds(5)), eq("transport"), eq(null));
+		verify(outbox).delete(ID2, 0L);
 	}
 
 	@Test
@@ -274,11 +294,11 @@ class GrantRevocationSenderTest {
 		Instant failedAt = NOW.minusSeconds(900);
 		when(outbox.claim(eq(ID), any())).thenReturn(Optional.of(
 				new PendingRevocation(ID, GrantRevocationReason.REFRESH_REFUSED, NOW.minusSeconds(9000), 7, failedAt,
-						"HTTP 502")));
+						"HTTP 502", 0)));
 
 		sender.sendNow(ID);
 
-		verify(outbox).reschedule(ID, 7, NOW.plus(Duration.ofMinutes(5)), "HTTP 502", failedAt);
+		verify(outbox).reschedule(ID, 0L, 7, NOW.plus(Duration.ofMinutes(5)), "HTTP 502", failedAt);
 	}
 
 	@Test
@@ -353,7 +373,7 @@ class GrantRevocationSenderTest {
 		@DisplayName("the lease keeps attempts, last_error and failed_at in the stored row")
 		void leaseKeepsStoredState() {
 			queue(ID);
-			tx.executeWithoutResult(s -> real.reschedule(ID, 3, NOW, "HTTP 500", NOW.minusSeconds(60)));
+			tx.executeWithoutResult(s -> real.reschedule(ID, 0, 3, NOW, "HTTP 500", NOW.minusSeconds(60)));
 			Object[] during = new Object[3];
 			doAnswer(call -> {
 				var row = jdbc.queryForMap("SELECT attempts, last_error, failed_at FROM dc_grant_revocation");
@@ -374,7 +394,7 @@ class GrantRevocationSenderTest {
 		@DisplayName("sendNow skips a row another node has leased")
 		void sendNowSkipsLeasedRow() {
 			queue(ID);
-			tx.executeWithoutResult(s -> real.reschedule(ID, 0, NOW.plusSeconds(300), null, null));
+			tx.executeWithoutResult(s -> real.reschedule(ID, 0, 0, NOW.plusSeconds(300), null, null));
 
 			dbSender.sendNow(ID);
 
@@ -389,7 +409,7 @@ class GrantRevocationSenderTest {
 			tx.executeWithoutResult(s -> real.enqueue(ID2, GrantRevocationReason.CLIENT_DELETED, NOW.plusSeconds(1)));
 			GrantRevocationSender later = new GrantRevocationSender(spied, dc, tx, properties,
 					Clock.fixed(NOW.plusSeconds(10), ZoneOffset.UTC));
-			doThrow(new IllegalStateException("write failed")).when(spied).delete(ID);
+			doThrow(new IllegalStateException("write failed")).when(spied).delete(ID, 0L);
 
 			int removed = later.sendDue();
 
@@ -399,6 +419,80 @@ class GrantRevocationSenderTest {
 			// row 1 stays leased, so it is not claimed again until the lease expires
 			assertThat(dueAt(NOW.plusSeconds(60))).isEmpty();
 			assertThat(dueAt(NOW.plusSeconds(400))).hasSize(1);
+		}
+
+		/** The grant's revocation is queued again (an exchange refused) while the admin's send is in flight. */
+		private Answer<Void> requeueDuringSendThen(RuntimeException outcome) {
+			return call -> {
+				tx.executeWithoutResult(s -> real.enqueue(ID, GrantRevocationReason.EXCHANGE_REFUSED, NOW));
+				if (outcome != null) {
+					throw outcome;
+				}
+				return null;
+			};
+		}
+
+		private void queueAdminRevocation() {
+			tx.executeWithoutResult(s -> real.enqueue(ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW));
+		}
+
+		@Test
+		@DisplayName("round 3: a pre-save 404 of the old lease does not end a row re-queued meanwhile; the next send"
+				+ " ends it")
+		void grantEnded404KeepsARequeuedRow() {
+			queueAdminRevocation();
+			doAnswer(requeueDuringSendThen(new DataCustodianBackchannelException("gone", true, 404)))
+					.doNothing().when(dc).revoked(any());
+
+			dbSender.sendNow(ID);
+
+			assertThat(dueAt(NOW)).singleElement().isEqualTo(new PendingRevocation(ID,
+					GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW, 0, null, null, 1));
+
+			dbSender.sendNow(ID);
+
+			verify(dc, times(2)).revoked(new GrantRevokedBackchannelRequest(ID));
+			assertThat(rows()).isZero();
+		}
+
+		@Test
+		@DisplayName("a 204 of the old lease does not end a row re-queued meanwhile")
+		void success204KeepsARequeuedRow() {
+			queueAdminRevocation();
+			doAnswer(requeueDuringSendThen(null)).doNothing().when(dc).revoked(any());
+
+			int removed = dbSender.sendDue();
+
+			// the re-armed row is due again at once, so the same run sends it and the second 204 ends it
+			assertThat(removed).isEqualTo(1);
+			verify(dc, times(2)).revoked(new GrantRevokedBackchannelRequest(ID));
+			assertThat(rows()).isZero();
+		}
+
+		@Test
+		@DisplayName("a failed send of the old lease does not push a row re-queued meanwhile out by its backoff")
+		void failureKeepsARequeuedRowDueNow() {
+			queueAdminRevocation();
+			doAnswer(requeueDuringSendThen(http(500))).when(dc).revoked(any());
+
+			dbSender.sendNow(ID);
+
+			assertThat(dueAt(NOW)).singleElement().isEqualTo(new PendingRevocation(ID,
+					GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW, 0, null, null, 1));
+		}
+
+		@Test
+		@DisplayName("a given-up row re-queued is sent at once and ended by a 204")
+		void givenUpRowRequeuedIsSent() {
+			queueAdminRevocation();
+			tx.executeWithoutResult(s -> real.reschedule(ID, 0, 400, NOW.plusSeconds(300), "HTTP 500",
+					NOW.minusSeconds(60)));
+			tx.executeWithoutResult(s -> real.enqueue(ID, GrantRevocationReason.EXCHANGE_REFUSED, NOW));
+
+			dbSender.sendNow(ID);
+
+			verify(dc).revoked(new GrantRevokedBackchannelRequest(ID));
+			assertThat(rows()).isZero();
 		}
 	}
 }

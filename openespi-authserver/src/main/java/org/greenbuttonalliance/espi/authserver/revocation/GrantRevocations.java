@@ -52,13 +52,18 @@ public class GrantRevocations {
 		this.clock = clock;
 	}
 
+	/**
+	 * Queues the grant's revocation and sends it after commit. A grant already queued has its row re-armed (a new
+	 * generation, due now) and is sent after commit too: a send already in flight may have been answered before the
+	 * DC saved the grant (PR #435 round 3, option A, owner ruling).
+	 */
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void revoke(String correlationId, GrantRevocationReason reason) {
 		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
 			throw new IllegalStateException("A grant revocation must be queued inside a transaction");
 		}
 		if (!outbox.enqueue(correlationId, reason, clock.instant())) {
-			return;
+			logger.debug("Grant revocation already queued; re-armed: correlation_id={}", correlationId);
 		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override

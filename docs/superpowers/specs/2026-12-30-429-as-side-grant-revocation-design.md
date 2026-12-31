@@ -64,9 +64,10 @@ Token handler on a failed `token-issued`: **R, refuse and revoke (owner, 2026-12
 
 - **Table `dc_grant_revocation`** (new Flyway script in both `db/vendor/mysql` and `db/vendor/postgresql`, the next
   free version in each set; `flyway.md`): `correlation_id` (VARCHAR(64), primary key: one pending revocation per grant,
-  a second insert is a no-op), `reason` (short code: `refresh_token_revoked`, `admin_token_revoked`,
+  a second insert re-arms the row: `generation + 1`, due now, §5c), `reason` (short code: `refresh_token_revoked`, `admin_token_revoked`,
   `client_tokens_revoked`, `client_deleted`, `exchange_refused`), `created_at`, `attempts`, `next_attempt_at`,
-  `last_error` (short, no DC body), `failed_at` (null until given up). Timestamps `DATETIME(6)` on MySQL (the 2038
+  `last_error` (short, no DC body), `failed_at` (null until given up), `generation` (BIGINT, 0 on insert, §5c).
+  Timestamps `DATETIME(6)` on MySQL (the 2038
   lesson of #415).
 - **Written in the same transaction as the AS change** that ends the grant, so the AS never ends a grant without
   the row, and never writes the row for a change that rolled back.
@@ -77,7 +78,8 @@ Token handler on a failed `token-issued`: **R, refuse and revoke (owner, 2026-12
   LOCKED` (MySQL 8 and PostgreSQL) in small batches, posts each, and in the same transaction:
   - `204`, or the DC's own fixed 404 body → delete the row (done: revoked, or nothing live to revoke). The 404 is
     final at once, with no time window: a revocation that reaches the DC before a code exchange of the same grant
-    was provisioned there is handled at the exchange instead (§5b);
+    was provisioned there is handled at the exchange instead (§5b). The delete, like every outcome write, applies
+    only at the generation the lease read (§5c);
   - anything else (transport failure, 5xx, a 4xx or 404 without the DC's fixed body, a 2xx other than 204) →
     `attempts + 1`, `next_attempt_at` with exponential backoff from a few seconds up to a 5-minute ceiling;
   - after a configurable give-up age (default about one day) → set `failed_at`, keep the row, log at ERROR once. A
@@ -189,6 +191,38 @@ that the AS still re-inserted the revoked authorization; it depended on guessing
 reverted: the DC's own fixed 404 ends a row at once (§4.2). Settled by the owner; later reviews should not re-raise
 the window or the race without a new failure case.
 
+## 5c. A revocation queued while its grant's row is in flight (PR #435 round 3, owner 2026-12-30)
+
+**The failure.** The outbox kept one row per grant and skipped a second enqueue, on the assumption that the first
+delivery covers every later one. It does not when the first delivery covered nothing: an admin revocation of grant X
+is leased and in flight, and the DC, which has not yet saved X, will answer its fixed 404. Meanwhile an exchange of X
+(provisioned by now) commits its refusal and queues `exchange_refused`; the row exists, so the enqueue was skipped.
+The 404 outcome then deleted the row, and X stayed PENDING at the DC with nothing left to revoke it.
+
+**The rule (option A, re-queue on a duplicate).**
+- **Enqueue of a grant already queued re-arms its row**, in the caller's transaction: `generation + 1` and
+  `next_attempt_at = now`. Everything else is kept: the first `reason` and `created_at` (the give-up age still runs
+  from the first revocation, so repeated events cannot postpone the ERROR forever), `attempts` (the backoff resumes
+  where it was) and `last_error` / `failed_at` (a given-up row stays given up, so it does not log the give-up ERROR
+  again, but being due now it is sent at once). The re-arm is a send trigger, not a new row. It is also sent right
+  after commit, as a new row is.
+- **Vendor upserts**, one statement where the database can abort or deadlock: PostgreSQL `INSERT ... ON CONFLICT
+  (correlation_id) DO UPDATE ... RETURNING generation` (a failed INSERT would abort the caller's transaction); MySQL
+  `INSERT ... ON DUPLICATE KEY UPDATE` (takes the row's exclusive lock at once; an insert, catch and update would take
+  a shared lock first, and two concurrent re-queues could deadlock); H2 (local and tests) insert, and on a duplicate
+  key update, inserting again if the row was deleted in between.
+- **The sender's lease records the generation it read** (the claim holds the row lock, so it cannot move before the
+  lease commits). **Every outcome write is conditional on it**: `DELETE ... WHERE correlation_id = ? AND generation
+  = ?` for a `204` or the DC's fixed 404, and `UPDATE ... WHERE correlation_id = ? AND generation = ?` for the failure
+  backoff and the give-up. A write that matches no row leaves the row as the re-queue left it, due now, and the
+  sender neither counts it as removed nor logs the give-up; the next claim (the after-commit send or the retry job)
+  sends the newer generation.
+- Ordering does not matter: if the old outcome's delete commits before the re-queue, the re-queue inserts a fresh row;
+  if after, the delete matches nothing.
+
+This keeps the rest of the design (one row per grant, lease-then-send, §5b's row lock). The DC-404 time window stays
+removed: the generation, not a guess at how long an exchange takes, decides whether a 404 ends the row.
+
 ## 6. Refresh refused by the DC
 
 When `token-refreshed` gets the DC's fixed 404, the AS answers `invalid_grant` as today **and removes its
@@ -209,7 +243,10 @@ is deleted), or the builder may skip the row for this reason.
   refuses and writes `exchange_refused`; refresh 404 removes the authorization; only the DC's fixed body is "grant
   ended"; §5b: an admin revoke-all during provisioning refuses the exchange with `invalid_grant`, leaves no
   authorization, queues `exchange_refused` and sends no `token-issued` (H2, end to end); a refresh whose row is gone is
-  `invalid_grant` with nothing queued; the locked save on MySQL and PostgreSQL (`testcontainers-it`).
+  `invalid_grant` with nothing queued; the locked save on MySQL and PostgreSQL (`testcontainers-it`); §5c: a
+  re-queue during the old lease's send survives that send's 404, 204 and failure outcome (still due, newer
+  generation) and the next send's 204 ends it; a given-up row re-queued is sent at once; the upsert and the
+  generation-conditional delete and reschedule on H2, MySQL and PostgreSQL (`testcontainers-it`).
 
 ## 8. Docs
 

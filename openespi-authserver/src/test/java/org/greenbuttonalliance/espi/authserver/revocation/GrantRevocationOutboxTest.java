@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,18 +62,54 @@ class GrantRevocationOutboxTest {
 
 		assertThat(queued).isTrue();
 		assertThat(inTx(() -> outbox.claim(ID, NOW))).hasValue(
-				new PendingRevocation(ID, GrantRevocationReason.CLIENT_DELETED, NOW, 0, null, null));
+				new PendingRevocation(ID, GrantRevocationReason.CLIENT_DELETED, NOW, 0, null, null, 0));
 	}
 
 	@Test
-	@DisplayName("a second enqueue of the same id returns false and keeps the first reason")
-	void duplicateEnqueueKeepsFirst() {
+	@DisplayName("a second enqueue of the same id returns false, keeps the first reason and re-arms the row")
+	void duplicateEnqueueReArms() {
 		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW));
-		boolean again = inTx(() -> outbox.enqueue(ID, GrantRevocationReason.EXCHANGE_REFUSED, NOW));
+		// the row is leased: pushed out while its send is in flight
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, 0, NOW.plusSeconds(300), null, null));
+		boolean again = inTx(() -> outbox.enqueue(ID, GrantRevocationReason.EXCHANGE_REFUSED, NOW.plusSeconds(10)));
 
 		assertThat(again).isFalse();
-		assertThat(jdbc.queryForList("SELECT reason FROM dc_grant_revocation", String.class))
-				.containsExactly("client_deleted");
+		assertThat(inTx(() -> outbox.claim(ID, NOW.plusSeconds(10)))).hasValue(
+				new PendingRevocation(ID, GrantRevocationReason.CLIENT_DELETED, NOW, 0, null, null, 1));
+	}
+
+	@Test
+	@DisplayName("delete and reschedule at an older generation write nothing; at the current one they apply")
+	void outcomeWritesAreConditionalOnGeneration() {
+		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW));
+		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.EXCHANGE_REFUSED, NOW));
+
+		boolean staleReschedule = inTx(() -> outbox.reschedule(ID, 0, 1, NOW.plusSeconds(600), "HTTP 500", null));
+		boolean staleDelete = inTx(() -> outbox.delete(ID, 0));
+
+		assertThat(List.of(staleReschedule, staleDelete)).containsExactly(false, false);
+		assertThat(inTx(() -> outbox.claim(ID, NOW))).hasValue(
+				new PendingRevocation(ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW, 0, null, null, 1));
+
+		boolean currentReschedule = inTx(() -> outbox.reschedule(ID, 1, 1, NOW.plusSeconds(600), "HTTP 500", null));
+		boolean currentDelete = inTx(() -> outbox.delete(ID, 1));
+
+		assertThat(List.of(currentReschedule, currentDelete)).containsExactly(true, true);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dc_grant_revocation", Integer.class)).isZero();
+	}
+
+	@Test
+	@DisplayName("a re-queued given-up row is due now again, at a new generation, its history kept")
+	void reArmsAGivenUpRow() {
+		Instant givenUp = NOW.plusSeconds(86_400);
+		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW));
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, 400, givenUp.plusSeconds(300), "HTTP 500", givenUp));
+		Instant requeued = givenUp.plusSeconds(10);
+
+		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.EXCHANGE_REFUSED, requeued));
+
+		assertThat(inTx(() -> outbox.claimDue(requeued, 10))).singleElement().isEqualTo(
+				new PendingRevocation(ID, GrantRevocationReason.CLIENT_DELETED, NOW, 400, givenUp, "HTTP 500", 1));
 	}
 
 	@Test
@@ -95,14 +132,14 @@ class GrantRevocationOutboxTest {
 	void rescheduleAndDelete() {
 		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.ADMIN_TOKEN_REVOKED, NOW));
 		Instant later = NOW.plusSeconds(600);
-		tx.executeWithoutResult(s -> outbox.reschedule(ID, 2, later, "HTTP 503", null));
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, 2, later, "HTTP 503", null));
 
 		assertThat(inTx(() -> outbox.claimDue(NOW.plusSeconds(10), 10))).isEmpty();
 		assertThat(inTx(() -> outbox.claimDue(later, 10))).singleElement()
 				.extracting(PendingRevocation::attempts).isEqualTo(2);
 		assertThat(jdbc.queryForObject("SELECT last_error FROM dc_grant_revocation", String.class)).isEqualTo("HTTP 503");
 
-		tx.executeWithoutResult(s -> outbox.reschedule(ID, 3, later, "HTTP 400", later));
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, 3, later, "HTTP 400", later));
 		// a given-up row is kept and still retried once due
 		assertThat(inTx(() -> outbox.claimDue(later, 10))).singleElement()
 				.extracting(PendingRevocation::failedAt).isEqualTo(later);
@@ -110,7 +147,7 @@ class GrantRevocationOutboxTest {
 				.extracting(PendingRevocation::failedAt, PendingRevocation::lastError, PendingRevocation::attempts)
 				.containsExactly(later, "HTTP 400", 3));
 
-		tx.executeWithoutResult(s -> outbox.delete(ID));
+		tx.executeWithoutResult(s -> outbox.delete(ID, 0));
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dc_grant_revocation", Integer.class)).isZero();
 	}
 
@@ -118,7 +155,7 @@ class GrantRevocationOutboxTest {
 	@DisplayName("claim by id skips a row that is leased (not yet due)")
 	void claimSkipsLeasedRow() {
 		tx.executeWithoutResult(s -> outbox.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW));
-		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, NOW.plusSeconds(300), null, null));
+		tx.executeWithoutResult(s -> outbox.reschedule(ID, 0, 0, NOW.plusSeconds(300), null, null));
 
 		assertThat(inTx(() -> outbox.claim(ID, NOW.plusSeconds(10)))).isEmpty();
 		assertThat(inTx(() -> outbox.claim(ID, NOW.plusSeconds(300)))).isPresent();
@@ -148,8 +185,8 @@ class GrantRevocationOutboxTest {
 				.isInstanceOf(IllegalTransactionStateException.class);
 		assertThatThrownBy(() -> proxied.claimDue(NOW, 1)).isInstanceOf(IllegalTransactionStateException.class);
 		assertThatThrownBy(() -> proxied.claim(ID, NOW)).isInstanceOf(IllegalTransactionStateException.class);
-		assertThatThrownBy(() -> proxied.delete(ID)).isInstanceOf(IllegalTransactionStateException.class);
-		assertThatThrownBy(() -> proxied.reschedule(ID, 1, NOW, "transport", null))
+		assertThatThrownBy(() -> proxied.delete(ID, 0)).isInstanceOf(IllegalTransactionStateException.class);
+		assertThatThrownBy(() -> proxied.reschedule(ID, 0, 1, NOW, "transport", null))
 				.isInstanceOf(IllegalTransactionStateException.class);
 		ctx.close();
 	}

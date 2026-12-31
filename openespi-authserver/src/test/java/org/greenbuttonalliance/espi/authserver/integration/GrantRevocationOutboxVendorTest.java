@@ -69,6 +69,12 @@ class GrantRevocationOutboxVendorTest {
 		void skipLockedAndPrecision() {
 			verify(db, "mysql");
 		}
+
+		@Test
+		@DisplayName("round 3: a re-queue re-arms the leased row; outcome writes apply only at its generation")
+		void reArmAndConditionalOutcome() {
+			reArm(db, "mysql");
+		}
 	}
 
 	@Nested
@@ -95,7 +101,7 @@ class GrantRevocationOutboxVendorTest {
 		}
 
 		@Test
-		@DisplayName("a duplicate enqueue keeps the transaction usable and the first reason")
+		@DisplayName("a duplicate enqueue keeps the transaction usable and the first reason, and re-arms the row")
 		void duplicateDoesNotAbortTransaction() {
 			DataSource ds = new DriverManagerDataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword());
 			Flyway.configure().dataSource(ds).locations("classpath:db/vendor/postgresql").load().migrate();
@@ -107,11 +113,49 @@ class GrantRevocationOutboxVendorTest {
 				boolean second = outbox.enqueue("dup", GrantRevocationReason.EXCHANGE_REFUSED, PRECISE);
 				// would fail with "current transaction is aborted" had the duplicate raised
 				Optional<PendingRevocation> after = outbox.claim("dup", PRECISE);
-				return List.of(first, second, after.orElseThrow().reason());
+				return List.of(first, second, after.orElseThrow().reason(), after.orElseThrow().generation());
 			});
 
-			assertThat(results).containsExactly(true, false, GrantRevocationReason.CLIENT_DELETED);
+			assertThat(results).containsExactly(true, false, GrantRevocationReason.CLIENT_DELETED, 1L);
 		}
+
+		@Test
+		@DisplayName("round 3: a re-queue re-arms the leased row; outcome writes apply only at its generation")
+		void reArmAndConditionalOutcome() {
+			reArm(db, "postgresql");
+		}
+	}
+
+	/**
+	 * Option A of PR #435 round 3: the vendor upsert re-arms a leased row (generation + 1, due now) in the caller's
+	 * transaction, and the old lease's delete and reschedule then write nothing.
+	 */
+	private static void reArm(JdbcDatabaseContainer<?> db, String vendor) {
+		DataSource ds = new DriverManagerDataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+		Flyway.configure().dataSource(ds).locations("classpath:db/vendor/" + vendor).load().migrate();
+		GrantRevocationOutbox outbox = new GrantRevocationOutbox(new JdbcTemplate(ds));
+		TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+		String id = "rearm-" + vendor;
+		Instant requeuedAt = PRECISE.plusSeconds(10);
+		tx.executeWithoutResult(s -> {
+			outbox.enqueue(id, GrantRevocationReason.ADMIN_TOKEN_REVOKED, PRECISE);
+			// leased: pushed out while the send is in flight
+			outbox.reschedule(id, 0, 0, PRECISE.plusSeconds(300), null, null);
+		});
+
+		List<Object> writes = tx.execute(s -> List.of(
+				outbox.enqueue(id, GrantRevocationReason.EXCHANGE_REFUSED, requeuedAt),
+				// the old lease's outcomes
+				outbox.delete(id, 0),
+				outbox.reschedule(id, 0, 1, PRECISE.plusSeconds(600), "HTTP 500", null)));
+
+		Optional<PendingRevocation> reArmed = tx.execute(s -> outbox.claim(id, requeuedAt));
+		Boolean deletedAtNewGeneration = tx.execute(s -> outbox.delete(id, 1));
+
+		assertThat(writes).containsExactly(false, false, false);
+		assertThat(reArmed).hasValue(new PendingRevocation(id, GrantRevocationReason.ADMIN_TOKEN_REVOKED, PRECISE, 0,
+				null, null, 1));
+		assertThat(deletedAtNewGeneration).isTrue();
 	}
 
 	private static void verify(JdbcDatabaseContainer<?> db, String vendor) {

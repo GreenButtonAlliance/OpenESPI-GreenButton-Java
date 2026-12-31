@@ -74,13 +74,16 @@ class GrantRevocationsTest {
 	}
 
 	@Test
-	@DisplayName("an already queued correlation id registers nothing")
-	void duplicateRegistersNothing() {
+	@DisplayName("an already queued correlation id is re-armed and also sent after commit (round 3, option A)")
+	void reArmedRowSendsAfterCommit() {
 		when(outbox.enqueue(ID, GrantRevocationReason.CLIENT_DELETED, NOW)).thenReturn(false);
 
 		revocations.revoke(ID, GrantRevocationReason.CLIENT_DELETED);
 
-		assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+		TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+		assertThat(submitted).hasSize(1);
+		submitted.get(0).run();
+		verify(sender).sendNow(ID);
 	}
 
 	@Test

@@ -39,9 +39,15 @@ import java.util.function.Function;
  *       row is rescheduled {@code backoffMax} ahead with its attempts, last error and failed-at unchanged, so no
  *       other node or run claims it while the send is in flight;</li>
  *   <li>the call is made outside any transaction;</li>
- *   <li>a second short transaction applies the outcome (delete, or the next attempt). If that write fails the row is
- *       left leased and is retried when the lease expires.</li>
+ *   <li>a second short transaction applies the outcome (delete, or the next attempt), only at the generation the
+ *       lease read. If that write fails the row is left leased and is retried when the lease expires.</li>
  * </ol>
+ *
+ * <p><b>Generation (PR #435 round 3, option A, owner ruling).</b> When the grant's revocation is queued again while
+ * the send is in flight, the outbox re-arms the row (generation + 1, due now). The older send's outcome then writes
+ * nothing: neither its {@code 204} nor the DC's {@code 404} (which may predate the DC's saving the grant) ends the
+ * re-armed row, and its failure backoff does not push it out; the row is sent again. Do not reinstate the DC-404 time
+ * window this supersedes.</p>
  *
  * <p>The lease is {@code backoffMax} (5 minutes by default), far longer than one send: the back-channel client
  * gives up after a 5 second connect timeout and a 10 second read timeout. A {@code backoffMax} configured below
@@ -115,36 +121,46 @@ public class GrantRevocationSender {
 		Optional<PendingRevocation> leased = transactionTemplate.execute(status -> {
 			Instant now = clock.instant();
 			Optional<PendingRevocation> row = claim.apply(now);
-			row.ifPresent(r -> outbox.reschedule(r.correlationId(), r.attempts(), now.plus(properties.backoffMax()),
-					r.lastError(), r.failedAt()));
+			// the row is locked by the claim, so its generation cannot move before this commits
+			row.ifPresent(r -> outbox.reschedule(r.correlationId(), r.generation(), r.attempts(),
+					now.plus(properties.backoffMax()), r.lastError(), r.failedAt()));
 			return row;
 		});
 		return leased == null ? Optional.empty() : leased;
 	}
 
-	/** Steps 2 and 3. Never throws. @return true when the row was removed (delivered, or the DC no longer has the grant) */
+	/**
+	 * Steps 2 and 3. Never throws. @return true when the row was removed (delivered, or the DC no longer has the
+	 * grant); false when it is kept, including when it was re-armed during the send (a newer generation)
+	 */
 	private boolean sendAndApply(PendingRevocation row) {
-		boolean removed;
+		boolean ended;
 		String failureCode = null;
 		try {
 			client.revoked(new GrantRevokedBackchannelRequest(row.correlationId()));
-			removed = true;
+			ended = true;
 		}
 		catch (DataCustodianBackchannelException e) {
-			removed = e.isGrantEnded();
-			failureCode = removed ? null : e.failureCode();
+			ended = e.isGrantEnded();
+			failureCode = ended ? null : e.failureCode();
 		}
 		catch (RuntimeException e) {
-			removed = false;
+			ended = false;
 			failureCode = TRANSPORT;
 		}
 		try {
+			if (!ended) {
+				fail(row, failureCode);
+				return false;
+			}
+			boolean removed = Boolean.TRUE.equals(transactionTemplate.execute(status ->
+					outbox.delete(row.correlationId(), row.generation())));
 			if (removed) {
-				transactionTemplate.executeWithoutResult(status -> outbox.delete(row.correlationId()));
 				logger.debug("Grant revocation removed from the outbox: correlation_id={}", row.correlationId());
 			}
 			else {
-				fail(row, failureCode);
+				logger.debug("Grant revocation re-queued during its send; sent again: correlation_id={}",
+						row.correlationId());
 			}
 			return removed;
 		}
@@ -171,8 +187,14 @@ public class GrantRevocationSender {
 		}
 		Instant storedFailedAt = failedAt;
 		Instant next = now.plus(delay);
-		transactionTemplate.executeWithoutResult(status ->
-				outbox.reschedule(row.correlationId(), attempts, next, failureCode, storedFailedAt));
+		boolean written = Boolean.TRUE.equals(transactionTemplate.execute(status -> outbox.reschedule(
+				row.correlationId(), row.generation(), attempts, next, failureCode, storedFailedAt)));
+		if (!written) {
+			// re-armed during the send (or gone): the newer generation stays due now
+			logger.debug("Grant revocation re-queued during its failed send; sent again: correlation_id={}",
+					row.correlationId());
+			return;
+		}
 		if (givingUp) {
 			logger.error("Grant revocation not delivered to the Data Custodian after {}; giving up (reason={}, last"
 					+ " failure {}) and retrying every {}", properties.giveUpAfter(), row.reason().code(), failureCode,
