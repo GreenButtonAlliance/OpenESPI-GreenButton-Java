@@ -279,38 +279,6 @@ public class CertificateValidationService {
 - Filter usage points based on granted access
 - Time-bound data access based on HistoryLength
 
-#### Implementation Example
-```java
-@Service
-public class DataMinimizationService {
-    
-    public UserInfoResponse filterUserInfo(UserInfoResponse userInfo, Set<String> scopes) {
-        UserInfoResponse filtered = new UserInfoResponse();
-        
-        // Standard OIDC claims
-        if (scopes.contains("openid")) {
-            filtered.setSub(userInfo.getSub());
-        }
-        
-        if (scopes.contains("profile")) {
-            filtered.setName(userInfo.getName());
-            filtered.setGivenName(userInfo.getGivenName());
-            filtered.setFamilyName(userInfo.getFamilyName());
-        }
-        
-        // ESPI-specific filtering
-        scopes.stream()
-            .filter(scope -> scope.startsWith("FB="))
-            .forEach(scope -> {
-                ESPIScopeParams params = parseScope(scope);
-                filterESPIData(filtered, userInfo, params);
-            });
-        
-        return filtered;
-    }
-}
-```
-
 ### 3. Rate Limiting and DDoS Protection
 
 #### Rate Limiting Configuration

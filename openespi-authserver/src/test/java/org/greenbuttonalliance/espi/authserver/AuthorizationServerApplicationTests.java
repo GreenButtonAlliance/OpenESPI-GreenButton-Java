@@ -22,7 +22,6 @@ package org.greenbuttonalliance.espi.authserver;
 
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
 import org.greenbuttonalliance.espi.authserver.integration.AbstractAuthserverIntegrationTest;
-import org.greenbuttonalliance.espi.authserver.service.EspiTokenCustomizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,8 +35,6 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.settings.OAuth2TokenFormat;
-import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
-import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
 
 import java.time.Duration;
@@ -67,9 +64,6 @@ class AuthorizationServerApplicationTests extends AbstractAuthserverIntegrationT
 
     @Autowired
     private OAuth2AuthorizationService authorizationService;
-
-    @Autowired
-    private OAuth2TokenCustomizer<JwtEncodingContext> espiTokenCustomizer;
 
     @Test
     @DisplayName("registers exactly the five application security filter chains")
@@ -110,11 +104,10 @@ class AuthorizationServerApplicationTests extends AbstractAuthserverIntegrationT
     }
 
     @Test
-    @DisplayName("wires the JDBC client repository, the grant-context authorization service and the ESPI customizer")
-    void persistenceAndCustomizerBeans() {
+    @DisplayName("wires the JDBC client repository and the grant-context authorization service")
+    void persistenceBeans() {
         assertThat(registeredClientRepository).isInstanceOf(JdbcRegisteredClientRepository.class);
         assertThat(authorizationService).isInstanceOf(GrantContextEnrichingAuthorizationService.class);
-        assertThat(espiTokenCustomizer).isInstanceOf(EspiTokenCustomizer.class);
     }
 
     @Test

@@ -166,8 +166,7 @@ at ERROR once and kept, and is retried at `backoff-max`. What ends a grant at th
   `invalid_grant` (`refresh_refused`).
 
 Out of scope for #429: term expiry, the portal revoke, client status suspended/revoked/locked
-(#345), client tokens, the legacy `DataCustodianIntegrationController.revokeGrant` (#407), and Bulk
-notifications (#427). A customer grant without a refresh token created before this change is not
+(#345), client tokens, and Bulk notifications (#427). A customer grant without a refresh token created before this change is not
 reported to the DC.
 
 ### DC → TP notification (BatchList, XML)

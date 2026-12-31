@@ -46,7 +46,6 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 - **JWT Support (Experimental)**: Optional JWT tokens for future ESPI versions
 - **Multi-Grant Support**: authorization_code, client_credentials, refresh_token flows
 - **Dynamic Client Registration**: RFC 7591 compliant with ESPI validation
-- **OIDC UserInfo Endpoint**: ESPI-specific claims and Green Button Alliance extensions
 
 #### 🔐 **Security & Authentication**
 - **Certificate-Based Authentication**: X.509 client certificate support with trust stores
@@ -56,7 +55,6 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 
 #### 🛠️ **Enterprise Management**
 - **OAuth2 Client Management API**: Comprehensive CRUD operations with pagination
-- **DataCustodian Integration**: Seamless integration with OpenESPI-DataCustodian-java
 - **Admin APIs**: Token and client management (client metrics are planned in #322)
 - **Database-Backed Storage**: JDBC repository with MySQL, PostgreSQL, H2 support
 - **Flyway Migrations**: Database schema management with ESPI 4.0 enhancements
@@ -87,7 +85,6 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 │  • /admin/oauth2/clients       (Client management)         │
 ├─────────────────────────────────────────────────────────────┤
 │  ESPI Components:                                           │
-│  • EspiTokenCustomizer         (JWT token enhancement)     │
 │  • AuthorizeDelegateController (consent delegated to DC)   │
 │  • OAuthAdminController        (Administrative APIs)       │
 │  • JdbcRegisteredClientRepository (Database-backed clients) │
@@ -101,8 +98,6 @@ This module provides OAuth2 Authorization Server capabilities as part of the Ope
 |-----------|--------|---------|
 | **Database Migration** | ✅ Complete | Flyway scripts for MySQL/PostgreSQL with ESPI 4.0 enhancements |
 | **OAuth2 Client Management** | ✅ Complete | RESTful CRUD API with pagination and bulk operations |
-| **DataCustodian Integration** | ✅ Complete | User verification, scope validation, authorization grants |
-| **OIDC UserInfo Endpoint** | ✅ Complete | ESPI claims, Green Button extensions, consent-aware release |
 | **Customer Consent** | ✅ Delegated | Per-Function-Block consent is the Data Custodian's Authorization Screen, reached through `/authorize/delegate`; the AS has no consent page (#234) |
 | **API Documentation** | ✅ Complete | OpenAPI 3.0, integration guides, Postman collections |
 | **Certificate Authentication** | ✅ Complete | X.509 client certificates with trust store management |

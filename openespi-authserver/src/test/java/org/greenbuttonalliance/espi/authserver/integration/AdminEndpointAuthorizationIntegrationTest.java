@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -190,11 +191,6 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 								.file(new MockMultipartFile("certificate", "c.pem",
 										"application/x-pem-file", new byte[0]))
 								.with(csrf())),
-				// DataCustodianIntegrationController (/api/v1/datacustodian)
-				new AdminCall("GET /api/v1/datacustodian/mappings/{id}",
-						victim -> get("/api/v1/datacustodian/mappings/ghsa-mh65-missing")),
-				new AdminCall("DELETE /api/v1/datacustodian/grants/{id} (csrf)",
-						victim -> delete("/api/v1/datacustodian/grants/ghsa-mh65-grant").with(csrf())),
 				// /connect/** — handler removed in #196 (RFC 7591 /oauth2/register replaces it); the
 				// admin-only rule is kept as defense in depth, so a customer still gets 403, not 404
 				new AdminCall("POST /connect/register (csrf)",
@@ -309,6 +305,14 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 		assertThat(registeredClientRepository.findByClientId(victimClientId))
 				.as("no admin effect without the second factor")
 				.isNotNull();
+	}
+
+	@ParameterizedTest(name = "GET {0} -> 404")
+	@ValueSource(strings = {"/userinfo", "/api/v1/datacustodian/health", "/api/v1/datacustodian/mappings/ghsa-mh65-missing"})
+	@DisplayName("#407: the AS serves no UserInfo and no Data Custodian integration API")
+	void removedEndpointsAreNotServed(String path) throws Exception {
+		mockMvc.perform(get(path).with(adminWithBothFactors("ghsa-admin", "ROLE_ADMIN")))
+				.andExpect(status().isNotFound());
 	}
 
 	@Test

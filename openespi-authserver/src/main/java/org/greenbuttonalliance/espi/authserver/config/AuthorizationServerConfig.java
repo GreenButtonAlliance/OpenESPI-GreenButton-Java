@@ -49,14 +49,11 @@ import org.springframework.security.oauth2.server.authorization.settings.Authori
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.settings.OAuth2TokenFormat;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
-import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
-import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.resource.introspection.OpaqueTokenIntrospector;
 import org.springframework.security.oauth2.server.resource.introspection.SpringOpaqueTokenIntrospector;
 import org.springframework.security.web.SecurityFilterChain;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
-import org.greenbuttonalliance.espi.authserver.service.EspiTokenCustomizer;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegateAuthorizationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
@@ -125,8 +122,7 @@ public class AuthorizationServerConfig {
     /**
      * Path prefixes of the administrative REST APIs, taken from the controllers' class-level
      * {@code @RequestMapping}s: {@code OAuthAdminController}, {@code OAuth2ClientManagementController},
-     * {@code CertificateManagementController}, {@code DataCustodianIntegrationController}, plus
-     * {@code /connect/**}. The hand-written {@code /connect/register} controller was replaced by the
+     * {@code CertificateManagementController}, plus {@code /connect/**}. The hand-written {@code /connect/register} controller was replaced by the
      * RFC 7591 {@code /oauth2/register} endpoint (#196); the rule stays as defense in depth so no
      * future {@code /connect} handler (or an OIDC registration endpoint enabled by mistake) is ever
      * reachable by a customer session. The client API moved from {@code /api/v1/oauth2/clients} to
@@ -136,7 +132,6 @@ public class AuthorizationServerConfig {
             "/admin/**",
             "/api/v1/admin/**",
             "/api/v1/certificates/**",
-            "/api/v1/datacustodian/**",
             "/connect/**"
     };
 
@@ -149,8 +144,7 @@ public class AuthorizationServerConfig {
     static final String[] ADMIN_BEARER_API_PATHS = {
             "/admin/**",
             "/api/v1/admin/**",
-            "/api/v1/certificates/**",
-            "/api/v1/datacustodian/**"
+            "/api/v1/certificates/**"
     };
 
     /** Roles (without the {@code ROLE_} prefix) allowed to call {@link #ADMIN_API_PATHS}. */
@@ -1144,22 +1138,6 @@ public class AuthorizationServerConfig {
                 .tokenRevocationEndpoint("/oauth2/revoke")
                 .tokenIntrospectionEndpoint("/oauth2/introspect")
                 .build();
-    }
-
-    /**
-     * ESPI Token Customizer.
-     *
-     * Holds the ESPI logic for adding resource/authorization URIs to the token.
-     * Currently an OAuth2TokenCustomizer&lt;JwtEncodingContext&gt; that only fires
-     * when espi.token.format=jwt (experimental); inert for the opaque ESPI flow.
-     * RETAINED intentionally: it is the sole home of the URI-augmentation logic to
-     * be migrated to the opaque token-response path (the Energy/Customer/Authorization
-     * URLs) — see #122 (token-response augmentation). NOT part of the #134 JWK/JWT
-     * signing strip.
-     */
-    @Bean
-    public OAuth2TokenCustomizer<JwtEncodingContext> espiTokenCustomizer() {
-        return new EspiTokenCustomizer();
     }
 
 }

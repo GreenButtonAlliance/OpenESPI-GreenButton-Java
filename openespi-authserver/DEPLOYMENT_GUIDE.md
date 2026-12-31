@@ -694,7 +694,6 @@ These admin REST APIs accept a client_credentials bearer token:
 
 - `/admin/**` (including the client API, `/admin/oauth2/clients`, #344)
 - `/api/v1/certificates/**`
-- `/api/v1/datacustodian/**`
 
 The token is opaque, resolved in-process, and stateless. No session or CSRF token is needed. Only the dedicated `authserver.admin` scope grants admin rights. ESPI scopes such as `DataCustodian_Admin_Access` do **not** grant admin rights.
 
@@ -745,7 +744,7 @@ A browser session reaches the admin paths only if it has **all** of the followin
 - the password factor (form login at `/login`)
 - the passkey factor (WebAuthn)
 
-The admin paths are `/admin/**` (the client API is `/admin/oauth2/clients`, #344), `/api/v1/admin/**`, `/api/v1/certificates/**`, `/api/v1/datacustodian/**` and `/connect/**`.
+The admin paths are `/admin/**` (the client API is `/admin/oauth2/clients`, #344), `/api/v1/admin/**`, `/api/v1/certificates/**` and `/connect/**`.
 
 The MFA requirement applies to these paths only. The OAuth2 protocol endpoints, the delegated customer flow, introspection and the `espi_admin` bearer chain are unaffected.
 

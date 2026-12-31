@@ -94,7 +94,6 @@ spring:
       spec: maximumSize=1000,expireAfterWrite=1h
     cache-names:
       - clientCertificates
-      - userInfo
       
 # Server Configuration
 server:
@@ -187,10 +186,6 @@ logging:
     
 # ESPI Configuration
 espi:
-  # Token Configuration
-  token:
-    format: opaque  # ESPI standard compliance
-    
   # Security Configuration
   security:
     require-https: false  # Enable in production
@@ -201,16 +196,9 @@ espi:
       trust-store-password: ${TRUST_STORE_PASSWORD:}
       certificate-cache-expiration: 3600
       
-  # DataCustodian Integration
+  # Where the customer's browser is redirected for login and consent
   datacustodian:
     base-url: ${ESPI_DATACUSTODIAN_BASE_URL:http://datacustodian:8080/DataCustodian}
-    admin-client-id: data_custodian_admin
-    connection-timeout: 5000
-    read-timeout: 10000
-    max-retries: 3
-    health-check-interval: 300
-    enable-health-checks: true
-    enable-api-logging: true
     
   # OAuth2 Client Management
   oauth2:
@@ -242,8 +230,6 @@ info:
     compliance: NAESB ESPI 4.0 Standard
     features:
       - OAuth2 Authorization Server
-      - OIDC Provider
       - Certificate Authentication
-      - DataCustodian Integration
       - Client Management APIs
       - Comprehensive Monitoring

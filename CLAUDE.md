@@ -96,7 +96,7 @@ The one list of versions (as resolved on `main`, 2026-12-28). Spring Boot's pare
 - **Tests:** JUnit Jupiter 6.1, Mockito 5.24, Testcontainers 2.0 (MySQL and PostgreSQL)
 - **Build:** Maven 3.9+, MapStruct 1.6.3, Lombok 1.18.48
 - **UUID primary keys:** every entity uses UUID version 5, never `Long` ids
-- **Spring Framework 7.1 deprecations to avoid in new code:** `RestTemplate` / `TestRestTemplate` (use `RestClient` / `RestTestClient`); `server.forward-headers-strategy` (use `server.request.header.forwarded.strategy`, #298)
+- **Spring Framework 7.1 deprecations to avoid in new code:** `RestTemplate` / `TestRestTemplate` (use `RestClient` or `WebClient` / `RestTestClient`; none left since #407); `server.forward-headers-strategy` (use `server.request.header.forwarded.strategy`, #298)
 
 ## ESPI Compliance (REQ.21 v4.1)
 
@@ -179,7 +179,6 @@ Still in progress (logic migration from the original OpenESPI code):
 - ESPI REST API completion (`datacustodian-api.md`); write endpoints were removed in #166 and are deferred
 - openespi-thirdparty: notification receiver and Subscription fetch work; nothing is fetched on a notification yet (#400), and the feed import into the usage tables is the remainder of #89 (`thirdparty.md`)
 - HTTPS with TLS 1.3 only on every AS/DC/TP interface is required before deployment (#298): the TP's `SubscriptionClient` already uses TLS 1.3 only and requires an https `espi.datacustodian.base-url` outside the local/dev profiles; the rest of #298 is open
-- `RestTemplate` is deprecated since Spring Framework 7.1 (removal planned for 8.0, not yet scheduled). It is left only in the AS `DataCustodianIntegrationService` / `DataCustodianIntegrationConfig` (which call DC `/api/v1` endpoints that do not exist) and the TP's unused `SecurityConfiguration.restTemplate()` bean; #407 deletes them. New clients use `RestClient` (or `WebClient`), never `RestTemplate` or `TestRestTemplate` (use `RestTestClient` in tests)
 - Entity field type/length verification against the XSDs (#101 Phases 2-3)
 
 ### Known Issues
