@@ -267,16 +267,18 @@ key cannot be read back.
 
 ### Where notifications may be sent
 A Third Party chooses the address the Data Custodian notifies, so the Data Custodian sends a notification only to an
-outside address: loopback, private, link-local (cloud metadata included) and other special-purpose addresses are
-refused, and redirects are not followed (#456). To notify a Third Party inside your network, list its network in
-`ESPI_DATACUSTODIAN_NOTIFICATION_ALLOWED_NETWORKS`, a comma-separated list of IP addresses or CIDR blocks such as
-`10.20.30.0/24` (empty by default). List as little as possible: every Third Party can then reach every port of the
+outside address: loopback, private, link-local and other special-purpose addresses are refused, the AWS metadata
+addresses among them, and redirects are not followed (#456). To notify a Third Party inside your network, list its
+network in `ESPI_DATACUSTODIAN_NOTIFICATION_ALLOWED_NETWORKS`, a comma-separated list of IP addresses or CIDR blocks
+such as `10.20.30.0/24` (empty by default). List as little as possible: every Third Party can then reach every port of the
 listed addresses. The Data Custodian refuses to start on an incomplete entry, a host name or a `/0` block.
 
 - Notifications connect directly and ignore the JVM's proxy settings. Where outgoing traffic is allowed only through
   a proxy, they fail.
 - On an IPv6-only network with NAT64, a Third Party that has only an IPv4 address cannot be notified.
 - A public address of one of your own systems is not internal to this check. Limit the server's outgoing traffic too.
+- On Azure, the platform's own endpoint `168.63.129.16` is in the public address range, so this check does not refuse
+  it. Block it for the application in the server's outgoing rules.
 
 **On AWS EC2:**
 - Leave the setting empty. Listing the instance's own private address would open every port on it to every Third Party.
