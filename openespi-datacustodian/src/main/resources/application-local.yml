@@ -45,6 +45,8 @@ espi:
     name-secret: dev-only-espi-ids-name-secret-not-for-deployment
   datacustodian:
     base-url: http://localhost:8081/DataCustodian
+    # The dataCustodianId published in every ApplicationInformation (#251); no default in application.yml.
+    id: ${ESPI_DATACUSTODIAN_ID:data_custodian}
   authorization-server:
     issuer-uri: http://localhost:9999
     introspection-endpoint: http://localhost:9999/oauth2/introspect
@@ -58,3 +60,8 @@ espi:
     client-secret: ${BACKCHANNEL_CLIENT_SECRET:dev-only-backchannel-secret-not-for-deployment}
   handoff:
     signing-key: ${ESPI_HANDOFF_SIGNING_KEY:dev-only-handoff-signing-key-not-for-deployment}
+  # Committed dev key (#251, GHSA-4h4v-hh24-64hj): encrypts a Third Party's secrets at rest. No default in
+  # application.yml, and outside the dev profiles the DC refuses it.
+  field:
+    encryption:
+      key: ${ESPI_FIELD_ENCRYPTION_KEY:dH0UOHkfcSqegOlcbkdQjxPgAKFvduVqdoKg6pMr5eQ=}

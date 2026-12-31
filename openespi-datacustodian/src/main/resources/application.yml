@@ -185,7 +185,11 @@ espi:
     pretty-print: true
     include-namespaces: true
   
-  # Field Encryption Configuration
+  # espi.datacustodian.id (ESPI_DATACUSTODIAN_ID), the dataCustodianId published in every ApplicationInformation
+  # (#251), is required and has no default here: the dev profile files set data_custodian.
+
+  # Field Encryption Configuration: 32 random bytes in Base64, required (#251). The dev key is only in the
+  # dev and test profile files; outside them the DC refuses a missing or published key.
   field:
     encryption:
       key: ${ESPI_FIELD_ENCRYPTION_KEY:}

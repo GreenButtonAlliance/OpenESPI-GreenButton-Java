@@ -1,0 +1,95 @@
+/*
+ *
+ *        Copyright (c) 2025-2026 Green Button Alliance, Inc.
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *     Unless required by applicable law or agreed to in writing, software
+ *     distributed under the License is distributed on an "AS IS" BASIS,
+ *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *     See the License for the specific language governing permissions and
+ *     limitations under the License.
+ *
+ */
+
+package org.greenbuttonalliance.espi.common.utils.encryption;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Base64;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+
+@DisplayName("FieldEncryptionConverter: AES-256-GCM with a configured key, today's behaviour without one")
+class FieldEncryptionConverterTest {
+
+	/** A throwaway key made for this test; not a deployment value. */
+	private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
+	private static final String SECRET = "a-third-party-client-secret";
+
+	private static FieldEncryptionConverter converter(String key) {
+		FieldEncryptionConverter converter = new FieldEncryptionConverter();
+		ReflectionTestUtils.setField(converter, "encryptionKeyBase64", key);
+		return converter;
+	}
+
+	@Test
+	@DisplayName("with a key, the stored text differs from the input and reads back equal")
+	void encryptsAndReadsBack() {
+		FieldEncryptionConverter converter = converter(KEY);
+
+		String stored = converter.convertToDatabaseColumn(SECRET);
+
+		assertThat(stored).isNotEqualTo(SECRET).doesNotContain(SECRET)
+				.satisfies(text -> assertThat(converter.convertToEntityAttribute(text)).isEqualTo(SECRET));
+	}
+
+	@Test
+	@DisplayName("each encryption uses its own IV, so the same input is stored differently")
+	void storesTheSameInputDifferently() {
+		FieldEncryptionConverter converter = converter(KEY);
+
+		assertThat(converter.convertToDatabaseColumn(SECRET)).isNotEqualTo(converter.convertToDatabaseColumn(SECRET));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"not base64 !!", "c2hvcnQ=", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+	@DisplayName("a key that is set but unusable throws and never returns the plaintext")
+	void anUnusableKeyIsRefused(String key) {
+		FieldEncryptionConverter converter = converter(key);
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> converter.convertToDatabaseColumn(SECRET))
+				.withMessageContaining("espi.field.encryption.key")
+				.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
+				.withMessageNotContaining(SECRET)
+				.withMessageNotContaining(key);
+	}
+
+	@Test
+	@DisplayName("with no key at all the value is stored and read as it is (the Third Party relies on it)")
+	void noKeyKeepsTodaysBehaviour() {
+		FieldEncryptionConverter converter = converter("");
+
+		assertThat(converter.convertToDatabaseColumn(SECRET)).isEqualTo(SECRET)
+				.satisfies(text -> assertThat(converter.convertToEntityAttribute(text)).isEqualTo(SECRET));
+	}
+
+	@Test
+	@DisplayName("null and empty values pass through")
+	void nullAndEmptyPassThrough() {
+		FieldEncryptionConverter converter = converter(KEY);
+
+		assertThat(converter.convertToDatabaseColumn(null)).isNull();
+		assertThat(converter.convertToDatabaseColumn("")).isEmpty();
+	}
+}

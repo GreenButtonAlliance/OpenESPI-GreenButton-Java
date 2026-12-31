@@ -59,6 +59,7 @@ import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepo
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
+import org.greenbuttonalliance.espi.datacustodian.config.ApplicationInformationSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
@@ -148,6 +149,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
     private final MeterRepository meterRepository;
     private final CustodianIdGenerator ids;
     private final PasswordEncoder customerPasswordEncoder;
+    private final ApplicationInformationSettings applicationInformationSettings;
 
     @Value("${espi.datacustodian.base-url:http://localhost:8081/DataCustodian}")
     private String dataCustodianBaseUrl;
@@ -316,7 +318,7 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         app.setDescription("Local Third Party (sample)");
         app.setClientId(THIRD_PARTY_CLIENT_ID);
         app.setClientName("ThirdParty Application");
-        app.setDataCustodianId("data_custodian");
+        app.setDataCustodianId(applicationInformationSettings.dataCustodianId());
         app.setDataCustodianApplicationStatus("1");
         app.setThirdPartyApplicationDescription("Local manual-test Third Party");
         app.setThirdPartyApplicationStatus("1");

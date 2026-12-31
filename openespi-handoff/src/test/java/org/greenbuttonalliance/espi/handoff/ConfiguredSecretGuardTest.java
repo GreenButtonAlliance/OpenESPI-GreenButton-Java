@@ -55,8 +55,9 @@ class ConfiguredSecretGuardTest {
 	}
 
 	static Stream<String> publishedSecrets() {
-		return Stream.concat(ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS.stream(),
-				ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS.stream());
+		return Stream.of(ConfiguredSecretGuard.PUBLISHED_BACKCHANNEL_SECRETS,
+				ConfiguredSecretGuard.PUBLISHED_HANDOFF_SIGNING_KEYS,
+				ConfiguredSecretGuard.PUBLISHED_FIELD_ENCRYPTION_KEYS).flatMap(Set::stream);
 	}
 
 	@ParameterizedTest

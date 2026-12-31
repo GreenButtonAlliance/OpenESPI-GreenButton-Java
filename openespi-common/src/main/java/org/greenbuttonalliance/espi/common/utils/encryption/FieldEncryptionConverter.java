@@ -61,6 +61,8 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
     private String encryptionKeyBase64;
     
     private SecretKey secretKey;
+    /** A key is configured but cannot be used: writing then fails instead of storing plaintext. */
+    private boolean keyUnusable;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -76,17 +78,20 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
             logger.error("ESPI_FIELD_ENCRYPTION_KEY environment variable not set. Field encryption disabled.");
             return;
         }
-        
+
         try {
             byte[] decodedKey = Base64.getDecoder().decode(encryptionKeyBase64.trim());
             if (decodedKey.length != 32) { // 256 bits
                 logger.error("Invalid encryption key length: {} bytes. Expected 32 bytes for AES-256.", decodedKey.length);
+                keyUnusable = true;
                 return;
             }
             secretKey = new SecretKeySpec(decodedKey, ALGORITHM);
             logger.info("Field encryption initialized with AES-256-GCM");
         } catch (Exception e) {
-            logger.error("Failed to initialize encryption key: {}", e.getMessage());
+            // The exception text is not logged: it can echo the key
+            logger.error("Failed to initialize encryption key: it is not valid Base64");
+            keyUnusable = true;
         }
     }
 
@@ -97,6 +102,10 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         }
         
         initializeKey();
+        if (keyUnusable) {
+            throw new IllegalStateException("espi.field.encryption.key is set but is not a Base64-encoded 256-bit key"
+                    + " (set ESPI_FIELD_ENCRYPTION_KEY to 32 random bytes in Base64)");
+        }
         if (secretKey == null) {
             logger.warn("Encryption key not available. Storing field value in plaintext (SECURITY RISK)");
             return attribute;
@@ -122,9 +131,8 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
             return Base64.getEncoder().encodeToString(encryptedWithIv);
             
         } catch (Exception e) {
-            logger.error("Failed to encrypt field: {}", e.getMessage());
-            // In production environments, consider throwing exception instead
-            return attribute; // Fallback to plaintext (not recommended for production)
+            // Neither the plaintext nor the cause is carried: the cause text can echo the input
+            throw new IllegalStateException("A field could not be encrypted with espi.field.encryption.key");
         }
     }
 
