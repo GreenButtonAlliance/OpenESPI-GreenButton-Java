@@ -36,7 +36,8 @@ import java.util.List;
  *
  * <p>The AS has checked the values against its registration policy. The constraints here only make sure the DC can
  * store the record and export it as schema-valid XML: the elements espi.xsd requires, its lengths and types, and
- * for a URI, which espi.xsd does not limit, {@value #MAX_URI} characters.</p>
+ * for a URI, which espi.xsd does not limit, {@value #MAX_URI} characters. The notify URI is also checked for its shape
+ * ({@link HttpUri}), because the DC sends requests to it.</p>
  *
  * @param clientId         OAuth2 {@code client_id}; the ApplicationInformation id is derived from it
  * @param clientSecret     the client secret, which the DC stores encrypted and exports to the Third Party
@@ -46,7 +47,7 @@ import java.util.List;
  */
 public record ApplicationInformationRequest(
 		@JsonProperty("client_id")
-		@NotBlank @Size(min = 2, max = 64) @Pattern(regexp = "[\\x21-\\x7E]*") String clientId,
+		@NotBlank @Size(min = 2, max = 64) @Pattern(regexp = CLIENT_ID) String clientId,
 
 		@JsonProperty("client_secret")
 		@NotBlank @Size(max = 512) @Pattern(regexp = RegistrationToken.VISIBLE_ASCII) String clientSecret,
@@ -74,7 +75,7 @@ public record ApplicationInformationRequest(
 		@NotBlank @ExportableText(max = 32) String softwareVersion,
 
 		@JsonProperty("third_party_notify_uri")
-		@NotBlank @ExportableText(max = MAX_URI) String thirdPartyNotifyUri,
+		@NotBlank @ExportableText(max = MAX_URI) @HttpUri String thirdPartyNotifyUri,
 
 		@JsonProperty("client_uri")
 		@ExportableText(max = MAX_URI) String clientUri,
@@ -112,6 +113,9 @@ public record ApplicationInformationRequest(
 		@JsonProperty("registration")
 		@Valid RegistrationToken registration
 ) {
+
+	/** The characters of a {@code client_id}: visible ASCII without the space, which the id generator refuses. */
+	static final String CLIENT_ID = "[\\x21-\\x7E]*";
 
 	private static final int MAX_URI = 1024;
 	private static final int MAX_UINT16 = 65_535;

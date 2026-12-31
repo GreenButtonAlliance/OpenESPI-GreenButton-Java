@@ -204,6 +204,66 @@ class ApplicationRegistrationControllerTest {
 		assertRefused(TOKENS, token.toString());
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"grant_key", "expires_at"})
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	@DisplayName("a refused replacement leaves the old token and its ACTIVE Authorization")
+	void aRefusedReplacementChangesNothing(String unusable) throws Exception {
+		ObjectNode token = RegistrationRequests.token();
+		token.put(unusable, unusable.equals("grant_key") ? GRANT_KEY : "2020-01-01T00:00:00Z");
+		register();
+		try {
+			mockMvc.perform(post(TOKENS).with(httpBasic(BASIC_ID, BASIC_SECRET))
+							.contentType(MediaType.APPLICATION_JSON).content(token.toString()))
+					.andExpect(status().isBadRequest());
+
+			assertThat(applications.findByClientId(CLIENT_ID)).hasValueSatisfying(stored ->
+					assertThat(stored.getRegistrationAccessToken()).isEqualTo(TOKEN));
+			assertThat(authorizations.findByCorrelationId(GRANT_KEY)).hasValueSatisfying(former ->
+					assertThat(former.getStatus()).isEqualTo(AuthorizationEntity.STATUS_ACTIVE));
+			assertThat(authorizations.findByCorrelationId(NEW_GRANT_KEY)).isEmpty();
+		}
+		finally {
+			applications.deleteById(ids.applicationInformationId(CLIENT_ID)); // its Authorizations cascade
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"/ThirdParty/espi/1_1/Notification", "tp.example.com/Notification",
+			"//tp.example.com/Notification", "file:///etc/passwd", "ftp://tp.example.com/Notification",
+			"https:/Notification", "https:///Notification", "https:tp.example.com", "https://:8443/Notification",
+			"https://user@tp.example.com/Notification", "https://user:pw@tp.example.com/Notification",
+			"https://@tp.example.com/Notification", "https://tp.example.com/Notification#part",
+			"https://tp.example.com/Notification#", "https://tp.example.com/a b", " https://tp.example.com/Notification",
+			"https://tp.example.com/{id}", "https://tp.example.com\\@db.internal/"})
+	@DisplayName("a notify URI that is not an absolute http(s) URI with a host, or has userinfo or a fragment, is the fixed 400")
+	void aBadNotifyUriIs400(String uri) throws Exception {
+		assertRefused(APPLICATIONS,
+				RegistrationRequests.application().put("third_party_notify_uri", uri).toString());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"https://tp.example.com/Notification", "http://localhost:8080/ThirdParty/Notification",
+			"HTTPS://tp.example.com:8443/Notification?channel=1"})
+	@DisplayName("an http or https notify URI is accepted")
+	void anHttpNotifyUriIsAccepted(String uri) throws Exception {
+		mockMvc.perform(post(APPLICATIONS).with(httpBasic(BASIC_ID, BASIC_SECRET))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(RegistrationRequests.application().put("third_party_notify_uri", uri).toString()))
+				.andExpect(status().isCreated());
+
+		assertThat(applications.findByClientId(CLIENT_ID)).hasValueSatisfying(stored ->
+				assertThat(stored.getThirdPartyNotifyUri()).isEqualTo(uri));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "third\u0001party",
+			"third party", "c"})
+	@DisplayName("a token whose client_id could never be registered is the fixed 400")
+	void aTokenWithAnImpossibleClientIdIs400(String clientId) throws Exception {
+		assertRefused(TOKENS, RegistrationRequests.token().put("client_id", clientId).toString());
+	}
+
 	@Test
 	@DisplayName("a token without client_id is the fixed 400")
 	void aTokenWithoutAClientIs400() throws Exception {

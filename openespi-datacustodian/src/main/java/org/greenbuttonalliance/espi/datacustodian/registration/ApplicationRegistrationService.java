@@ -36,6 +36,7 @@ import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.R
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.RegistrationTokenRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -109,11 +110,16 @@ public class ApplicationRegistrationService {
 			throw new ClientAlreadyRegisteredException();
 		}
 		ApplicationInformationEntity application = newApplication(request);
+		AuthorizationEntity authorization = request.registration() == null ? null
+				: newAuthorization(application.getId(), application.getClientId(), request.registration());
+
 		insert(application);
-		String authorizationUri = request.registration() == null ? null
-				: recordAuthorization(application, application.getClientId(), request.registration());
 		log.info("Recorded ApplicationInformation {}", application.getId());
-		return new ApplicationInformationResponse(applicationUri(application.getId()), authorizationUri);
+		if (authorization == null) {
+			return new ApplicationInformationResponse(applicationUri(application.getId()), null);
+		}
+		record(authorization, application);
+		return new ApplicationInformationResponse(authorization.getResourceURI(), authorization.getAuthorizationURI());
 	}
 
 	/**
@@ -129,17 +135,18 @@ public class ApplicationRegistrationService {
 				.findWithLockByClientId(request.clientId())
 				.orElseThrow(UnknownClientException::new);
 		UUID applicationId = application.getId();
-		String clientId = application.getClientId();
+		// Refuses an unusable grant key or expiry, so it comes before the first change
+		AuthorizationEntity authorization = newAuthorization(applicationId, application.getClientId(),
+				new RegistrationToken(request.grantKey(), request.accessToken(), request.expiresAt()));
 
 		application.setRegistrationAccessToken(request.accessToken());
-		int revoked = authorizationRepository.revokeActiveByClientIdAndScope(clientId,
+		int revoked = authorizationRepository.revokeActiveByClientIdAndScope(application.getClientId(),
 				RegistrationAccessTokenScope.VALUE);
 		// The revocation cleared the persistence context, so the Authorization refers to the row by a fresh reference
-		String authorizationUri = recordAuthorization(applicationInformationRepository.getReferenceById(applicationId),
-				clientId, new RegistrationToken(request.grantKey(), request.accessToken(), request.expiresAt()));
+		record(authorization, applicationInformationRepository.getReferenceById(applicationId));
 		log.info("Replaced the registration access token of ApplicationInformation {}; {} Authorization(s) revoked",
 				applicationId, revoked);
-		return new ApplicationInformationResponse(applicationUri(applicationId), authorizationUri);
+		return new ApplicationInformationResponse(authorization.getResourceURI(), authorization.getAuthorizationURI());
 	}
 
 	/**
@@ -152,7 +159,9 @@ public class ApplicationRegistrationService {
 			applicationInformationRepository.flush();
 		}
 		catch (DataIntegrityViolationException e) {
-			// The cause is not carried: its text holds the client_id
+			// Only the root cause's class is logged, and the cause is not carried: its text can hold request values
+			log.warn("ApplicationInformation refused by the database ({})",
+					NestedExceptionUtils.getMostSpecificCause(e).getClass().getName());
 			throw new ClientAlreadyRegisteredException();
 		}
 	}
@@ -203,9 +212,12 @@ public class ApplicationRegistrationService {
 		return application;
 	}
 
-	/** Creates the token's ACTIVE Authorization and returns its URI. The token itself is not stored in it. */
-	private String recordAuthorization(ApplicationInformationEntity application, String clientId,
-									   RegistrationToken token) {
+	/**
+	 * The token's ACTIVE Authorization, not stored yet ({@link #record}). The token itself is not kept in it.
+	 *
+	 * @throws IllegalArgumentException with a fixed message for an unusable grant key or expiry
+	 */
+	private AuthorizationEntity newAuthorization(UUID applicationId, String clientId, RegistrationToken token) {
 		requireUsableGrantKey(token.grantKey());
 		long now = clock.instant().getEpochSecond();
 		long duration = token.expiresAt().getEpochSecond() - now;
@@ -216,8 +228,7 @@ public class ApplicationRegistrationService {
 			throw new IllegalArgumentException("expires_at is too far in the future");
 		}
 
-		AuthorizationEntity authorization = new AuthorizationEntity(null, application,
-				RegistrationAccessTokenScope.VALUE);
+		AuthorizationEntity authorization = new AuthorizationEntity(null, null, RegistrationAccessTokenScope.VALUE);
 		authorization.setId(ids.authorizationId(token.grantKey()));
 		authorization.setThirdParty(clientId);
 		authorization.setStatus(AuthorizationEntity.STATUS_ACTIVE);
@@ -227,12 +238,15 @@ public class ApplicationRegistrationService {
 		// expiresIn is epoch milliseconds, authorizedPeriod seconds, as for a client access token's Authorization
 		authorization.setExpiresIn(token.expiresAt().toEpochMilli());
 		authorization.setAuthorizedPeriod(new DateTimeInterval(duration, now));
-		authorization.setResourceURI(applicationUri(application.getId()));
-		String authorizationUri = EspiBatchUri.authorization(resourceBaseUri, authorization.getId());
-		authorization.setAuthorizationURI(authorizationUri);
+		authorization.setResourceURI(applicationUri(applicationId));
+		authorization.setAuthorizationURI(EspiBatchUri.authorization(resourceBaseUri, authorization.getId()));
+		return authorization;
+	}
+
+	private void record(AuthorizationEntity authorization, ApplicationInformationEntity application) {
+		authorization.setApplicationInformation(application);
 		authorizationRepository.save(authorization);
 		log.info("Recorded registration access token Authorization {}", authorization.getId());
-		return authorizationUri;
 	}
 
 	/** The rules of a client access token's grant key ({@code ClientAuthorizationProvisioningServiceImpl}). */

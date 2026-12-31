@@ -29,6 +29,7 @@ import org.greenbuttonalliance.espi.common.domain.common.IdentifiedObject;
 import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.common.enums.ResponseType;
 import org.greenbuttonalliance.espi.common.utils.encryption.FieldEncryptionConverter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.proxy.HibernateProxy;
 
 import java.util.HashSet;
@@ -51,6 +52,9 @@ import java.util.Set;
         joinColumns = @JoinColumn(name = "application_information_id")
     )
 )
+// Only changed columns are written (#251): the converter returns the ciphertext it cannot decrypt, so rewriting
+// client_secret on every update would, with a wrong key, encrypt the ciphertext again and lose the secret
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor

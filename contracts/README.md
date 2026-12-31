@@ -115,6 +115,8 @@ standard.
   `third_party_application_type`, `third_party_application_use` (these three JSON integers),
   `third_party_phone`, `third_party_user_portal_screen_uri`, `registration`. A URI has at most
   1024 characters, a secret or token 512; the other lengths are those of espi.xsd.
+  `third_party_notify_uri`, to which the DC sends requests, must be an absolute `http` or `https` URI
+  with a host, no userinfo and no fragment.
 - `registration`: `grant_key` (the AS's key of this token, new for every token, at most 64 characters),
   `access_token`, `expires_at` (ISO-8601 instant). The token request has the same three and `client_id`.
 - Response fields: `application_information_uri`, and `authorization_uri`, which is left out (not `null`)

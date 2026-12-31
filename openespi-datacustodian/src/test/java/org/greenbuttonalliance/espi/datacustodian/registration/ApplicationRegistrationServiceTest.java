@@ -299,7 +299,7 @@ class ApplicationRegistrationServiceTest {
 
 		@Test
 		@DisplayName("two requests race: the one that did not see the other's record is refused and overwrites nothing")
-		void theLoserOfARaceIsRefused() {
+		void theLoserOfARaceIsRefused(CapturedOutput output) {
 			register(RegistrationRequests.application());
 			ApplicationInformationRepository stale = mock(ApplicationInformationRepository.class,
 					delegatesTo(applications));
@@ -309,6 +309,11 @@ class ApplicationRegistrationServiceTest {
 					.register(RegistrationRequests.as(renamed(), ApplicationInformationRequest.class)));
 
 			assertThat(storedClientName()).isEqualTo("Énergie Montréal");
+			assertThat(output.getAll().lines().filter(line -> line.contains("ApplicationRegistrationService")))
+					.filteredOn(line -> line.contains("WARN"))
+					.singleElement().asString()
+					.contains("org.h2.jdbc.JdbcBatchUpdateException")
+					.doesNotContain(CLIENT_ID, applicationId.toString(), "Another name");
 		}
 
 		@Test
@@ -375,6 +380,42 @@ class ApplicationRegistrationServiceTest {
 							tuple(bulk, "FB=34_35", AuthorizationEntity.STATUS_ACTIVE,
 									authorizations.findById(bulk).orElseThrow().getResourceURI()),
 							tuple(customerGrant, "FB=1_3_4_5", AuthorizationEntity.STATUS_ACTIVE, null));
+		}
+
+		@Test
+		@DisplayName("does not write the client secret again: its ciphertext in the column is unchanged")
+		void leavesTheStoredClientSecretAlone() {
+			register(RegistrationRequests.application());
+			String secret = storedColumn("client_secret");
+			String token = storedColumn("registration_access_token");
+
+			replaceToken(RegistrationRequests.token());
+
+			assertThat(storedColumn("client_secret")).isEqualTo(secret).isNotEqualTo(CLIENT_SECRET);
+			assertThat(storedColumn("registration_access_token")).isNotEqualTo(token);
+		}
+
+		/** Seen inside the test's transaction, where nothing is rolled back: the check comes before any change. */
+		@ParameterizedTest
+		@ValueSource(strings = {"grant_key", "expires_at"})
+		@DisplayName("refuses before it changes anything")
+		void refusesBeforeAnyChange(String unusable) {
+			register(RegistrationRequests.application());
+			ObjectNode body = RegistrationRequests.token()
+					.put(unusable, unusable.equals("grant_key") ? GRANT_KEY : "2020-01-01T00:00:00Z");
+
+			assertThatIllegalArgumentException().isThrownBy(() -> replaceToken(body));
+			flushAndClear();
+
+			assertThat(stored().getRegistrationAccessToken()).isEqualTo(TOKEN);
+			assertThat(storedAuthorizations()).singleElement()
+					.returns(ids.authorizationId(GRANT_KEY), AuthorizationEntity::getId)
+					.returns(AuthorizationEntity.STATUS_ACTIVE, AuthorizationEntity::getStatus);
+		}
+
+		private String storedColumn(String column) {
+			return jdbcTemplate.queryForObject(
+					"SELECT " + column + " FROM application_information WHERE client_id = ?", String.class, CLIENT_ID);
 		}
 
 		@Test

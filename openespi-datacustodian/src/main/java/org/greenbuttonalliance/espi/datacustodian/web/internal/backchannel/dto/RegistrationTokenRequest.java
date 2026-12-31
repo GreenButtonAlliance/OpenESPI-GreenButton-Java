@@ -35,7 +35,7 @@ import java.time.Instant;
  */
 public record RegistrationTokenRequest(
 		@JsonProperty("client_id")
-		@NotBlank String clientId,
+		@NotBlank @Size(min = 2, max = 64) @Pattern(regexp = ApplicationInformationRequest.CLIENT_ID) String clientId,
 
 		@JsonProperty("grant_key")
 		@NotBlank @Size(max = 64) String grantKey,
