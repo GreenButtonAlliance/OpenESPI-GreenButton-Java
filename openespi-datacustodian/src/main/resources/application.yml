@@ -87,8 +87,9 @@ spring:
       prefix: classpath:/templates/
       suffix: .html
     static-path-pattern: /**
-    # Never log a refused request's exception (#251): it names the rejected value, which can be a client secret or
-    # an access token. Spring Boot's default, but devtools turns it on; a value set here overrides devtools.
+    # Keeps devtools from turning on the log line for an exception a controller handles itself (#251): it names the
+    # rejected value, which can be a client secret or an access token. No effect while WebConfiguration has
+    # @EnableWebMvc. Spring still logs an exception no controller handles, so a back-channel controller handles its own.
     log-resolved-exception: false
   
   # Security Configuration - ESPI uses opaque tokens

@@ -150,7 +150,7 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 	 * Revokes a Third Party's own ACTIVE Authorizations (no RetailCustomer) with exactly this scope (#251): a new
 	 * registration access token replaces the former one. One statement that writes only {@code status}; a customer
 	 * grant is never touched. Selected by the indexed ApplicationInformation id, not by a subquery on its
-	 * {@code client_id}, so that MySQL locks no other Third Party's rows.
+	 * {@code client_id}, so that MySQL need not lock another Third Party's rows.
 	 *
 	 * @return how many Authorizations became REVOKED
 	 */
