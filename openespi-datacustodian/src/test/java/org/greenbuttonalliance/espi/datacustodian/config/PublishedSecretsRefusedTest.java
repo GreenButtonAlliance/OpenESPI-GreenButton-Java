@@ -30,15 +30,17 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 /**
- * GHSA-4h4v-hh24-64hj: the Data Custodian's three shared secrets (introspection client secret, back-channel secret,
- * handoff signing key) have no default. A jar started without a profile refuses to start; each DC dev profile
- * starts with its committed dev values.
+ * GHSA-4h4v-hh24-64hj: the Data Custodian's shared secrets (introspection client secret, back-channel secret,
+ * handoff signing key, and since #251 the field encryption key and the data custodian id) have no default. A jar
+ * started without a profile refuses to start; each DC dev profile starts with its committed dev values.
  */
 class PublishedSecretsRefusedTest {
 
 	private static final String INTROSPECTION = "espi.authorization-server.client-secret";
 	private static final String BACKCHANNEL = "espi.backchannel.client-secret";
 	private static final String HANDOFF = "espi.handoff.signing-key";
+	private static final String DATA_CUSTODIAN_ID = "espi.datacustodian.id";
+	private static final String FIELD_KEY = "espi.field.encryption.key";
 
 	@Test
 	void aJarStartedWithoutAProfileRefusesTheMissingIntrospectionSecret() {
@@ -67,7 +69,28 @@ class PublishedSecretsRefusedTest {
 				.withMessage(HANDOFF + " is required (set ESPI_HANDOFF_SIGNING_KEY)");
 	}
 
-	/** The DC's own profile files: each sets all three dev values. */
+	/** #251: the missing data custodian id is the first thing the settings refuse without a profile. */
+	@Test
+	void aJarStartedWithoutAProfileRefusesTheMissingDataCustodianId() {
+		StandardEnvironment environment = ProfileConfig.loadWithoutProfile();
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> settings(environment))
+				.withMessage(DATA_CUSTODIAN_ID + " is required (set ESPI_DATACUSTODIAN_ID)");
+	}
+
+	/** #251: with an id given, the missing field encryption key is what a jar without a profile is refused for. */
+	@Test
+	void aJarStartedWithoutAProfileRefusesTheMissingFieldEncryptionKey() {
+		StandardEnvironment environment = ProfileConfig.loadWithoutProfile();
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> new ApplicationInformationSettings("data_custodian",
+						environment.getProperty(FIELD_KEY, ""), environment))
+				.withMessage(FIELD_KEY + " is required (set ESPI_FIELD_ENCRYPTION_KEY)");
+	}
+
+	/** The DC's own profile files: each sets all the dev values. */
 	@ParameterizedTest
 	@ValueSource(strings = {"local", "dev-mysql", "dev-postgresql", "test"})
 	void eachDevProfileStartsWithItsCommittedValues(String profile) {
@@ -77,13 +100,28 @@ class PublishedSecretsRefusedTest {
 			introspector(environment);
 			backchannel(environment);
 			new SignedHandoffCodec(environment.getProperty(HANDOFF, ""), environment);
+			settings(environment);
 		}).doesNotThrowAnyException();
+		assertThat(settings(environment).dataCustodianId()).isEqualTo("data_custodian");
+	}
+
+	/** The dev key in the profile files is the one in the published list, so a deployment refuses it. */
+	@ParameterizedTest
+	@ValueSource(strings = {"local", "dev-mysql", "dev-postgresql", "test"})
+	void theCommittedDevFieldEncryptionKeyIsThePublishedOne(String profile) {
+		assertThat(ProfileConfig.load(profile).getProperty(FIELD_KEY))
+				.isIn(ConfiguredSecretGuard.PUBLISHED_FIELD_ENCRYPTION_KEYS);
 	}
 
 	/** The DC depends on both lists; the handoff's must allow every profile common's allows. */
 	@Test
 	void theHandoffDevProfilesCoverCommonsDevProfiles() {
 		assertThat(ConfiguredSecretGuard.DEV_PROFILES).containsAll(EspiIdProperties.DEV_PROFILES);
+	}
+
+	private static ApplicationInformationSettings settings(StandardEnvironment environment) {
+		return new ApplicationInformationSettings(environment.getProperty(DATA_CUSTODIAN_ID, ""),
+				environment.getProperty(FIELD_KEY, ""), environment);
 	}
 
 	private static void introspector(StandardEnvironment environment) {

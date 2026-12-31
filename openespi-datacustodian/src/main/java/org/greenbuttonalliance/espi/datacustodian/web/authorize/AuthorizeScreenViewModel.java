@@ -27,8 +27,8 @@ import java.util.UUID;
  * i18n lookups.
  *
  * @param tpName                Customer-visible name of the third party (from
- *                              {@code ApplicationInformation.thirdPartyApplicationDescription},
- *                              falling back to {@code client_id})
+ *                              {@code ApplicationInformation.clientName}, falling back to
+ *                              {@code client_id})
  * @param commoditySections     One section per {@link ServiceKind} present in the requested scope,
  *                              ordered electricity &rarr; gas &rarr; water &rarr; temperature.
  *                              Empty if the grant is PII-only.

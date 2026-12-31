@@ -16,6 +16,7 @@
 
 package org.greenbuttonalliance.espi.datacustodian.web.api;
 
+import org.greenbuttonalliance.espi.datacustodian.config.EspiScopeOpaqueTokenIntrospector;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
@@ -26,10 +27,13 @@ import java.util.Optional;
  * Row-level scope for the ESPI admin resources (ApplicationInformation, Authorization).
  *
  * <p>{@code SCOPE_DataCustodian_Admin_Access} is the Data Custodian's own administrator and sees every
- * record. {@code SCOPE_ThirdParty_Admin_Access} is a Third Party's client_credentials token: it sees only
- * the records of its own application, matched on the token's {@code client_id}. Without that check any
- * Third Party admin could read every other Third Party's Authorizations and ApplicationInformation,
- * including their {@code client_secret} and {@code registration_access_token}.</p>
+ * record. A Third Party's own token, the registration access token for ApplicationInformation (#251) and the
+ * client access token for Authorization, sees only the records of its own application, matched on the token's
+ * {@code client_id}. Without that check any Third Party could read every other Third Party's Authorizations and
+ * ApplicationInformation, including their {@code client_secret} and {@code registration_access_token}.</p>
+ *
+ * <p>Those two secrets are for the registration access token alone ({@link #canSeeSecrets}): the admin, and any
+ * other caller, gets them masked.</p>
  *
  * <p>Fails closed: a caller that is not a DataCustodian admin and has no {@code client_id} sees nothing.</p>
  */
@@ -41,9 +45,13 @@ final class AdminCaller {
     }
 
     static boolean isDataCustodianAdmin(Authentication authentication) {
+        return hasAuthority(authentication, DATA_CUSTODIAN_ADMIN);
+    }
+
+    private static boolean hasAuthority(Authentication authentication, String name) {
         return authentication != null && authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
-                .anyMatch(DATA_CUSTODIAN_ADMIN::equals);
+                .anyMatch(name::equals);
     }
 
     /** The OAuth client the token was issued to, from the introspection response's {@code client_id}. */
@@ -59,9 +67,21 @@ final class AdminCaller {
 
     /** Whether the caller may see a record owned by the application with {@code ownerClientId}. */
     static boolean canSee(Authentication authentication, String ownerClientId) {
-        if (isDataCustodianAdmin(authentication)) {
-            return true;
-        }
+        return isDataCustodianAdmin(authentication) || isOwner(authentication, ownerClientId);
+    }
+
+    /**
+     * Whether the caller may see the {@code client_secret} and {@code registration_access_token} of the application
+     * with {@code ownerClientId}: only that application's own registration access token. A caller that also holds the
+     * DataCustodian admin authority is the admin, who never sees them.
+     */
+    static boolean canSeeSecrets(Authentication authentication, String ownerClientId) {
+        return hasAuthority(authentication, EspiScopeOpaqueTokenIntrospector.REGISTRATION_ACCESS_TOKEN)
+                && !isDataCustodianAdmin(authentication)
+                && isOwner(authentication, ownerClientId);
+    }
+
+    private static boolean isOwner(Authentication authentication, String ownerClientId) {
         return ownerClientId != null && clientId(authentication).map(ownerClientId::equals).orElse(false);
     }
 }

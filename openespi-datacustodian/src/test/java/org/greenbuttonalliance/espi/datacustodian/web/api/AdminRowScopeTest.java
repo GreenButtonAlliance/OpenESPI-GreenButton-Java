@@ -28,16 +28,20 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -49,8 +53,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Row-level scope on the ESPI admin resources (AdminCaller): a DataCustodian admin sees every record;
- * a ThirdParty admin sees only its own application's records (token client_id); a ThirdParty admin
- * token without client_id sees nothing; another application's record is a 404.
+ * a Third Party's token (the registration access token for ApplicationInformation, the client access token for
+ * Authorization) sees only its own application's records (token client_id), and nothing without a client_id;
+ * another application's record is a 404.
  */
 @DisplayName("Admin resources: row-level scope by client_id")
 class AdminRowScopeTest extends AbstractControllerMockTest {
@@ -71,6 +76,17 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
                 .attributes(a -> {
                     if (clientId != null) {
                         a.put("client_id", clientId);
+                    }
+                });
+    }
+
+    /** A Third Party's registration access token (FB=36_40) as EspiScopeOpaqueTokenIntrospector maps it. */
+    private static RequestPostProcessor registrationToken(String clientId) {
+        return opaqueToken().authorities(new SimpleGrantedAuthority("ESPI_REGISTRATION_ACCESS_TOKEN"))
+                .attributes(a -> {
+                    if (clientId != null) {
+                        a.put("client_id", clientId);
+                        a.put("sub", clientId);
                     }
                 });
     }
@@ -101,57 +117,111 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
         private final ApplicationInformationEntity appB = application(TP_B);
 
         @SuppressWarnings("unchecked")
-        private List<ApplicationInformationEntity> exported() {
+        private List<ApplicationInformationEntity> exported(boolean maskSecrets) {
             ArgumentCaptor<List<ApplicationInformationEntity>> captor = ArgumentCaptor.forClass(List.class);
-            verify(applicationInformationService).export(anyString(), captor.capture(), any());
+            verify(applicationInformationService).export(anyString(), captor.capture(), eq(maskSecrets), any());
             return captor.getValue();
         }
 
         @Test
-        @DisplayName("feed: a ThirdParty admin gets only its own application")
-        void thirdPartyAdminFeedIsScoped() throws Exception {
-            when(applicationInformationService.findAll()).thenReturn(List.of(appA, appB));
+        @DisplayName("feed: a registration access token is looked up by its own client_id, unmasked, never findAll")
+        void registrationTokenFeedIsScoped() throws Exception {
+            when(applicationInformationService.findByClientId(TP_A)).thenReturn(appA);
 
-            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(tpAdmin(TP_A)))
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(registrationToken(TP_A)))
                     .andExpect(status().isOk());
 
-            assertThat(exported()).containsExactly(appA);
+            assertThat(exported(false)).containsExactly(appA);
+            verify(applicationInformationService, never()).findAll();
         }
 
         @Test
-        @DisplayName("feed: a DataCustodian admin gets every application")
+        @DisplayName("feed: a record the lookup returns for another client_id is still left out")
+        void registrationTokenFeedChecksTheOwner() throws Exception {
+            // As a database that compares client_ids ignoring case could
+            when(applicationInformationService.findByClientId(TP_A)).thenReturn(application("THIRD_PARTY_A"));
+
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(registrationToken(TP_A)))
+                    .andExpect(status().isOk());
+
+            assertThat(exported(false)).isEmpty();
+            verify(applicationInformationService).findByClientId(TP_A);
+        }
+
+        @Test
+        @DisplayName("feed: a DataCustodian admin gets every application, masked")
         void dataCustodianAdminFeedIsUnscoped() throws Exception {
             when(applicationInformationService.findAll()).thenReturn(List.of(appA, appB));
 
             mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(dcAdmin()))
                     .andExpect(status().isOk());
 
-            assertThat(exported()).containsExactly(appA, appB);
+            assertThat(exported(true)).containsExactly(appA, appB);
         }
 
         @Test
-        @DisplayName("feed: a ThirdParty admin token without client_id gets nothing")
-        void thirdPartyAdminWithoutClientIdGetsNothing() throws Exception {
-            when(applicationInformationService.findAll()).thenReturn(List.of(appA, appB));
-
-            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(tpAdmin(null)))
+        @DisplayName("feed: a registration access token without client_id gets nothing")
+        void registrationTokenWithoutClientIdGetsNothing() throws Exception {
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(registrationToken(null)))
                     .andExpect(status().isOk());
 
-            assertThat(exported()).isEmpty();
+            assertThat(exported(false)).isEmpty();
+            verify(applicationInformationService, never()).findAll();
+            verify(applicationInformationService, never()).findByClientId(any());
         }
 
         @Test
-        @DisplayName("entry: another application's record is 404; its own is 200")
-        void thirdPartyAdminEntryIsScoped() throws Exception {
+        @DisplayName("entry: another application's record is 404; its own is 200, unmasked")
+        void registrationTokenEntryIsScoped() throws Exception {
             when(applicationInformationService.findById(appB.getId())).thenReturn(appB);
             when(applicationInformationService.findById(appA.getId())).thenReturn(appA);
 
-            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appB.getId()).with(tpAdmin(TP_A)))
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appB.getId())
+                            .with(registrationToken(TP_A)))
                     .andExpect(status().isNotFound());
-            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appA.getId()).with(tpAdmin(TP_A)))
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appA.getId())
+                            .with(registrationToken(TP_A)))
                     .andExpect(status().isOk());
 
-            verify(applicationInformationService, never()).export(eq(appB), any());
+            verify(applicationInformationService).export(anyString(), eq(appA), eq(false), any());
+            verify(applicationInformationService, never()).export(anyString(), eq(appB), anyBoolean(), any());
+        }
+
+        @Test
+        @DisplayName("a caller with both authorities is the admin: every application, masked, its own included")
+        void bothAuthoritiesReadAsTheAdmin() throws Exception {
+            when(applicationInformationService.findAll()).thenReturn(List.of(appA, appB));
+            when(applicationInformationService.findById(appA.getId())).thenReturn(appA);
+            RequestPostProcessor both = opaqueToken()
+                    .authorities(new SimpleGrantedAuthority("ESPI_REGISTRATION_ACCESS_TOKEN"),
+                            new SimpleGrantedAuthority("SCOPE_DataCustodian_Admin_Access"))
+                    .attributes(a -> a.put("client_id", TP_A));
+
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation").with(both))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appA.getId()).with(both))
+                    .andExpect(status().isOk());
+
+            assertThat(exported(true)).containsExactly(appA, appB);
+            verify(applicationInformationService).export(anyString(), eq(appA), eq(true), any());
+        }
+
+        @Test
+        @DisplayName("only the registration authority sees its own secrets, whatever other caller a rule lets through")
+        void onlyTheRegistrationAuthoritySeesItsOwnSecrets() {
+            assertThat(List.of(
+                    canSeeSecrets(TP_A, "ESPI_REGISTRATION_ACCESS_TOKEN"),
+                    canSeeSecrets(TP_B, "ESPI_REGISTRATION_ACCESS_TOKEN"),
+                    canSeeSecrets(TP_A, EspiScopeOpaqueTokenIntrospector.CLIENT_ACCESS_TOKEN),
+                    canSeeSecrets(TP_A, "SCOPE_ThirdParty_Admin_Access"),
+                    canSeeSecrets(TP_A, "SCOPE_DataCustodian_Admin_Access")))
+                    .containsExactly(true, false, false, false, false);
+        }
+
+        /** Whether a token of this client with this one authority may see the secrets of {@code TP_A}. */
+        private boolean canSeeSecrets(String clientId, String authority) {
+            var principal = new DefaultOAuth2AuthenticatedPrincipal(Map.of("client_id", clientId), List.of());
+            return AdminCaller.canSeeSecrets(new TestingAuthenticationToken(principal, null, authority), TP_A);
         }
     }
 

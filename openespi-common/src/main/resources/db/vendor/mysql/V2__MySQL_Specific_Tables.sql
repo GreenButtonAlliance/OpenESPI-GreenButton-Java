@@ -602,6 +602,11 @@ ALTER TABLE subscriptions ADD CONSTRAINT fk_subscription_retail_customer
 ALTER TABLE usage_points ADD CONSTRAINT fk_usage_point_retail_customer
     FOREIGN KEY (retail_customer_id) REFERENCES retail_customers (id) ON DELETE CASCADE;
 
+-- Compare application_information.client_id exactly, as in Java and PostgreSQL (#251)
+-- (created in V1; MySQL's default collation ignores case, so one Third Party's client_id would find another's row.
+-- utf8mb4_0900_bin, not utf8mb4_bin, which ignores trailing spaces. The UNIQUE key and the index stay.)
+ALTER TABLE application_information MODIFY client_id VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL;
+
 -- ================================================================================
 -- Batch List Tables (MySQL-specific with BIGINT AUTO_INCREMENT)
 -- ================================================================================

@@ -29,8 +29,10 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
+import org.springframework.web.util.UriUtils;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -46,7 +48,8 @@ import java.util.Set;
  * {@code local}, {@code dev}) — never in {@code test}/{@code prod}/{@code docker}, so it has zero
  * impact on CI or production. It is controller-agnostic: it captures every XML response under
  * {@code /espi/1_1/resource/**}, so it works for the existing controllers and every resource added
- * to the canonical surface.</p>
+ * to the canonical surface. ApplicationInformation is never written, neither its XML nor its failures (#251): it
+ * holds a Third Party's real client secret and registration access token.</p>
  *
  * <p>Layout — a persistent, git-ignored, repo-root directory ({@code espi.dev.xml-capture.dir},
  * default {@code dev-xml-capture}) with one timestamped sub-directory <b>per application run</b>:</p>
@@ -78,6 +81,7 @@ public class EspiXmlCaptureFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(EspiXmlCaptureFilter.class);
     private static final String RESOURCE_PATH = "/espi/1_1/resource";
+    private static final String APPLICATION_INFORMATION_PATH = RESOURCE_PATH + "/ApplicationInformation";
     private static final DateTimeFormatter RUN_ID =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
 
@@ -109,7 +113,9 @@ public class EspiXmlCaptureFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !enabled || !request.getRequestURI().contains(RESOURCE_PATH);
+        // Decoded, as the controllers match it
+        String path = UriUtils.decode(request.getRequestURI(), StandardCharsets.UTF_8);
+        return !enabled || !path.contains(RESOURCE_PATH) || path.contains(APPLICATION_INFORMATION_PATH);
     }
 
     @Override

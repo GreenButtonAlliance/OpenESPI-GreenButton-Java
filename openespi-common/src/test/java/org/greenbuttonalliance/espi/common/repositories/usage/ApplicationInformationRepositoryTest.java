@@ -61,8 +61,8 @@ class ApplicationInformationRepositoryTest extends BaseRepositoryTest {
         app.setThirdPartyApplicationStatus("ACTIVE");
         app.setDataCustodianApplicationStatus("APPROVED");
         app.setAuthorizationServerUri("https://auth.example.com");
-        app.setRedirectUri("https://app.example.com/callback");
-        
+        app.setRedirectUris(new HashSet<>(Set.of("https://app.example.com/callback")));
+
         // Add OAuth2 scopes
         Set<String> scopes = new HashSet<>();
         scopes.add("FB=1_3_4_5_13_14_39_40");
@@ -129,6 +129,24 @@ class ApplicationInformationRepositoryTest extends BaseRepositoryTest {
             assertThat(entity.getGrantTypes()).hasSize(2);
             assertThat(entity.getGrantTypes()).contains(GrantType.AUTHORIZATION_CODE, GrantType.CLIENT_CREDENTIALS);
             assertThat(entity.getResponseTypes()).isEqualTo(ResponseType.CODE);
+        }
+
+        @Test
+        @DisplayName("Should store every redirect URI and contact")
+        void shouldStoreEveryRedirectUriAndContact() {
+            ApplicationInformationEntity app = createValidApplicationInformation();
+            app.setRedirectUris(new HashSet<>(Set.of("https://app.example.com/callback", "https://app.example.com/other")));
+            app.setContacts(new HashSet<>(Set.of("support@example.com", "ops@example.com")));
+
+            ApplicationInformationEntity saved = applicationInformationRepository.save(app);
+            flushAndClear();
+            Optional<ApplicationInformationEntity> retrieved = applicationInformationRepository.findById(saved.getId());
+
+            assertThat(retrieved).isPresent().hasValueSatisfying(entity -> assertThat(entity)
+                    .satisfies(e -> assertThat(e.getRedirectUris()).containsExactlyInAnyOrder(
+                            "https://app.example.com/callback", "https://app.example.com/other"))
+                    .satisfies(e -> assertThat(e.getContacts()).containsExactlyInAnyOrder(
+                            "support@example.com", "ops@example.com")));
         }
 
         @Test

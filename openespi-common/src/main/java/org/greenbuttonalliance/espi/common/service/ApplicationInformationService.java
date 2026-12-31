@@ -58,10 +58,21 @@ public interface ApplicationInformationService {
 	 * Exports the entities as an Atom feed (#247).
 	 *
 	 * @param feedHref absolute URL of the feed (its self link, and the source of its UUID v5 id)
+	 * @param maskSecrets write {@link ApplicationInformationDto#PROTECTED} for client_secret and
+	 *            registration_access_token; the entities are never changed
 	 */
-	void export(String feedHref, List<ApplicationInformationEntity> entities, OutputStream outputStream);
+	void export(String feedHref, List<ApplicationInformationEntity> entities, boolean maskSecrets,
+			OutputStream outputStream);
 
-	void export(ApplicationInformationEntity entity, OutputStream outputStream);
+	/**
+	 * Exports the entity as an Atom entry.
+	 *
+	 * @param selfHref absolute URL of the entry (its self link); the up link is the same without its last segment
+	 * @param maskSecrets write {@link ApplicationInformationDto#PROTECTED} for client_secret and
+	 *            registration_access_token; the entity is never changed
+	 */
+	void export(String selfHref, ApplicationInformationEntity entity, boolean maskSecrets,
+			OutputStream outputStream);
 
 	ApplicationInformationEntity fromDto(ApplicationInformationDto dto);
 }

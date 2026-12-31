@@ -26,6 +26,7 @@ import org.greenbuttonalliance.espi.common.domain.common.*;
 import org.greenbuttonalliance.espi.common.domain.common.enums.*;
 import org.greenbuttonalliance.espi.common.test.BaseRepositoryTest;
 import org.greenbuttonalliance.espi.common.test.BulkCandidatesScenario;
+import org.greenbuttonalliance.espi.common.test.RegistrationScenario;
 import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.greenbuttonalliance.espi.common.test.TestDataBuilders;
 import org.junit.jupiter.api.DisplayName;
@@ -687,6 +688,31 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
         void shouldSelectActiveCustomerGrants() {
             BulkCandidatesScenario.verify(authorizationRepository, applicationInformationRepository,
                     retailCustomerRepository, entityManager);
+        }
+    }
+
+    @Nested
+    @DisplayName("Third Party registration (#251)")
+    class RegistrationTest {
+
+        @Test
+        @DisplayName("Should revoke only the client's ACTIVE Authorization with the scope")
+        void shouldRevokeOnlyTheClientsActiveAuthorizationWithTheScope() {
+            RegistrationScenario.verifyRevocation(authorizationRepository, applicationInformationRepository,
+                    retailCustomerRepository, entityManager);
+        }
+
+        @Test
+        @DisplayName("Should treat a client_id that differs only in case as another client")
+        void shouldCompareClientIdsCaseSensitively() {
+            RegistrationScenario.verifyClientIdIsCaseSensitive(applicationInformationRepository,
+                    authorizationRepository, entityManager);
+        }
+
+        @Test
+        @DisplayName("Should store the longest values espi.xsd allows")
+        void shouldStoreTheLongestValuesTheSchemaAllows() {
+            RegistrationScenario.verifySchemaLengthsFit(applicationInformationRepository, entityManager);
         }
     }
 

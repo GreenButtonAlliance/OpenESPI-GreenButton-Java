@@ -121,9 +121,11 @@ public class SecurityConfiguration {
         // for admin/OIDC scopes. (Replaces the contractor's non-ESPI SCOPE_FB_n_READ/WRITE_3rd_party.)
         AuthorizationManager<RequestAuthorizationContext> admin =
                 AuthorityAuthorizationManager.hasAuthority("SCOPE_DataCustodian_Admin_Access");
-        AuthorizationManager<RequestAuthorizationContext> adminOrTpAdmin =
+        // ApplicationInformation (#251): the DataCustodian admin, or a Third Party's registration access token
+        // (FB=36_40, client_credentials), which opens nothing else. The controller decides rows and masking.
+        AuthorizationManager<RequestAuthorizationContext> adminOrRegistrationAccessToken =
                 AuthorityAuthorizationManager.hasAnyAuthority(
-                        "SCOPE_DataCustodian_Admin_Access", "SCOPE_ThirdParty_Admin_Access");
+                        "SCOPE_DataCustodian_Admin_Access", EspiScopeOpaqueTokenIntrospector.REGISTRATION_ACCESS_TOKEN);
         // ESPI Authorization (and Bulk) APIs: the DataCustodian admin, or a Third Party's client access token
         // (FB=34_35, FB=66_67 or FB=34_35_66_67, client_credentials). The client access token is the only Third
         // Party token they accept.
@@ -199,9 +201,9 @@ public class SecurityConfiguration {
                 // console that runs any SQL against customer data must not be reachable through this chain.
                 .requestMatchers("/h2-console/**").denyAll()
 
-                // --- Admin-only resources (OAuth2 metadata, not energy/PII) ---
+                // --- OAuth2 metadata (not energy/PII): the admin, or the one Third Party token each accepts ---
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/ApplicationInformation/**")
-                    .access(adminOrTpAdmin)
+                    .access(adminOrRegistrationAccessToken)
                 .requestMatchers(HttpMethod.GET, "/espi/1_1/resource/Authorization/**")
                     .access(adminOrClientAccessToken)
 

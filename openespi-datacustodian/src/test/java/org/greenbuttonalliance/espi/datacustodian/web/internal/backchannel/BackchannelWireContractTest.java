@@ -22,9 +22,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ApplicationInformationRequest;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ApplicationInformationResponse;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationResponse;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.GrantRevokedRequest;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.RegistrationToken;
+import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.RegistrationTokenRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenIssuedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenRefreshedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.SubscriptionProvisionRequest;
@@ -204,6 +208,65 @@ class BackchannelWireContractTest {
 		assertThat(request).isEqualTo(new GrantRevokedRequest("corr-7f3a1c20"));
 		JsonNode written = MAPPER.valueToTree(request);
 		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
+	}
+
+	// --- POST /internal/backchannel/v1/application-information and /registration-tokens (#251) -----------------
+
+	@Test
+	@DisplayName("application-information: the DC reads every member of the request")
+	void consumesApplicationInformationRequest() throws Exception {
+		String fixture = readFixture("backchannel-application-information-request.json");
+		ApplicationInformationRequest request = MAPPER.readValue(fixture, ApplicationInformationRequest.class);
+
+		assertThat(request).isEqualTo(new ApplicationInformationRequest("163310ec-44e2-54ed-b035-ae16a66f2607",
+				"example-client-secret-not-for-deployment", 1798718400L, "Énergie Montréal",
+				List.of("https://tp.example.com/ThirdParty/login/oauth2/code/datacustodian",
+						"https://tp.example.com/ThirdParty/login/oauth2/code/datacustodian-monthly"),
+				List.of("authorization_code", "refresh_token", "client_credentials"),
+				List.of("FB=1_3_4_5_13_14_15_19_28_32_33_34_35_37_38_39_40", "FB=34_35", "FB=36_40"),
+				"0dd6e6f6-c7c1-5816-9fb8-0dfd52c4c10c", "1.00.00",
+				"https://tp.example.com/ThirdParty/espi/1_1/Notification", "https://tp.example.com/ThirdParty",
+				"https://tp.example.com/ThirdParty/logo.png", "https://tp.example.com/ThirdParty/terms",
+				"https://tp.example.com/ThirdParty/privacy",
+				List.of("support@tp.example.com", "security@tp.example.com"),
+				"Compares a household's energy use with last year's", 2, 1, 1, "+1 514 555 0100",
+				"https://tp.example.com/ThirdParty/home",
+				new RegistrationToken("6cec41a1-6ff3-590e-bed6-83277497c33c", "example-registration-access-token-1",
+						Instant.parse("2030-01-01T06:00:00Z"))));
+		// written as text and read back: a tree built from the record holds its Long as another node type
+		JsonNode written = MAPPER.readTree(MAPPER.writeValueAsString(request));
+		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
+	}
+
+	@Test
+	@DisplayName("registration-tokens: the DC reads the request's client_id, grant_key, access_token and expires_at")
+	void consumesRegistrationTokenRequest() throws Exception {
+		String fixture = readFixture("backchannel-registration-token-request.json");
+		RegistrationTokenRequest request = MAPPER.readValue(fixture, RegistrationTokenRequest.class);
+
+		assertThat(request).isEqualTo(new RegistrationTokenRequest("163310ec-44e2-54ed-b035-ae16a66f2607",
+				"d5887b84-7f77-5c9a-8536-550fac902a30", "example-registration-access-token-2",
+				Instant.parse("2030-01-01T12:00:00Z")));
+		JsonNode written = MAPPER.valueToTree(request);
+		assertThat(written).isEqualTo(MAPPER.readTree(fixture));
+	}
+
+	@Test
+	@DisplayName("both: the DC writes application_information_uri and authorization_uri")
+	void producesApplicationInformationResponse() throws Exception {
+		ApplicationInformationResponse produced = new ApplicationInformationResponse(
+				EspiBatchUri.applicationInformation(RESOURCE_BASE, "d8fb2aad-d313-5c8a-852b-3e0b0a30bf90"),
+				EspiBatchUri.authorization(RESOURCE_BASE, AUTH_ID));
+
+		JsonNode written = MAPPER.valueToTree(produced);
+		assertThat(written).isEqualTo(MAPPER.readTree(readFixture("backchannel-application-information-response.json")));
+	}
+
+	@Test
+	@DisplayName("application-information: without a registration token, authorization_uri is left out")
+	void leavesOutAnAbsentAuthorizationUri() {
+		assertThat(MAPPER.writeValueAsString(new ApplicationInformationResponse("{applicationInformationUri}", null)))
+				.isEqualTo("{\"application_information_uri\":\"{applicationInformationUri}\"}");
 	}
 
 	private static String readFixture(String name) throws Exception {

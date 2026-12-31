@@ -92,6 +92,42 @@ Subscription(s) (`POST {dc}/internal/backchannel/v1/client-authorizations`, HTTP
 - **Provider** (DC `ClientAuthorizationProvisioningController`) — `BackchannelWireContractTest`.
 - **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`.
 
+### AS → DC back-channel Third Party registration (JSON)
+
+When a Third Party registers, the Authorization Server calls the Data Custodian to record its
+ApplicationInformation and, unless the AS withholds it, its registration access token
+(`POST {dc}/internal/backchannel/v1/application-information`, HTTP Basic, `201 Created` on success;
+#251). When the AS later issues that client a new registration access token, it calls
+`POST {dc}/internal/backchannel/v1/registration-tokens`: the DC stores the new token, revokes the
+former one's Authorization and creates the new one. An implementation contract, not part of the ESPI
+standard.
+
+| File | Direction | Bound by |
+|------|-----------|----------|
+| `backchannel-application-information-request.json` | AS → DC request | AS consumer / DC provider |
+| `backchannel-registration-token-request.json` | AS → DC request | AS consumer / DC provider |
+| `backchannel-application-information-response.json` | DC → AS `201` response of both | AS consumer / DC provider |
+
+- Registration request, required: `client_id`, `client_secret`, `client_id_issued_at` (epoch seconds),
+  `client_name`, `redirect_uris`, `grant_types`, `scopes`, `software_id`, `software_version`,
+  `third_party_notify_uri`. Optional: `client_uri`, `logo_uri`, `tos_uri`, `policy_uri`, `contacts`,
+  `third_party_application_description`, `third_party_application_status`,
+  `third_party_application_type`, `third_party_application_use` (these three JSON integers),
+  `third_party_phone`, `third_party_user_portal_screen_uri`, `registration`. A URI has at most
+  1024 characters, a secret or token 512; the other lengths are those of espi.xsd.
+  `third_party_notify_uri`, to which the DC sends requests, must be an absolute `http` or `https` URI
+  with a host, no userinfo and no fragment.
+- `registration`: `grant_key` (the AS's key of this token, new for every token, at most 64 characters),
+  `access_token`, `expires_at` (ISO-8601 instant). The token request has the same three and `client_id`.
+- Response fields: `application_information_uri`, and `authorization_uri`, which is left out (not `null`)
+  when the registration carried no token.
+- Refusals are fixed text: `400` for a malformed request, a `grant_key` already used or an `expires_at`
+  not in the future; `409` for a `client_id` already recorded (nothing is changed) or a `grant_key` bound by
+  a concurrent request; `404` (`not_found`) for the token of a client the DC does not know.
+- **Provider** (DC `ApplicationRegistrationController`) — `BackchannelWireContractTest`.
+- **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`, added with
+  the AS side of #251.
+
 ### AS → DC back-channel token refreshed (JSON)
 
 Each refresh of a customer grant tells the Data Custodian the expiry of the new access token

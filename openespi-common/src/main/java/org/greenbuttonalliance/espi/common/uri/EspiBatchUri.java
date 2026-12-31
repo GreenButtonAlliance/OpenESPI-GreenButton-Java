@@ -68,6 +68,12 @@ public final class EspiBatchUri {
 		return base(resourceBase) + "/Authorization/" + require(authorizationId, "authorizationId");
 	}
 
+	/** {@code {resourceBase}/ApplicationInformation/{applicationInformationId}}. */
+	public static String applicationInformation(String resourceBase, Object applicationInformationId) {
+		return base(resourceBase) + "/ApplicationInformation/"
+				+ require(applicationInformationId, "applicationInformationId");
+	}
+
 	// ------------------------------------------------------------------ parsers
 
 	/** Extract {@code subscriptionId} from a {@code .../Batch/Subscription/{id}...} URI. */

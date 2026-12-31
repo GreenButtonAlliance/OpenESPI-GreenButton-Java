@@ -29,6 +29,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -111,6 +113,28 @@ class AuthorizeScreenServiceTest {
 		assertThatThrownBy(() -> service.validateClientAndScope(CLIENT_ID, "FB=4_5_15_54"))
 				.isInstanceOf(InvalidHandoffException.class)
 				.hasMessageContaining("not registered");
+	}
+
+	@Test
+	@DisplayName("#251: the screen names the Third Party by its client_name, never by its description")
+	void buildViewModel_names_the_third_party_by_its_client_name() {
+		AuthorizeScreenViewModel vm = service.buildViewModel(appWithRegisteredScopes("FB=4_5_15"), "FB=4_5_15",
+				CUSTOMER_ID, "tok", LOCALE, NOW);
+
+		assertThat(vm.tpName()).isEqualTo("Test Third Party");
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = {"", "  "})
+	@DisplayName("#251: without a client_name the screen shows the client_id")
+	void buildViewModel_falls_back_to_the_client_id(String clientName) {
+		ApplicationInformationEntity app = appWithRegisteredScopes("FB=4_5_15");
+		app.setClientName(clientName);
+
+		AuthorizeScreenViewModel vm = service.buildViewModel(app, "FB=4_5_15", CUSTOMER_ID, "tok", LOCALE, NOW);
+
+		assertThat(vm.tpName()).isEqualTo(CLIENT_ID);
 	}
 
 	@Test
@@ -509,7 +533,8 @@ class AuthorizeScreenServiceTest {
 	private static ApplicationInformationEntity appWithRegisteredScopes(String... scopes) {
 		ApplicationInformationEntity app = new ApplicationInformationEntity();
 		app.setClientId(CLIENT_ID);
-		app.setThirdPartyApplicationDescription("Test Third Party");
+		app.setClientName("Test Third Party");
+		app.setThirdPartyApplicationDescription("Charts your hourly energy use");
 		app.setScope(new java.util.HashSet<>(java.util.Arrays.asList(scopes)));
 		return app;
 	}

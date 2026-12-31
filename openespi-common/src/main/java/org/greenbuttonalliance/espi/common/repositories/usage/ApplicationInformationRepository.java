@@ -19,8 +19,10 @@
 
 package org.greenbuttonalliance.espi.common.repositories.usage;
 
+import jakarta.persistence.LockModeType;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -41,6 +43,14 @@ public interface ApplicationInformationRepository extends JpaRepository<Applicat
      */
     @Query("SELECT ai FROM ApplicationInformationEntity ai WHERE ai.clientId = :clientId")
     Optional<ApplicationInformationEntity> findByClientId(@Param("clientId") String clientId);
+
+    /**
+     * As {@link #findByClientId}, with the row locked until the transaction ends (#251): two renewals of one client's
+     * registration access token run one after the other.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT ai FROM ApplicationInformationEntity ai WHERE ai.clientId = :clientId")
+    Optional<ApplicationInformationEntity> findWithLockByClientId(@Param("clientId") String clientId);
 
     /**
      * Find application information by data custodian ID.

@@ -55,6 +55,13 @@ public final class ConfiguredSecretGuard {
 	public static final Set<String> PUBLISHED_BACKCHANNEL_SECRETS = Set.of(
 			"change-me-in-production", "dev-only-backchannel-secret-not-for-deployment");
 
+	/**
+	 * {@code espi.field.encryption.key} of the Data Custodian (#251): the committed dev value, 32 random bytes in
+	 * Base64. It encrypts a Third Party's client secret and registration access token at rest.
+	 */
+	public static final Set<String> PUBLISHED_FIELD_ENCRYPTION_KEYS = Set.of(
+			"dH0UOHkfcSqegOlcbkdQjxPgAKFvduVqdoKg6pMr5eQ=");
+
 	private ConfiguredSecretGuard() {
 	}
 

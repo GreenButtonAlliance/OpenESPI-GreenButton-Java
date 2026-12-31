@@ -20,6 +20,7 @@ package org.greenbuttonalliance.espi.datacustodian.config;
 
 import org.greenbuttonalliance.espi.common.scope.ClientAccessTokenScope;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
+import org.greenbuttonalliance.espi.common.scope.RegistrationAccessTokenScope;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
@@ -56,6 +57,11 @@ import java.util.Set;
  * its own {@code client_id}, which Spring Authorization Server sets for {@code client_credentials} tokens only (a
  * customer token's subject is the customer). A client access token scope on any other token grants nothing.</p>
  *
+ * <p>The Third Party's <b>registration access token</b> (scope {@code FB=36_40}: {@link RegistrationAccessTokenScope},
+ * #251) yields {@link #REGISTRATION_ACCESS_TOKEN} only, which opens the Third Party's own ApplicationInformation with
+ * its real secrets. It is recognised the same way, and only when that scope is the token's single scope. On any other
+ * token, or beside any second scope, the scope grants nothing, and the other scopes keep what they grant.</p>
+ *
  * <p>This replaces the contractor's non-ESPI {@code SCOPE_FB_<n>_READ/WRITE_3rd_party} vocabulary,
  * which had no relationship to the scopes the AS actually issues.</p>
  */
@@ -63,6 +69,9 @@ public final class EspiScopeOpaqueTokenIntrospector implements OpaqueTokenIntros
 
 	/** Authority of a Third Party client access token. */
 	public static final String CLIENT_ACCESS_TOKEN = "ESPI_CLIENT_ACCESS_TOKEN";
+
+	/** Authority of a Third Party registration access token. */
+	public static final String REGISTRATION_ACCESS_TOKEN = "ESPI_REGISTRATION_ACCESS_TOKEN";
 
 	private final OpaqueTokenIntrospector delegate;
 
@@ -74,10 +83,17 @@ public final class EspiScopeOpaqueTokenIntrospector implements OpaqueTokenIntros
 	public OAuth2AuthenticatedPrincipal introspect(String token) {
 		OAuth2AuthenticatedPrincipal principal = delegate.introspect(token);
 		Set<GrantedAuthority> authorities = new LinkedHashSet<>();
-		for (String scope : scopesOf(principal)) {
+		Collection<String> scopes = scopesOf(principal);
+		for (String scope : scopes) {
 			if (ClientAccessTokenScope.of(scope).isPresent()) {
 				if (isClientCredentialsToken(principal)) {
 					authorities.add(new SimpleGrantedAuthority(CLIENT_ACCESS_TOKEN));
+				}
+				continue;
+			}
+			if (RegistrationAccessTokenScope.matches(scope)) {
+				if (scopes.size() == 1 && isClientCredentialsToken(principal)) {
+					authorities.add(new SimpleGrantedAuthority(REGISTRATION_ACCESS_TOKEN));
 				}
 				continue;
 			}

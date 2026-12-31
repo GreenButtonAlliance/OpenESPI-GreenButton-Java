@@ -43,6 +43,7 @@ espi:
     name-secret: dev-only-espi-ids-name-secret-not-for-deployment
   datacustodian:
     base-url: http://localhost:8081/DataCustodian
+    id: data_custodian
   authorization-server:
     issuer-uri: http://localhost:8080
     jwk-set-uri: http://localhost:8080/.well-known/jwks.json
@@ -52,3 +53,7 @@ espi:
     client-secret: dev-only-backchannel-secret-not-for-deployment
   handoff:
     signing-key: dev-only-handoff-signing-key-not-for-deployment
+  # Committed dev key (#251): the published value, as in the dev profiles.
+  field:
+    encryption:
+      key: dH0UOHkfcSqegOlcbkdQjxPgAKFvduVqdoKg6pMr5eQ=
