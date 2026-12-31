@@ -47,7 +47,8 @@ public interface NotificationService {
 	 * @param thirdPartyNotificationUri the Third Party endpoint to POST the BatchList to
 	 * @param resourceUris              the resource URLs to include; blank entries are ignored
 	 * @throws IllegalArgumentException if the URI is blank or no usable resource URL is supplied
-	 * @throws RuntimeException         if the POST fails (connection/HTTP error)
+	 * @throws NotificationNotDeliveredException if the address is refused (#456) or does not answer with a 2xx status;
+	 *                                           its message is safe to show
 	 */
 	void notifyBatchList(String thirdPartyNotificationUri, List<String> resourceUris);
 
