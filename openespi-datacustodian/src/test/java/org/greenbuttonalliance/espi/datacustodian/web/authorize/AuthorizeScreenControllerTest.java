@@ -90,7 +90,8 @@ class AuthorizeScreenControllerTest {
 					ApplicationInformationEntity app = new ApplicationInformationEntity();
 					app.setId(UUID.randomUUID());
 					app.setClientId(TP_CLIENT_ID);
-					app.setThirdPartyApplicationDescription("Test Third Party");
+					app.setClientName("Test Third Party");
+					app.setThirdPartyApplicationDescription("Charts your hourly energy use");
 					app.setScope(new HashSet<>(List.of("FB=4_5_10_15_54_58")));
 					return applicationInformationRepository.save(app);
 				});

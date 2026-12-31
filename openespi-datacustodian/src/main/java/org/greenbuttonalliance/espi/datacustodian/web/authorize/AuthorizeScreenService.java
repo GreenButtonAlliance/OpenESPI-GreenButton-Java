@@ -401,9 +401,10 @@ public class AuthorizeScreenService {
 		return fbs;
 	}
 
+	/** {@code client_name} is the name presented to the end user (RFC 7591); the description is not a name. */
 	private String resolveTpDisplayName(ApplicationInformationEntity application) {
-		String desc = application.getThirdPartyApplicationDescription();
-		if (desc != null && !desc.isBlank()) return desc;
+		String name = application.getClientName();
+		if (name != null && !name.isBlank()) return name;
 		return application.getClientId();
 	}
 
