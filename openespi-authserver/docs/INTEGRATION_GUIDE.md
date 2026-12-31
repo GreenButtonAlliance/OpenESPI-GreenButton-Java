@@ -92,13 +92,15 @@ Connect (#134). The ESPI URIs come with it.
 
 Not available (#343). A `tls_client_auth` client needs its certificate subject DN in its settings, which neither
 the admin client API nor RFC 7591 registration takes, so no such client can be created (#332). Clients
-authenticate with `client_secret_basic`, `client_secret_post`, or as public clients with PKCE.
+authenticate with `client_secret_basic` or `client_secret_post`.
 
 ## Client Registration
 
 A Third Party registers itself through RFC 7591 at `/oauth2/register`, with an initial access token the Data
 Custodian operator gives it (#252). An administrator can also create a client through the admin client API. Both
-apply the same rules (#344): grant types `authorization_code`, `client_credentials` and `refresh_token`; at least
+apply the same rules (#344): grant types `authorization_code`, `client_credentials` and `refresh_token`, with
+`refresh_token` required next to `authorization_code`, since a customer grant lasts its term only through its refresh
+token (#434); at least
 one redirect URI for `authorization_code`, an absolute http(s) URI with a host and no fragment, and https where
 `espi.security.require-https-redirect-uris` is set; and only scopes the client could be granted through its own
 grant types. A host name with an underscore is refused, so name a Docker service with `-` (e.g. `third-party`),
@@ -124,7 +126,6 @@ Create the client with `POST /admin/oauth2/clients` and a body like this:
   "authentication_methods": [
     "client_secret_basic"
   ],
-  "require_proof_key": false,
   "require_authorization_consent": true,
   "security_level": "high"
 }

@@ -35,10 +35,9 @@ import java.util.function.Consumer;
  * here, at the authorization request, and again at the code exchange ({@code GrantBackchannelTokenCustomizer}).
  * A {@code client_credentials}-only client never starts a customer grant and is untouched.
  *
- * <p>This policy enforces the rule when a token is issued only. Refusing such clients at registration (RFC 7591
- * self-registration and the admin API, including an admin update that removes {@code refresh_token} from a client
- * already holding customer grants) is #434, by owner decision (2026-12-30); #429 queues no revocation for that update.
- * It is not a gap in this class.</p>
+ * <p>Registration refuses such a client since #434: {@code ClientMetadataValidator} requires {@code refresh_token}
+ * with {@code authorization_code}, for RFC 7591 self-registration and the admin API, and an admin update cannot change
+ * grant types. This class is the backstop for a client stored any other way.</p>
  */
 public final class RefreshTokenRequiredPolicy {
 

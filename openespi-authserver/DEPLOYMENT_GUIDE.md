@@ -321,7 +321,7 @@ Requests outside this policy are rejected with `400 invalid_client_metadata`:
 | Metadata | Allowed |
 |---|---|
 | `scope` | One or more ESPI Third Party scopes (`FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000`, `FB=4_5_15;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000`). `HistoryLength` is in seconds (REQ.21.6.1.2.1): 34128000 is 395 days |
-| `grant_types` | `authorization_code`, optionally `refresh_token` |
+| `grant_types` | `authorization_code` and `refresh_token`, both required and stated explicitly: left out, `grant_types` means `authorization_code` alone (RFC 7591), which is refused (#434) |
 | `response_types` | `code` |
 | `token_endpoint_auth_method` | `client_secret_basic` |
 | `redirect_uris` | Required, at least one; `https` only when `espi.security.require-https-redirect-uris=true` (set in the `prod` and `espi40` profiles; otherwise rejected with `invalid_redirect_uri`) |

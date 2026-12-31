@@ -213,6 +213,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
             "missing scope",
             "client_credentials grant",
             "refresh_token without authorization_code",
+            "authorization_code without refresh_token",
+            "grant_types left out",
             "token response_type",
             "client_secret_post auth method",
             "public client (none)",
@@ -230,6 +232,11 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
                     .replace("\"authorization_code\", \"refresh_token\"", "\"client_credentials\"");
             case "refresh_token without authorization_code" -> registrationJson("x", ESPI_SCOPE)
                     .replace("\"authorization_code\", \"refresh_token\"", "\"refresh_token\"");
+            case "authorization_code without refresh_token" -> registrationJson("x", ESPI_SCOPE)
+                    .replace("\"authorization_code\", \"refresh_token\"", "\"authorization_code\"");
+            // RFC 7591's default is authorization_code alone, which #434 refuses: no grant is added silently
+            case "grant_types left out" -> registrationJson("x", ESPI_SCOPE)
+                    .replace("  \"grant_types\": [\"authorization_code\", \"refresh_token\"],\n", "");
             case "token response_type" -> registrationJson("x", ESPI_SCOPE)
                     .replace("[\"code\"]", "[\"token\"]");
             case "client_secret_post auth method" -> registrationJson("x", ESPI_SCOPE)
@@ -237,7 +244,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
             case "public client (none)" -> registrationJson("x", ESPI_SCOPE)
                     .replace("client_secret_basic", "none");
             case "missing redirect_uris" -> """
-                    {"client_name":"x","scope":"%s"}""".formatted(ESPI_SCOPE);
+                    {"client_name":"x","grant_types":["authorization_code","refresh_token"],"scope":"%s"}"""
+                    .formatted(ESPI_SCOPE);
             default -> throw new IllegalArgumentException(violation);
         };
 

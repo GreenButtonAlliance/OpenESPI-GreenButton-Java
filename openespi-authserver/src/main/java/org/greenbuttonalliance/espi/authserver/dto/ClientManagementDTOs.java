@@ -83,8 +83,7 @@ public class ClientManagementDTOs {
         @JsonProperty("client_description")
         private String clientDescription;
 
-        // client_secret_basic (the default), client_secret_post or none (#332). A client whose only method is
-        // none is public: it gets no secret and always requires PKCE.
+        // client_secret_basic (the default) or client_secret_post (#332); none, a public client, is refused (#434).
         @JsonProperty("authentication_methods")
         private List<String> authenticationMethods;
 
@@ -99,12 +98,6 @@ public class ClientManagementDTOs {
 
         @JsonProperty("scopes")
         private List<String> scopes;
-
-        // false by default, like the seeded and RFC 7591 clients (#274): REQ.21 does not require PKCE, and a
-        // client that sends a code_challenge has it enforced anyway. true refuses requests without one.
-        // Ignored for a public client (authentication methods include "none"): it always requires PKCE.
-        @JsonProperty("require_proof_key")
-        private boolean requireProofKey = false;
 
         @JsonProperty("require_authorization_consent")
         private boolean requireAuthorizationConsent = true;
@@ -174,9 +167,6 @@ public class ClientManagementDTOs {
         public List<String> getScopes() { return scopes; }
         public void setScopes(List<String> scopes) { this.scopes = scopes; }
 
-        public boolean isRequireProofKey() { return requireProofKey; }
-        public void setRequireProofKey(boolean requireProofKey) { this.requireProofKey = requireProofKey; }
-
         public boolean isRequireAuthorizationConsent() { return requireAuthorizationConsent; }
         public void setRequireAuthorizationConsent(boolean requireAuthorizationConsent) { this.requireAuthorizationConsent = requireAuthorizationConsent; }
 
@@ -209,7 +199,7 @@ public class ClientManagementDTOs {
     }
 
     /**
-     * The fields {@code PUT /admin/oauth2/clients/{clientId}} applies. Client settings (PKCE, consent),
+     * The fields {@code PUT /admin/oauth2/clients/{clientId}} applies. Client settings (consent),
      * authentication methods and grant types are not updatable here: a request naming them is refused (#332).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -308,7 +298,7 @@ public class ClientManagementDTOs {
         @JsonProperty("client_id")
         private String clientId;
 
-        // Returned once, on creation; absent for a public client (authentication method none only), which has none.
+        // Returned once, on creation.
         @JsonProperty("client_secret")
         private String clientSecret;
 

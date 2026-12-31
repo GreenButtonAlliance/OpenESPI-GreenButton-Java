@@ -101,7 +101,6 @@ Create a new OAuth2 client with ESPI 4.0 compliance features.
     "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
     "FB=4_5_16;IntervalDuration=900;BlockDuration=daily;HistoryLength=604800"
   ],
-  "require_proof_key": true,
   "require_authorization_consent": true,
   "application_type": "WEB",
   "security_level": "high",
@@ -126,10 +125,9 @@ Create a new OAuth2 client with ESPI 4.0 compliance features.
 }
 ```
 
-`authentication_methods` takes `client_secret_basic` (the default), `client_secret_post` or `none`; any other value
-is refused with 400 `invalid_request`. A client whose only method is `none` is public: the response has no
-`client_secret`, the client always requires PKCE, and it cannot use `client_credentials`. A request naming a field
-not shown above is refused, not ignored (#332).
+`authentication_methods` takes `client_secret_basic` (the default) or `client_secret_post`; any other value,
+including `none`, is refused with 400 `invalid_request`. A request naming a field not shown above is refused, not
+ignored (#332).
 
 The `client_id` is `client_name_prefix` (default `espi_client` when absent or null), `_`, the creation time in
 milliseconds (13 digits), `_` and 8 hex digits. ESPI's `client_id` has at most 64 characters, so the prefix may have
@@ -143,8 +141,9 @@ checked, so a client stored before these rules can still be renamed. A violation
 nothing is saved:
 
 - **grant types:** `authorization_code`, `client_credentials` and `refresh_token` only (default
-  `authorization_code` and `refresh_token`);
-- **authentication methods:** `client_secret_basic`, `client_secret_post` and `none` only, as above;
+  `authorization_code` and `refresh_token`). `authorization_code` requires `refresh_token`: a customer grant lasts its
+  term only through its refresh token (#434);
+- **authentication methods:** `client_secret_basic` and `client_secret_post` only, as above;
 - **redirect URIs:** at least one for an `authorization_code` client. Each one, and each post-logout redirect URI,
   is an absolute `http` or `https` URI with a host and no fragment, and `https` only where
   `espi.security.require-https-redirect-uris` is set (the `prod` and `espi40` profiles, #298). The host is the one
@@ -157,7 +156,7 @@ nothing is saved:
   it could never be given (default scopes: `openid`, `profile` and
   `FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000`).
 
-Registration adds only the Third Party's own limits: `authorization_code` (with `refresh_token` if wanted),
+Registration adds only the Third Party's own limits: exactly `authorization_code` and `refresh_token`,
 `client_secret_basic`, and the ESPI Third Party scopes.
 
 ### 3. Get Client Details
@@ -221,7 +220,7 @@ Update an existing client's configuration.
 }
 ```
 
-These are the only fields an update applies. Client settings (`require_proof_key`, `require_authorization_consent`),
+These are the only fields an update applies. Client settings (`require_authorization_consent`),
 authentication methods and grant types cannot be changed here: a request naming them, or any other field, is
 refused with 400 `invalid_request` (#332).
 

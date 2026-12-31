@@ -96,7 +96,7 @@ graph TB
 - Rate limiting per client and endpoint
 - Comprehensive audit trails
 - Token introspection and revocation
-- PKCE support for public clients
+- PKCE accepted and enforced when a client sends it, never required
 - Data minimization based on granted scopes
 
 ## 🔧 Configuration Examples

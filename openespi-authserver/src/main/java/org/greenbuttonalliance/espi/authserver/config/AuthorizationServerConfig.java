@@ -303,8 +303,8 @@ public class AuthorizationServerConfig {
      * Registration-request validator applying ESPI policy (Spring Security &ge; 7.0.5 hook): the
      * {@link ClientMetadataValidator.Policy#SELF_REGISTRATION} rules of the validator the admin client API uses
      * too (#344, D2). A registrant may only create a confidential ESPI Third Party authorization_code client: one
-     * or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code}, optionally with
-     * {@code refresh_token}; {@code response_types} {@code code}; {@code client_secret_basic}; at least one
+     * or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code} and {@code refresh_token},
+     * both required (#434); {@code response_types} {@code code}; {@code client_secret_basic}; at least one
      * redirect URI, an absolute http or https URI with a host as {@code java.net.URI} parses it (a host name
      * with an underscore is refused) and without a fragment, https only where
      * {@code espi.security.require-https-redirect-uris} is set. A violation is RFC 7591's
@@ -333,7 +333,8 @@ public class AuthorizationServerConfig {
 
     /**
      * A registration request's metadata, with RFC 7591's defaults for what it leaves out: {@code grant_types}
-     * {@code authorization_code}, {@code token_endpoint_auth_method} {@code client_secret_basic}.
+     * {@code authorization_code}, {@code token_endpoint_auth_method} {@code client_secret_basic}. The default grant
+     * type is refused by {@link #espiRegistrationValidator}: a registrant must name {@code refresh_token} (#434).
      */
     static ClientMetadataValidator.ClientMetadata registrationMetadata(OAuth2ClientRegistration registration) {
         List<String> grantTypes = registration.getGrantTypes() == null || registration.getGrantTypes().isEmpty()

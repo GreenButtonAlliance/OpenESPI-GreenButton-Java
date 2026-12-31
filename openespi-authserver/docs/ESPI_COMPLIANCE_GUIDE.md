@@ -184,8 +184,8 @@ server:
 
 #### Client Registration for Certificate Auth
 
-Not yet available. The Client Management API (`POST /admin/oauth2/clients`) accepts only `client_secret_basic`,
-`client_secret_post` and `none` as `authentication_methods`: `tls_client_auth` needs the client's certificate
+Not yet available. The Client Management API (`POST /admin/oauth2/clients`) accepts only `client_secret_basic` and
+`client_secret_post` as `authentication_methods`: `tls_client_auth` needs the client's certificate
 subject DN in its settings, which the API does not take, so a request for it is refused with 400
 `invalid_request` (#332).
 

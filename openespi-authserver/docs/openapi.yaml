@@ -18,8 +18,8 @@ info:
     - **HTTPS with TLS 1.3 only** before any deployment (#298)
     - **Bearer tokens** are opaque. The admin APIs take an administrator's session (password and passkey) or an
       authserver.admin bearer token
-    - **Client authentication**: client_secret_basic, client_secret_post, or none (public clients with PKCE).
-      Certificate (tls_client_auth) clients cannot be created through the admin API
+    - **Client authentication**: client_secret_basic or client_secret_post. Certificate (tls_client_auth) clients
+      cannot be created through the admin API
   version: 1.0.0
   contact:
     name: Green Button Alliance
@@ -125,7 +125,7 @@ paths:
       description: >-
         Register a new OAuth2 client. The client must meet the rules shared with RFC 7591 registration
         (#344): grant types authorization_code, client_credentials and refresh_token only; an authorization_code
-        client needs a redirect URI; redirect URIs are absolute http(s) URIs with a host and no fragment, https
+        client needs refresh_token too (#434) and a redirect URI; redirect URIs are absolute http(s) URIs with a host and no fragment, https
         only where espi.security.require-https-redirect-uris is set (a host name with an underscore is refused,
         so name a Docker service with '-', not '_'); every scope must be one the client could be
         granted through its own grant types (an administrative scope for client_credentials, a customer scope for
@@ -553,7 +553,7 @@ components:
           type: array
           items:
             type: string
-            enum: [client_secret_basic, client_secret_post, none]
+            enum: [client_secret_basic, client_secret_post]
         grant_types:
           type: array
           items:
@@ -689,11 +689,10 @@ components:
         authentication_methods:
           type: array
           description: >-
-            How the client authenticates at the token endpoint. A client whose only method is none is public:
-            it gets no client_secret, always requires PKCE (RFC 9700 2.1.1) and cannot use client_credentials.
+            How the client authenticates at the token endpoint, always with its client_secret (#434).
           items:
             type: string
-            enum: [client_secret_basic, client_secret_post, none]
+            enum: [client_secret_basic, client_secret_post]
           default: [client_secret_basic]
         grant_types:
           type: array
@@ -701,6 +700,9 @@ components:
             type: string
             enum: [authorization_code, client_credentials, refresh_token]
           default: [authorization_code, refresh_token]
+          description: >-
+            authorization_code requires refresh_token (#434): a customer grant lasts its term only through its
+            refresh token.
         redirect_uris:
           type: array
           description: >-
@@ -724,13 +726,6 @@ components:
             - openid
             - profile
             - FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000
-        require_proof_key:
-          type: boolean
-          default: false
-          description: >-
-            Refuse authorization requests without a PKCE code_challenge. REQ.21 does not require PKCE; a
-            code_challenge a client sends is enforced either way (#274). Always true for a client with the
-            authentication method none.
         require_authorization_consent:
           type: boolean
           default: true
@@ -778,8 +773,7 @@ components:
         client_secret:
           type: string
           description: >-
-            [PROTECTED] Returned only here, on creation, and stored only encoded. Absent for a public client
-            (authentication method none only).
+            [PROTECTED] Returned only here, on creation, and stored only encoded.
         client_name:
           type: string
         created_at:
@@ -792,8 +786,8 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        The fields an update applies; each one given replaces the client's value. Client settings (PKCE,
-        consent), authentication methods and grant types cannot be changed here.
+        The fields an update applies; each one given replaces the client's value. Client settings
+        (consent), authentication methods and grant types cannot be changed here.
       properties:
         client_name:
           type: string
