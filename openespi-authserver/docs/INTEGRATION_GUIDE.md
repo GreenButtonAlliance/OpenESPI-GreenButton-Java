@@ -92,7 +92,7 @@ Connect (#134). The ESPI URIs come with it.
 
 Not available (#343). A `tls_client_auth` client needs its certificate subject DN in its settings, which neither
 the admin client API nor RFC 7591 registration takes, so no such client can be created (#332). Clients
-authenticate with `client_secret_basic`, `client_secret_post`, or as public clients with PKCE.
+authenticate with `client_secret_basic` or `client_secret_post`.
 
 ## Client Registration
 
@@ -126,7 +126,6 @@ Create the client with `POST /admin/oauth2/clients` and a body like this:
   "authentication_methods": [
     "client_secret_basic"
   ],
-  "require_proof_key": false,
   "require_authorization_consent": true,
   "security_level": "high"
 }

@@ -46,8 +46,8 @@ import java.util.TreeSet;
  *   <li><b>grant types</b>: {@code authorization_code}, {@code client_credentials} and {@code refresh_token} only,
  *       and {@code authorization_code} only together with {@code refresh_token}, since a customer grant lasts its
  *       term only through its refresh token (#434);</li>
- *   <li><b>authentication methods</b>: {@code client_secret_basic}, {@code client_secret_post} and {@code none} only,
- *       and a public client ({@code none} only) cannot use {@code client_credentials};</li>
+ *   <li><b>authentication methods</b>: {@code client_secret_basic} and {@code client_secret_post} only; a public
+ *       client ({@code none}) is refused (#434);</li>
  *   <li><b>redirect URIs</b>: at least one for {@code authorization_code}; each an absolute {@code http} or
  *       {@code https} URI with a host and no fragment, and {@code https} only when
  *       {@code espi.security.require-https-redirect-uris} is true (the {@code prod} and {@code espi40} profiles,
@@ -97,12 +97,12 @@ public class ClientMetadataValidator {
 
 	/**
 	 * The authentication methods any client may have (#332): {@code tls_client_auth} needs a certificate subject DN,
-	 * and {@code client_secret_jwt} / {@code private_key_jwt} a JWK Set, which no registration sets.
+	 * and {@code client_secret_jwt} / {@code private_key_jwt} a JWK Set, which no registration sets. {@code none} is
+	 * not one (#434): ESPI has no public clients (REQ.21 v4.1); #447 tracks them.
 	 */
 	public static final Set<String> AUTHENTICATION_METHODS = Set.of(
 			ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue(),
-			ClientAuthenticationMethod.CLIENT_SECRET_POST.getValue(),
-			ClientAuthenticationMethod.NONE.getValue());
+			ClientAuthenticationMethod.CLIENT_SECRET_POST.getValue());
 
 	/** A client's metadata as both ways of registering describe it. Null lists are empty. */
 	public record ClientMetadata(List<String> grantTypes, List<String> authenticationMethods,
@@ -184,12 +184,6 @@ public class ClientMetadataValidator {
 				throw metadataError("Unsupported authentication_methods value: " + printable(method) + " (supported: "
 						+ String.join(", ", new TreeSet<>(AUTHENTICATION_METHODS)) + ")");
 			}
-		}
-		boolean publicOnly = !metadata.authenticationMethods().isEmpty() && metadata.authenticationMethods().stream()
-				.allMatch(ClientAuthenticationMethod.NONE.getValue()::equals);
-		if (publicOnly && metadata.grantTypes().contains(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue())) {
-			throw metadataError(
-					"A public client (authentication method none only) cannot use the client_credentials grant");
 		}
 
 		validateRedirectUris(metadata);

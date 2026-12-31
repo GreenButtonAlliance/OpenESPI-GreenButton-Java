@@ -41,7 +41,6 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -74,7 +73,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * #332: the client-management API accepts only the authentication methods a client created through it can use,
- * gives a public client no secret, and refuses fields it does not have, or values it would not apply, instead of
+ * refuses a public client (#434), and refuses fields it does not have, or values it would not apply, instead of
  * dropping them.
  */
 @DisplayName("OAuth2ClientManagementController (#332)")
@@ -158,26 +157,29 @@ class OAuth2ClientManagementControllerTest {
 	}
 
 	@Test
-	@DisplayName("a public client (authentication method none only) gets no secret and requires PKCE")
-	void publicClientGetsNoSecret() throws Exception {
+	@DisplayName("#434: a public client (authentication method none) is refused: ESPI has none")
+	void publicClientIsRefused() throws Exception {
 		assertThat(create("""
 				{"client_name":"Public TP","authentication_methods":["none"],
 				 "redirect_uris":["https://tp.example/cb"]}
-				""")).returns(201, Result::status)
-				.extracting(Result::body, STRING).contains("\"client_id\"").doesNotContain("client_secret");
-		assertThat(saved()).satisfies(c -> assertThat(c.getClientSecret()).isNull())
-				.satisfies(c -> assertThat(c.getClientAuthenticationMethods())
-						.containsExactly(ClientAuthenticationMethod.NONE))
-				.extracting(RegisteredClient::getClientSettings).extracting(ClientSettings::isRequireProofKey)
-				.isEqualTo(true);
-		verify(passwordEncoder, never()).encode(anyString());
-		// token_endpoint_auth_method, the 4th value of espi_application_info's INSERT, records the public client's none
-		verify(jdbcTemplate).update(contains("INSERT INTO espi_application_info"), any(), any(), any(), eq("none"),
-				any(), any(), any(), any(), any(), any());
+				""")).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("invalid_request").contains("none");
+		verify(clients, never()).save(any());
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"true", "false"})
+	@DisplayName("#434: create refuses require_proof_key: ESPI does not require PKCE")
+	void createRefusesRequireProofKey(String value) throws Exception {
+		assertThat(create("""
+				{"client_name":"TP","redirect_uris":["https://tp.example/cb"],"require_proof_key":%s}
+				""".formatted(value))).returns(400, Result::status)
+				.extracting(Result::body, STRING).contains("require_proof_key");
+		verify(clients, never()).save(any());
 	}
 
 	@Test
-	@DisplayName("a confidential client gets a secret, returned once and stored encoded")
+	@DisplayName("a client gets a secret, returned once and stored encoded, and need not send PKCE (#434)")
 	void confidentialClientGetsASecret() throws Exception {
 		assertThat(create("""
 				{"client_name":"Confidential TP","authentication_methods":["client_secret_post"],
@@ -185,13 +187,14 @@ class OAuth2ClientManagementControllerTest {
 				""")).returns(201, Result::status)
 				.extracting(Result::body, STRING).contains("\"client_secret\"");
 		assertThat(saved()).satisfies(c -> assertThat(c.getClientSecret()).startsWith("{encoded}"))
+				.satisfies(c -> assertThat(c.getClientSettings().isRequireProofKey()).isFalse())
 				.extracting(RegisteredClient::getClientAuthenticationMethods, collection(ClientAuthenticationMethod.class))
 				.containsExactly(ClientAuthenticationMethod.CLIENT_SECRET_POST);
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {"client_secret_basik", "tls_client_auth", "self_signed_tls_client_auth",
-			"private_key_jwt", "client_secret_jwt", ""})
+			"private_key_jwt", "client_secret_jwt", "none", ""})
 	@DisplayName("an authentication method a client created here cannot use is refused, and nothing is saved")
 	void unsupportedAuthenticationMethodIsRefused(String method) throws Exception {
 		assertThat(create("""
@@ -201,24 +204,13 @@ class OAuth2ClientManagementControllerTest {
 		verify(clients, never()).save(any());
 	}
 
-	@Test
-	@DisplayName("a public client cannot have the client_credentials grant: it has nothing to authenticate with")
-	void publicClientCannotUseClientCredentials() throws Exception {
-		assertThat(create("""
-				{"client_name":"TP","authentication_methods":["none"],"grant_types":["client_credentials"]}
-				""")).returns(400, Result::status)
-				.extracting(Result::body, STRING).contains("client_credentials");
-		verify(clients, never()).save(any());
-	}
-
 	@ParameterizedTest(name = "{0}")
 	@CsvSource(delimiter = '|', value = {
-			"none, client_secret_basic        | client_secret_basic",
-			"client_secret_post, none         | client_secret_post",
 			"client_secret_post, client_secret_basic | client_secret_basic",
-			"none                             | none"})
-	@DisplayName("#332 review: the recorded token_endpoint_auth_method is the secret method when the client has one")
-	void recordedAuthenticationMethodPrefersTheSecretMethod(String methods, String expected) {
+			"client_secret_basic, client_secret_post | client_secret_basic",
+			"client_secret_post                      | client_secret_post"})
+	@DisplayName("#332 review: the recorded token_endpoint_auth_method is the client's first method in name order")
+	void recordedAuthenticationMethodIsTheFirstInNameOrder(String methods, String expected) {
 		RegisteredClient.Builder builder = RegisteredClient.withId("id").clientId("c")
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).redirectUri("https://tp.example/cb");
 		Arrays.stream(methods.split(",")).map(String::trim)

@@ -341,30 +341,6 @@ public class OAuth2ClientManagementController {
         }
     }
 
-    /**
-     * Whether a new client must send PKCE. A confidential client may (#274: accepted, not required),
-     * but a public client ({@code none} authentication) always must: RFC 9700 section 2.1.1, and Spring
-     * Authorization Server authenticates a public client at the token endpoint only by its code_verifier.
-     * A client whose methods include {@code none} next to a secret method counts as public: PKCE is a
-     * per-client setting, and such a client may authenticate as public, so it must always send PKCE.
-     */
-    static boolean requiresProofKey(CreateClientRequest request) {
-        List<String> methods = request.getAuthenticationMethods();
-        boolean publicClient = methods != null
-                && methods.contains(ClientAuthenticationMethod.NONE.getValue());
-        return publicClient || request.isRequireProofKey();
-    }
-
-    /**
-     * Whether a new client is public only: its sole authentication method is {@code none} (#332). It gets no
-     * secret, since it could never use one. A client with {@code none} next to a secret method still gets one.
-     */
-    static boolean isPublicOnly(CreateClientRequest request) {
-        List<String> methods = request.getAuthenticationMethods();
-        return methods != null && !methods.isEmpty()
-                && methods.stream().allMatch(ClientAuthenticationMethod.NONE.getValue()::equals);
-    }
-
     /** A 400 {@code invalid_request} with a message that quotes no request value. */
     private static ResponseEntity<ErrorResponse> badRequest(String message) {
         return ResponseEntity.badRequest().body(new ErrorResponse("invalid_request", message));
@@ -474,18 +450,16 @@ public class OAuth2ClientManagementController {
             // Validate ESPI compliance
             validateEspiCompliance(request);
 
-            // Generate client credentials: no secret for a public client (#332)
+            // Generate client credentials: every client has a secret (#434)
             String clientId = generateClientId(request.getClientNamePrefix());
-            String clientSecret = isPublicOnly(request) ? null : generateClientSecret();
+            String clientSecret = generateClientSecret();
 
             // Build RegisteredClient
             RegisteredClient.Builder clientBuilder = RegisteredClient.withId(UUID.randomUUID().toString())
                     .clientId(clientId)
+                    .clientSecret(passwordEncoder.encode(clientSecret))
                     .clientName(request.getClientName())
                     .clientIdIssuedAt(Instant.now());
-            if (clientSecret != null) {
-                clientBuilder.clientSecret(passwordEncoder.encode(clientSecret));
-            }
 
             // Configure authentication methods
             if (request.getAuthenticationMethods() != null && !request.getAuthenticationMethods().isEmpty()) {
@@ -528,9 +502,10 @@ public class OAuth2ClientManagementController {
                 DEFAULT_SCOPES.forEach(clientBuilder::scope);
             }
 
-            // Configure client settings
+            // Configure client settings. PKCE is accepted, never required (#274, #434): REQ.21 does not mention it.
+            // Spring Security 7 requires it unless this is false.
             ClientSettings.Builder clientSettingsBuilder = ClientSettings.builder()
-                    .requireProofKey(requiresProofKey(request))
+                    .requireProofKey(false)
                     .requireAuthorizationConsent(request.isRequireAuthorizationConsent());
             clientBuilder.clientSettings(clientSettingsBuilder.build());
 
@@ -941,16 +916,15 @@ public class OAuth2ClientManagementController {
 
     /**
      * The method recorded in {@code espi_application_info.token_endpoint_auth_method} (#332 review): the client's
-     * secret method when it has one (the first in name order if several), otherwise {@code none}. The methods are
-     * an unordered set, so taking whichever comes first could record {@code none} for a client that has a secret.
+     * first in name order. The methods are an unordered set, so the order makes the recorded one predictable. A
+     * {@link RegisteredClient} always has at least one.
      */
     static String recordedAuthenticationMethod(RegisteredClient client) {
         return client.getClientAuthenticationMethods().stream()
                 .map(ClientAuthenticationMethod::getValue)
-                .filter(method -> !ClientAuthenticationMethod.NONE.getValue().equals(method))
                 .sorted()
                 .findFirst()
-                .orElse(ClientAuthenticationMethod.NONE.getValue());
+                .orElseThrow();
     }
 
     /**

@@ -180,7 +180,6 @@ class AdminEndpointAuthorizationIntegrationTest extends AbstractAuthserverIntegr
 										{"client_name":"ghsa-mh65 attacker client",
 										 "grant_types":["client_credentials"],
 										 "scopes":["DataCustodian_Admin_Access"],
-										 "require_proof_key":false,
 										 "require_authorization_consent":false}
 										""")),
 				// CertificateManagementController (/api/v1/certificates)

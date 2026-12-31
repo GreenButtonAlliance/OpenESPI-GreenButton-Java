@@ -26,7 +26,7 @@ https://authorization.greenbuttonalliance.org
 ### API Authentication Methods
 
 1. **Bearer Token**: For API endpoints (opaque tokens; the admin APIs also take an administrator's session with password and passkey)
-2. **Basic Authentication**: For client credentials (`client_secret_basic`; `client_secret_post` and public clients with PKCE are also supported)
+2. **Basic Authentication**: For client credentials (`client_secret_basic`; `client_secret_post` is also supported)
 3. **Certificate-based** (`tls_client_auth`): not available through the admin client API, which cannot set a client's certificate subject DN (#332)
 
 ### Required Headers
@@ -77,7 +77,7 @@ The client API moved from `/api/v1/oauth2/clients` to `/admin/oauth2/clients`, a
 - `redirect_uri`: Callback URI
 - `scope`: Requested scopes (space-separated)
 - `state`: CSRF protection parameter
-- `code_challenge`: PKCE code challenge (optional but recommended)
+- `code_challenge`: PKCE code challenge (optional: ESPI does not require PKCE; enforced when sent)
 - `code_challenge_method`: `S256` for PKCE
 
 **Example**:
@@ -245,7 +245,6 @@ with no body.
 #### Client Authentication
 - **client_secret_basic**: HTTP Basic authentication
 - **client_secret_post**: Form parameters
-- **none**: a public client, authenticated by its PKCE `code_verifier` only
 
 `tls_client_auth` (certificate-based) cannot be set through the Client Management API: it needs the client's
 certificate subject DN, which the API does not take (#332).

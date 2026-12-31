@@ -271,22 +271,13 @@ class ClientMetadataValidatorTest {
 	}
 
 	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = {"tls_client_auth", "private_key_jwt", "client_secret_jwt", "client_secret_basik"})
-	@DisplayName("#332: only client_secret_basic, client_secret_post and none are authentication methods")
+	@ValueSource(strings = {"tls_client_auth", "private_key_jwt", "client_secret_jwt", "client_secret_basik", "none"})
+	@DisplayName("#332, #434: only client_secret_basic and client_secret_post are authentication methods")
 	void unknownAuthenticationMethodIsRefused(String method) {
 		ClientMetadata metadata = new ClientMetadata(List.of("client_credentials"), List.of(method), List.of(),
 				List.of(), List.of("FB=34_35"), List.of());
 		refused(() -> anyScheme.validate(metadata, Policy.ADMINISTRATOR), ClientMetadataValidator.INVALID_CLIENT_METADATA,
 				"authentication_methods");
-	}
-
-	@Test
-	@DisplayName("a public client (none only) cannot use client_credentials")
-	void publicClientCannotUseClientCredentials() {
-		ClientMetadata metadata = new ClientMetadata(List.of("client_credentials"), List.of("none"), List.of(),
-				List.of(), List.of("FB=34_35"), List.of());
-		refused(() -> anyScheme.validate(metadata, Policy.ADMINISTRATOR), ClientMetadataValidator.INVALID_CLIENT_METADATA,
-				"public client");
 	}
 
 	@Test
