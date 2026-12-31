@@ -132,7 +132,7 @@ public class ApplicationRegistrationService {
 	 *                                  nothing is changed
 	 */
 	public ApplicationInformationResponse replaceToken(RegistrationTokenRequest request) {
-		// Compared again here: MySQL's default collation also finds a client_id that differs only in case
+		// Compared again here, in case the column's collation ignores case (MySQL's default; the V2 script changes it)
 		ApplicationInformationEntity application = applicationInformationRepository
 				.findWithLockByClientId(request.clientId())
 				.filter(found -> request.clientId().equals(found.getClientId()))

@@ -25,7 +25,9 @@ import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepos
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.scope.RegistrationAccessTokenScope;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.data.domain.Pageable;
 
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -102,6 +104,42 @@ public final class RegistrationScenario {
 						.returns(longest, ApplicationInformationEntity::getThirdPartyApplicationDescription)
 						.returns(Set.of(longest), a -> Set.copyOf(a.getScope()))
 						.returns(Set.of(longest), a -> Set.copyOf(a.getContacts())));
+	}
+
+	/**
+	 * A {@code client_id} is compared exactly, as in Java: one that differs only in case is another client, found by no
+	 * lookup, its Authorizations included, and it can be recorded beside the first; a trailing space counts too.
+	 */
+	public static void verifyClientIdIsCaseSensitive(ApplicationInformationRepository applications,
+													 AuthorizationRepository authorizations,
+													 TestEntityManager entityManager) {
+		String lower = "case-" + UUID.randomUUID();
+		String upper = lower.toUpperCase(Locale.ROOT);
+		ApplicationInformationEntity first = TestDataBuilders.createValidApplicationInformation();
+		first.setClientId(lower);
+		UUID ofFirst = authorization(authorizations, applications.save(first), null, SCOPE,
+				AuthorizationEntity.STATUS_ACTIVE);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(applications.existsByClientId(upper)).isFalse();
+		assertThat(applications.findByClientId(upper)).isEmpty();
+		assertThat(applications.findByClientId(lower + " ")).isEmpty();
+		assertThat(applications.findWithLockByClientId(upper)).isEmpty();
+		assertThat(authorizations.findAllByApplicationClientId(upper, Pageable.unpaged())).isEmpty();
+		assertThat(authorizations.findAllByApplicationClientId(lower, Pageable.unpaged()))
+				.extracting(AuthorizationEntity::getId).containsExactly(ofFirst);
+
+		ApplicationInformationEntity second = TestDataBuilders.createValidApplicationInformation();
+		second.setClientId(upper);
+		applications.save(second);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(applications.findByClientId(lower)).get()
+				.returns(first.getId(), ApplicationInformationEntity::getId);
+		assertThat(applications.findByClientId(upper)).get()
+				.returns(second.getId(), ApplicationInformationEntity::getId);
 	}
 
 	/**

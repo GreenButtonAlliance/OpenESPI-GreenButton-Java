@@ -84,6 +84,13 @@ class SubscriptionMySQLIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("Should treat a client_id that differs only in case as another client (#251)")
+    void shouldCompareClientIdsCaseSensitively() {
+        RegistrationScenario.verifyClientIdIsCaseSensitive(applicationInformationRepository, authorizationRepository,
+                entityManager);
+    }
+
+    @Test
     @DisplayName("Should store the longest ApplicationInformation values espi.xsd allows (#251)")
     void shouldStoreTheLongestApplicationInformationValues() {
         RegistrationScenario.verifySchemaLengthsFit(applicationInformationRepository, entityManager);

@@ -441,7 +441,7 @@ class ApplicationRegistrationServiceTest {
 					.isThrownBy(() -> replaceToken(RegistrationRequests.token()));
 		}
 
-		/** As MySQL answers, whose default collation compares client_ids ignoring case. */
+		/** As a database answers whose collation ignores case: MySQL's default, which the V2 script changes. */
 		@Test
 		@DisplayName("a row found for a client_id in another case is not that client's: refused, nothing changed")
 		void aClientIdInAnotherCaseIsUnknown() {

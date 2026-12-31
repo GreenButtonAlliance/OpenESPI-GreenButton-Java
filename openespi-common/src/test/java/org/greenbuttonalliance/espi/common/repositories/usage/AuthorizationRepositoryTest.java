@@ -703,6 +703,13 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
         }
 
         @Test
+        @DisplayName("Should treat a client_id that differs only in case as another client")
+        void shouldCompareClientIdsCaseSensitively() {
+            RegistrationScenario.verifyClientIdIsCaseSensitive(applicationInformationRepository,
+                    authorizationRepository, entityManager);
+        }
+
+        @Test
         @DisplayName("Should store the longest values espi.xsd allows")
         void shouldStoreTheLongestValuesTheSchemaAllows() {
             RegistrationScenario.verifySchemaLengthsFit(applicationInformationRepository, entityManager);
