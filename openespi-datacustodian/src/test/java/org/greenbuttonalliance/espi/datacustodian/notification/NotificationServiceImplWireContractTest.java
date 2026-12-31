@@ -16,7 +16,7 @@
  *
  */
 
-package org.greenbuttonalliance.espi.common.service.impl;
+package org.greenbuttonalliance.espi.datacustodian.notification;
 
 import com.sun.net.httpserver.HttpServer;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;

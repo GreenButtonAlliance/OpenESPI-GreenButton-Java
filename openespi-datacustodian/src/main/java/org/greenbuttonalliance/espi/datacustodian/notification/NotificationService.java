@@ -17,7 +17,7 @@
  *
  */
 
-package org.greenbuttonalliance.espi.common.service;
+package org.greenbuttonalliance.espi.datacustodian.notification;
 
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
