@@ -86,10 +86,31 @@ public class ApplicationInformationExportServiceTest {
         return app;
     }
 
+    private static final String RESOURCE_BASE = "https://dc.example.com/DataCustodian/espi/1_1/resource";
+
+    private static String selfHref(ApplicationInformationEntity app) {
+        return RESOURCE_BASE + "/ApplicationInformation/" + app.getId();
+    }
+
     private String export(ApplicationInformationEntity app, boolean maskSecrets) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        service.export(app, maskSecrets, out);
+        service.export(selfHref(app), app, maskSecrets, out);
         return out.toString(StandardCharsets.UTF_8);
+    }
+
+    private static List<String> linkHrefs(String xml, String rel) {
+        Matcher matcher = Pattern.compile("<(?:atom:)?link\\b[^>]*>").matcher(xml);
+        List<String> hrefs = new java.util.ArrayList<>();
+        while (matcher.find()) {
+            String link = matcher.group();
+            if (link.contains("rel=\"" + rel + "\"")) {
+                Matcher href = Pattern.compile("href=\"([^\"]*)\"").matcher(link);
+                if (href.find()) {
+                    hrefs.add(href.group(1));
+                }
+            }
+        }
+        return hrefs;
     }
 
     private static List<String> valuesOf(String xml, String element) {
@@ -106,29 +127,46 @@ public class ApplicationInformationExportServiceTest {
     void exportedEntryIsSchemaValidWithRepeatedValues() {
         String xml = export(application("secret", "registration-token"), false);
 
-        assertThat(EspiXmlSchemaValidator.instance().validate(xml).issues()).isEmpty();
-        assertThat(valuesOf(xml, "redirect_uri")).containsExactly("https://tp.example.com/a", "https://tp.example.com/b");
-        assertThat(valuesOf(xml, "contacts")).containsExactly("admin@example.com", "support@example.com");
-        assertThat(valuesOf(xml, "grant_types"))
-                .containsExactly("authorization_code", "client_credentials", "refresh_token");
-        assertThat(valuesOf(xml, "scope")).containsExactly("FB=34_35", "FB=36_40");
-        assertThat(valuesOf(xml, "response_types")).containsExactly("code");
+        assertThat(xml)
+                .satisfies(x -> assertThat(EspiXmlSchemaValidator.instance().validate(x).issues()).isEmpty())
+                .satisfies(x -> assertThat(valuesOf(x, "redirect_uri"))
+                        .containsExactly("https://tp.example.com/a", "https://tp.example.com/b"))
+                .satisfies(x -> assertThat(valuesOf(x, "contacts"))
+                        .containsExactly("admin@example.com", "support@example.com"))
+                .satisfies(x -> assertThat(valuesOf(x, "grant_types"))
+                        .containsExactly("authorization_code", "client_credentials", "refresh_token"))
+                .satisfies(x -> assertThat(valuesOf(x, "scope")).containsExactly("FB=34_35", "FB=36_40"))
+                .satisfies(x -> assertThat(valuesOf(x, "response_types")).containsExactly("code"));
+    }
+
+    @Test
+    @DisplayName("The entry's self and up links are the absolute ones the caller passed")
+    void entryCarriesTheAbsoluteSelfAndUpLinks() {
+        ApplicationInformationEntity app = application("secret", "registration-token");
+
+        String xml = export(app, false);
+
+        assertThat(xml)
+                .satisfies(x -> assertThat(linkHrefs(x, "self")).containsExactly(selfHref(app)))
+                .satisfies(x -> assertThat(linkHrefs(x, "up")).containsExactly(RESOURCE_BASE + "/ApplicationInformation"));
     }
 
     @Test
     @DisplayName("A masked export hides both secrets and leaves the entity unchanged")
     void maskedExportHidesBothSecrets() {
-        ApplicationInformationEntity app = application("secret", "registration-token");
+        ApplicationInformationEntity app = application("client-secret-9f3a7c", "registration-token");
 
         String xml = export(app, true);
 
-        assertThat(EspiXmlSchemaValidator.instance().validate(xml).issues()).isEmpty();
-        assertThat(valuesOf(xml, "client_secret")).containsExactly("[PROTECTED]");
-        assertThat(valuesOf(xml, "registration_access_token")).containsExactly("[PROTECTED]");
-        assertThat(xml).doesNotContain("registration-token");
+        assertThat(xml)
+                .satisfies(x -> assertThat(EspiXmlSchemaValidator.instance().validate(x).issues()).isEmpty())
+                .satisfies(x -> assertThat(valuesOf(x, "client_secret")).containsExactly("[PROTECTED]"))
+                .satisfies(x -> assertThat(valuesOf(x, "registration_access_token")).containsExactly("[PROTECTED]"))
+                .doesNotContain("client-secret-9f3a7c")
+                .doesNotContain("registration-token");
         assertThat(app).extracting(ApplicationInformationEntity::getClientSecret,
                 ApplicationInformationEntity::getRegistrationAccessToken)
-                .containsExactly("secret", "registration-token");
+                .containsExactly("client-secret-9f3a7c", "registration-token");
     }
 
     @Test
@@ -138,9 +176,12 @@ public class ApplicationInformationExportServiceTest {
 
         String xml = export(app, true);
 
-        assertThat(EspiXmlSchemaValidator.instance().validate(xml).issues()).isEmpty();
-        assertThat(valuesOf(xml, "client_secret")).containsExactly(ApplicationInformationDto.PROTECTED);
-        assertThat(valuesOf(xml, "registration_access_token")).containsExactly(ApplicationInformationDto.PROTECTED);
+        assertThat(xml)
+                .satisfies(x -> assertThat(EspiXmlSchemaValidator.instance().validate(x).issues()).isEmpty())
+                .satisfies(x -> assertThat(valuesOf(x, "client_secret"))
+                        .containsExactly(ApplicationInformationDto.PROTECTED))
+                .satisfies(x -> assertThat(valuesOf(x, "registration_access_token"))
+                        .containsExactly(ApplicationInformationDto.PROTECTED));
         assertThat(app).extracting(ApplicationInformationEntity::getClientSecret,
                 ApplicationInformationEntity::getRegistrationAccessToken).containsOnlyNulls();
     }

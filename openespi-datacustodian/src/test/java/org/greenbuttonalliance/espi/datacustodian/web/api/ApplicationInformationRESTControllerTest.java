@@ -110,7 +110,10 @@ public class ApplicationInformationRESTControllerTest extends AbstractController
                     .andExpect(status().isOk())
                     .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_ATOM_XML));
 
-            verify(applicationInformationService).export(any(ApplicationInformationEntity.class), eq(false), any());
+            // the entry's self link is the absolute request URL
+            verify(applicationInformationService).export(
+                    eq("http://localhost/espi/1_1/resource/ApplicationInformation/" + id),
+                    any(ApplicationInformationEntity.class), eq(false), any());
         }
 
         @Test

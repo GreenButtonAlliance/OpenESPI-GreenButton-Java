@@ -104,12 +104,12 @@ public class ApplicationInformationServiceImpl implements
 	}
 
 	@Override
-	public void export(ApplicationInformationEntity entity, boolean maskSecrets, OutputStream outputStream) {
-		String selfHref = entity.getSelfLink() != null && entity.getSelfLink().getHref() != null
-				&& !entity.getSelfLink().getHref().isBlank()
-						? entity.getSelfLink().getHref()
-						: "/espi/1_1/resource/ApplicationInformation/" + entity.getId();
-		String upHref = selfHref.substring(0, selfHref.lastIndexOf('/'));
+	public void export(String selfHref, ApplicationInformationEntity entity, boolean maskSecrets,
+			OutputStream outputStream) {
+		Assert.hasText(selfHref, "selfHref is required");
+		int lastSlash = selfHref.lastIndexOf('/');
+		Assert.isTrue(lastSlash > 0, "selfHref must be an absolute URL");
+		String upHref = selfHref.substring(0, lastSlash);
 		applicationInformationExportService.exportDto(
 				applicationInformationExportService.buildEntry(new BaseExportService.FeedEntry(entity,
 						toDto(entity, maskSecrets), selfHref, upHref, List.of())),

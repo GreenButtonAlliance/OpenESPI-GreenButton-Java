@@ -152,7 +152,7 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
             mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appA.getId()).with(tpAdmin(TP_A)))
                     .andExpect(status().isOk());
 
-            verify(applicationInformationService, never()).export(eq(appB), anyBoolean(), any());
+            verify(applicationInformationService, never()).export(anyString(), eq(appB), anyBoolean(), any());
         }
     }
 

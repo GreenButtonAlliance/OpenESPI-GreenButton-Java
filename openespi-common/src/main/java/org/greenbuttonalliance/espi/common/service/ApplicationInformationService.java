@@ -67,10 +67,12 @@ public interface ApplicationInformationService {
 	/**
 	 * Exports the entity as an Atom entry.
 	 *
+	 * @param selfHref absolute URL of the entry (its self link); the up link is the same without its last segment
 	 * @param maskSecrets write {@link ApplicationInformationDto#PROTECTED} for client_secret and
 	 *            registration_access_token; the entity is never changed
 	 */
-	void export(ApplicationInformationEntity entity, boolean maskSecrets, OutputStream outputStream);
+	void export(String selfHref, ApplicationInformationEntity entity, boolean maskSecrets,
+			OutputStream outputStream);
 
 	ApplicationInformationEntity fromDto(ApplicationInformationDto dto);
 }
