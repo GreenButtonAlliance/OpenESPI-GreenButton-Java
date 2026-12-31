@@ -133,6 +133,19 @@ public interface AuthorizationRepository extends JpaRepository<AuthorizationEnti
 			+ " AND a.retailCustomer IS NOT NULL")
 	int activatePendingCustomerGrant(@Param("correlationId") String correlationId);
 
+	/**
+	 * Ends a customer grant (#429): the AS revoked or removed it. One statement that writes only {@code status}, from
+	 * ACTIVE or PENDING, so the grant's term and expiry are never touched and a grant already ended stays as it was.
+	 *
+	 * @return 1 when an ACTIVE or PENDING customer grant became REVOKED, else 0 (unknown, a client Authorization, or
+	 *         already REVOKED or EXPIRED)
+	 */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("UPDATE AuthorizationEntity a SET a.status = '" + AuthorizationEntity.STATUS_REVOKED + "'"
+			+ " WHERE a.correlationId = :correlationId AND a.status IN ('" + AuthorizationEntity.STATUS_ACTIVE
+			+ "', '" + AuthorizationEntity.STATUS_PENDING + "') AND a.retailCustomer IS NOT NULL")
+	int revokeCustomerGrant(@Param("correlationId") String correlationId);
+
 	@Query("SELECT a FROM AuthorizationEntity a WHERE a.scope = :scope AND a.retailCustomer.id = :retailCustomerId")
 	Optional<AuthorizationEntity> findByScope(@Param("scope") String scope, @Param("retailCustomerId") UUID retailCustomerId);
 

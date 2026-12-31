@@ -23,9 +23,6 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
-import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -338,15 +335,32 @@ class DataCustodianBackchannelClientTest {
 		server.verify();
 	}
 
+	/** The Data Custodian's own fixed 404 body (the only 404 that means the grant ended). */
+	private static final String DC_NOT_FOUND_BODY =
+			"{\"error\":\"not_found\",\"error_description\":\"The request cannot be processed\"}";
+
 	@Test
-	@DisplayName("token-refreshed: a 404 means the grant has ended at the DC (isGrantEnded)")
+	@DisplayName("token-refreshed: the DC's own 404 means the grant has ended at the DC (isGrantEnded)")
 	void tokenRefreshedNotFoundIsGrantEnded() {
+		server.expect(requestTo(TOKEN_REFRESHED_URL))
+				.andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON)
+						.body(DC_NOT_FOUND_BODY));
+
+		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isTrue())
+				.hasMessageContaining("404");
+	}
+
+	@Test
+	@DisplayName("token-refreshed: a plain 404 (a proxy or a wrong path) is a failure, not an ended grant")
+	void tokenRefreshedPlainNotFoundIsNotGrantEnded() {
 		server.expect(requestTo(TOKEN_REFRESHED_URL))
 				.andRespond(withStatus(HttpStatus.NOT_FOUND));
 
 		assertThatThrownBy(() -> client.tokenRefreshed(tokenRefreshedRequest()))
 				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
-						e -> assertThat(e.isGrantEnded()).isTrue())
+						e -> assertThat(e.isGrantEnded()).isFalse())
 				.hasMessageContaining("404");
 	}
 
@@ -432,7 +446,8 @@ class DataCustodianBackchannelClientTest {
 	@Test
 	@DisplayName("token-issued: a 404 is grant-ended; 500 and a 2xx other than 204 are failures")
 	void tokenIssuedFailures() {
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body(DC_NOT_FOUND_BODY));
 		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
 		server.expect(requestTo(TOKEN_ISSUED_URL))
 				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
@@ -453,41 +468,97 @@ class DataCustodianBackchannelClientTest {
 		server.verify();
 	}
 
+	// --- POST /internal/backchannel/v1/authorizations/revoked (#429) ------------------------------------------------
+
+	private static final String REVOKED_URL = "http://dc.example/internal/backchannel/v1/authorizations/revoked";
+
+	private static GrantRevokedBackchannelRequest revokedRequest() {
+		return new GrantRevokedBackchannelRequest("corr-7f3a1c20");
+	}
+
 	@Test
-	@DisplayName("token-issued: only a 4xx or a connection never made is not applied; 5xx, unexpected 2xx and a timeout or reset after sending are unknown")
-	void tokenIssuedNotAppliedOnlyWhenCertain() {
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
-			throw new ConnectException("Connection refused");
-		});
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
-			throw new UnknownHostException("dc.example");
-		});
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
-		server.expect(requestTo(TOKEN_ISSUED_URL))
+	@DisplayName("revoked: posts exactly the pinned request JSON and accepts 204 No Content")
+	void revokedWireContract() throws Exception {
+		server.expect(requestTo(REVOKED_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(readContract("backchannel-revoked-request.json"), JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+		client.revoked(revokedRequest());
+
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("revoked: only the DC's own 404 is grant-ended; status() and failureCode() describe every failure")
+	void revokedFailures() {
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body(DC_NOT_FOUND_BODY));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.TEXT_PLAIN).body("Not Found"));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"other\"}"));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+		server.expect(requestTo(REVOKED_URL))
 				.andRespond(withStatus(HttpStatus.OK).contentType(MediaType.APPLICATION_JSON).body("{}"));
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
-			throw new SocketTimeoutException("Read timed out");
-		});
-		server.expect(requestTo(TOKEN_ISSUED_URL)).andRespond(request -> {
+		server.expect(requestTo(REVOKED_URL)).andRespond(request -> {
 			throw new IOException("connection reset");
 		});
-		TokenIssuedBackchannelRequest request = new TokenIssuedBackchannelRequest("corr-7f3a1c20");
+		GrantRevokedBackchannelRequest request = revokedRequest();
 
-		for (String certain : List.of("404", "400", "401", "refused", "unknown host")) {
-			assertThatThrownBy(() -> client.tokenIssued(request)).as(certain)
-					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
-							e -> assertThat(e.isNotApplied()).isTrue());
-		}
-		for (String unknown : List.of("500", "502", "504", "200", "read timeout", "reset")) {
-			assertThatThrownBy(() -> client.tokenIssued(request)).as(unknown)
-					.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
-							e -> assertThat(e.isNotApplied()).isFalse());
-		}
+		assertThatThrownBy(() -> client.revoked(request))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e).extracting(DataCustodianBackchannelException::isGrantEnded,
+								DataCustodianBackchannelException::status,
+								DataCustodianBackchannelException::failureCode)
+								.containsExactly(true, 404, "HTTP 404"));
+		assertThatThrownBy(() -> client.revoked(request)).as("plain-text 404")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse());
+		assertThatThrownBy(() -> client.revoked(request)).as("404 with another error")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse());
+		assertThatThrownBy(() -> client.revoked(request)).as("500")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e).extracting(DataCustodianBackchannelException::isGrantEnded,
+								DataCustodianBackchannelException::status,
+								DataCustodianBackchannelException::failureCode)
+								.containsExactly(false, 500, "HTTP 500"));
+		assertThatThrownBy(() -> client.revoked(request)).as("200")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e).extracting(DataCustodianBackchannelException::status,
+								DataCustodianBackchannelException::failureCode)
+								.containsExactly(200, "unexpected 200"));
+		assertThatThrownBy(() -> client.revoked(request)).as("transport")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e).extracting(DataCustodianBackchannelException::status,
+								DataCustodianBackchannelException::failureCode)
+								.containsExactly(null, "transport"));
+		assertThat(request.toString()).doesNotContain("corr-7f3a1c20");
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("revoked: a 404 with an empty body or a JSON-array body is not grant-ended (retried, not dropped)")
+	void revokedEmptyOrArrayNotFoundIsNotGrantEnded() {
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body("[]"));
+		server.expect(requestTo(REVOKED_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND)
+				.contentType(MediaType.APPLICATION_JSON).body("[{\"error\":\"not_found\"}]"));
+		GrantRevokedBackchannelRequest request = revokedRequest();
+
+		assertThatThrownBy(() -> client.revoked(request)).as("empty body")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e).extracting(DataCustodianBackchannelException::isGrantEnded,
+								DataCustodianBackchannelException::failureCode).containsExactly(false, "HTTP 404"));
+		assertThatThrownBy(() -> client.revoked(request)).as("empty JSON array")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse());
+		assertThatThrownBy(() -> client.revoked(request)).as("JSON array holding the DC's error")
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.isGrantEnded()).isFalse());
 		server.verify();
 	}
 

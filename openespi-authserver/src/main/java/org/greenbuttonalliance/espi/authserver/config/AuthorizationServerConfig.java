@@ -454,6 +454,10 @@ public class AuthorizationServerConfig {
                 // authorization_code still gets unauthorized_client.
                 .authorizationCodeRequestAuthenticationValidator(clientStatusEnforcement.authorizationCodeRequest()
                         .andThen(org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy
+                                .authorizationCodeValidator())
+                        // #429: after the redirect URI and scope checks, so the error goes to the redirect URI: a
+                        // customer grant needs a client registered for refresh_token.
+                        .andThen(org.greenbuttonalliance.espi.authserver.grant.RefreshTokenRequiredPolicy
                                 .authorizationCodeValidator())));
 
         // Advertise the RFC 7591 endpoint (wired on its own chain, see clientRegistrationSecurityFilterChain)
@@ -476,9 +480,11 @@ public class AuthorizationServerConfig {
         // to default behavior when no ESPI URI claims are present (e.g. admin client_credentials).
         org.springframework.context.ApplicationContext handlerContext =
                 http.getSharedObject(org.springframework.context.ApplicationContext.class);
-        OAuth2AuthorizationService authorizationServiceForHandler =
-                handlerContext.getBean(OAuth2AuthorizationService.class);
-        // #415: the handler also activates a customer grant at the DC once its code exchange has been saved
+        org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService authorizationServiceForHandler =
+                handlerContext.getBean(
+                        org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService.class);
+        // #415: the handler also activates a customer grant at the DC once its code exchange has been saved; #429: if
+        // that fails, it removes the authorization as exchange_refused (queueing the DC revocation) and refuses it
         org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient backchannelForHandler =
                 handlerContext.getBean(
                         org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient.class);
@@ -1094,16 +1100,25 @@ public class AuthorizationServerConfig {
     }
 
     @Bean
-    public OAuth2AuthorizationService authorizationService(
+    public org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService authorizationService(
             JdbcTemplate jdbcTemplate,
-            RegisteredClientRepository registeredClientRepository) {
+            RegisteredClientRepository registeredClientRepository,
+            org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations grantRevocations,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
         // Wrap the standard JDBC service so the customer-selection context kept at /oauth2/authorize/continue
         // (per delegation, taken by its replay, #305) gets stamped onto OAuth2Authorization.attributes
         // at code-issue time. The wrapper is transparent for token-exchange (M2M, no session) and
-        // idempotent for repeated saves on the same authorization.
+        // idempotent for repeated saves on the same authorization. #429: a save or remove that ends a customer
+        // grant queues its revocation for the DC in the same transaction. Declared as the concrete type so the
+        // token endpoint's handler and customizer can remove an authorization with its revocation reason.
+        // #429 (PR #435 round 2): a customer grant's token save locks its stored row through the same JdbcTemplate,
+        // in the same transaction manager's transaction, and refuses an authorization an admin removed meanwhile.
         org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService delegate =
                 new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
-        return new org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService(delegate);
+        return new org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService(delegate,
+                grantRevocations, new org.springframework.transaction.support.TransactionTemplate(transactionManager),
+                org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService
+                        .StoredAuthorizationLock.jdbc(jdbcTemplate));
     }
 
     @Bean

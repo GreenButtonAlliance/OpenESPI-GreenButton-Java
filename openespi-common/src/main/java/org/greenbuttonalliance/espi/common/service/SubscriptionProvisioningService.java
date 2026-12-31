@@ -94,6 +94,17 @@ public interface SubscriptionProvisioningService {
 	boolean activateCustomerGrant(String correlationId);
 
 	/**
+	 * Ends a customer grant the AS revoked or removed (#429): ACTIVE or PENDING becomes REVOKED. Idempotent: a grant
+	 * already REVOKED or EXPIRED is success, so a repeated call (the AS retries) is not an error.
+	 *
+	 * @param correlationId the grant's correlation id
+	 * @return true when the grant is now ended (revoked now, or already REVOKED or EXPIRED); false for a null or blank
+	 *         id, an unknown correlation id, or a client Authorization (no RetailCustomer). The caller must not tell
+	 *         which.
+	 */
+	boolean revokeCustomerGrant(String correlationId);
+
+	/**
 	 * Command-side payload for {@link #provisionFromGrant(SubscriptionProvisionCommand)}.
 	 *
 	 * @param correlationId            opaque AS-supplied id of the grant; persisted on the

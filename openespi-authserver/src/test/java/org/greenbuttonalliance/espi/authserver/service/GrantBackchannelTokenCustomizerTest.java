@@ -14,11 +14,16 @@ import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
 import org.greenbuttonalliance.espi.authserver.grant.GrantTerm;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -80,11 +86,14 @@ class GrantBackchannelTokenCustomizerTest {
 	@Mock
 	private DataCustodianBackchannelClient client;
 
+	@Mock
+	private GrantContextEnrichingAuthorizationService authorizationService;
+
 	private GrantBackchannelTokenCustomizer customizer;
 
 	@BeforeEach
 	void setUp() {
-		customizer = new GrantBackchannelTokenCustomizer(client);
+		customizer = new GrantBackchannelTokenCustomizer(client, authorizationService);
 	}
 
 	private static BackchannelResponse fullResponse() {
@@ -152,6 +161,28 @@ class GrantBackchannelTokenCustomizerTest {
 				.extracting(BackchannelRequest::authorizedPeriod, BackchannelRequest::expiresAt)
 				.containsExactly(new BackchannelRequest.AuthorizedPeriod(TERM_START.getEpochSecond(), 0), TOKEN_EXPIRY);
 		assertThat(ctx.getClaims().build().getExpiresAt()).isEqualTo(TOKEN_EXPIRY);
+	}
+
+	@Test
+	@DisplayName("#429: the code exchange of a customer grant by a client not registered for refresh_token is unauthorized_client, nothing is provisioned")
+	void clientWithoutRefreshTokenGrantTypeIsRefusedAtTheExchange() {
+		OAuth2Authorization auth = authorizationWithGrantContext("corr-no-refresh", CUSTOMER, "FB_1", UP_1.toString());
+		OAuth2TokenClaimsContext ctx = OAuth2TokenClaimsContext.with(OAuth2TokenClaimsSet.builder()
+						.subject(CUSTOMER)
+						.issuedAt(ISSUED_AT)
+						.expiresAt(TOKEN_EXPIRY))
+				.registeredClient(clientWithoutRefreshToken())
+				.authorization(auth)
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.tokenType(OAuth2TokenType.ACCESS_TOKEN)
+				.build();
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT));
+		verifyNoInteractions(client);
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
 	}
 
 	@Test
@@ -281,15 +312,18 @@ class GrantBackchannelTokenCustomizerTest {
 	}
 
 	@Test
-	@DisplayName("#415 refresh: the DC answering 404 (grant ended there) is invalid_grant, no claims")
+	@DisplayName("#415, #429 refresh: the DC answering its 404 (grant ended there) is invalid_grant, no claims, and the"
+			+ " stored authorization is removed as refresh_refused")
 	void refreshDcGrantEndedIsInvalidGrant() {
-		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: detail", true))
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: detail", true, 404))
 				.when(client).tokenRefreshed(any());
 		Instant termEnd = ISSUED_AT.plusSeconds(600);
-		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(withTerm(
+		OAuth2Authorization auth = withPriorAccessToken(withTerm(
 				authorizationWithGrantContextNoTerm("corr-r-404", CUSTOMER, "FB_1", ""), TERM_START,
-				termEnd.getEpochSecond() - TERM_START.getEpochSecond())),
-				AuthorizationGrantType.REFRESH_TOKEN);
+				termEnd.getEpochSecond() - TERM_START.getEpochSecond()));
+		OAuth2Authorization stored = OAuth2Authorization.from(auth).build();
+		when(authorizationService.findById("auth-corr-r-404")).thenReturn(stored);
+		OAuth2TokenClaimsContext ctx = buildContext(auth, AuthorizationGrantType.REFRESH_TOKEN);
 
 		assertThatThrownBy(() -> customizer.customize(ctx))
 				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
@@ -301,10 +335,58 @@ class GrantBackchannelTokenCustomizerTest {
 				.containsExactly("corr-r-404", termEnd);
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+		verify(authorizationService).remove(stored, GrantRevocationReason.REFRESH_REFUSED);
+		verify(authorizationService, never()).remove(any());
 	}
 
 	@Test
-	@DisplayName("#415 refresh: any other DC failure is server_error without the DC's message, no claims")
+	@DisplayName("#429 refresh: the DC's 404 is invalid_grant even when the authorization is already gone or its removal fails")
+	void refreshDcGrantEndedIsInvalidGrantWhateverTheRemoval() {
+		String correlationId = "corr-r-404b";
+		String dcDetail = "dc-private-detail";
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: " + dcDetail, true, 404))
+				.when(client).tokenRefreshed(any());
+		// An authorization id unrelated to the correlation id, as Spring Authorization Server assigns it
+		OAuth2Authorization auth = OAuth2Authorization.from(withPriorAccessToken(
+				authorizationWithGrantContext(correlationId, CUSTOMER, "FB_1", "")))
+				.id("7c1e9a52-3d4b-4f60-9a8e-2b5d6c7e8f90")
+				.build();
+		when(authorizationService.findById(auth.getId())).thenReturn(null, auth);
+		// The removal failure quotes the correlation id, as a database error can
+		doThrow(new IllegalStateException("duplicate key " + correlationId))
+				.when(authorizationService).remove(auth, GrantRevocationReason.REFRESH_REFUSED);
+		ListAppender<ILoggingEvent> logs = new ListAppender<>();
+		Logger logger = (Logger) LoggerFactory.getLogger(GrantBackchannelTokenCustomizer.class);
+		Level previousLevel = logger.getLevel();
+		logger.setLevel(Level.DEBUG);
+		logs.start();
+		logger.addAppender(logs);
+		try {
+			for (int i = 0; i < 2; i++) {
+				OAuth2TokenClaimsContext ctx = buildContext(auth, AuthorizationGrantType.REFRESH_TOKEN);
+				assertThatThrownBy(() -> customizer.customize(ctx))
+						.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+								e -> assertThat(e.getError())
+										.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+										.containsExactly(OAuth2ErrorCodes.INVALID_GRANT, REFRESH_REFUSED));
+			}
+		} finally {
+			logger.detachAppender(logs);
+			logger.setLevel(previousLevel);
+		}
+		verify(authorizationService, times(1)).remove(auth, GrantRevocationReason.REFRESH_REFUSED);
+		assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR)
+				.singleElement()
+				.extracting(ILoggingEvent::getFormattedMessage).asString()
+				.contains("Could not remove")
+				.doesNotContain(correlationId, dcDetail);
+		assertThat(logs.list).filteredOn(e -> e.getLevel().isGreaterOrEqual(Level.INFO))
+				.allSatisfy(e -> assertThat(e.getFormattedMessage()).doesNotContain(correlationId, dcDetail));
+	}
+
+	@Test
+	@DisplayName("#415 refresh: any other DC failure is server_error without the DC's message, no claims, the"
+			+ " authorization kept")
 	void refreshDcFailureIsServerError() {
 		doThrow(new DataCustodianBackchannelException("DC back-channel 500 INTERNAL_SERVER_ERROR: secret detail"))
 				.when(client).tokenRefreshed(any());
@@ -325,6 +407,7 @@ class GrantBackchannelTokenCustomizerTest {
 				.containsExactly("corr-r-500", termEnd);
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+		verifyNoInteractions(authorizationService);
 	}
 
 	@Test
@@ -795,6 +878,18 @@ class GrantBackchannelTokenCustomizerTest {
 	private static RegisteredClient registeredClient() {
 		return RegisteredClient.withId("internal-id-1")
 				.clientId("tp-1")
+				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+				.redirectUri("https://tp.example/cb")
+				.scope("FB_1")
+				.build();
+	}
+
+	/** #429: registered for authorization_code but not refresh_token. */
+	private static RegisteredClient clientWithoutRefreshToken() {
+		return RegisteredClient.withId("internal-id-2")
+				.clientId("tp-no-refresh")
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 				.redirectUri("https://tp.example/cb")

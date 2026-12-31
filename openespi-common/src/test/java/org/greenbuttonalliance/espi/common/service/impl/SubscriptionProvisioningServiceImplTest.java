@@ -777,6 +777,54 @@ class SubscriptionProvisioningServiceImplTest {
 		assertThat(service.activateCustomerGrant(null)).isFalse();
 	}
 
+	// --- revokeCustomerGrant (#429) ---------------------------------------------------------------------------
+
+	@Test
+	void revokeCustomerGrant_ofANullOrBlankId_returnsFalseWithoutTouchingTheRepository() {
+		assertThat(service.revokeCustomerGrant(null)).isFalse();
+		assertThat(service.revokeCustomerGrant("")).isFalse();
+		assertThat(service.revokeCustomerGrant("  ")).isFalse();
+		org.mockito.Mockito.verifyNoInteractions(authorizationRepository);
+	}
+
+	@Test
+	void revokeCustomerGrant_whenTheAtomicUpdateRevokedIt_returnsTrue() {
+		when(authorizationRepository.revokeCustomerGrant(CORRELATION_ID)).thenReturn(1);
+
+		assertThat(service.revokeCustomerGrant(CORRELATION_ID)).isTrue();
+	}
+
+	@Test
+	void revokeCustomerGrant_ofAnAlreadyRevokedOrExpiredCustomerGrant_isSuccess() {
+		AuthorizationEntity grant = provisionedGrant();
+		when(authorizationRepository.revokeCustomerGrant(CORRELATION_ID)).thenReturn(0);
+
+		grant.setStatus(AuthorizationEntity.STATUS_REVOKED);
+		assertThat(service.revokeCustomerGrant(CORRELATION_ID)).isTrue();
+		grant.setStatus(AuthorizationEntity.STATUS_EXPIRED);
+		assertThat(service.revokeCustomerGrant(CORRELATION_ID)).isTrue();
+	}
+
+	@Test
+	void revokeCustomerGrant_ofAClientAuthorizationOrAnUnknownId_returnsFalse() {
+		AuthorizationEntity grant = provisionedGrant();
+		grant.setStatus(AuthorizationEntity.STATUS_REVOKED);
+		grant.setRetailCustomer(null);
+		when(authorizationRepository.revokeCustomerGrant(anyString())).thenReturn(0);
+		when(authorizationRepository.findByCorrelationId("nope")).thenReturn(Optional.empty());
+
+		assertThat(service.revokeCustomerGrant(CORRELATION_ID)).isFalse();
+		assertThat(service.revokeCustomerGrant("nope")).isFalse();
+	}
+
+	@Test
+	void revokeCustomerGrant_ofAnActiveGrantTheUpdateMissed_returnsFalse() {
+		provisionedGrant();
+		when(authorizationRepository.revokeCustomerGrant(CORRELATION_ID)).thenReturn(0);
+
+		assertThat(service.revokeCustomerGrant(CORRELATION_ID)).isFalse();
+	}
+
 	@Test
 	void recordTokenRefresh_ofALiveGrant_usesTheAtomicUpdateAndNeverWritesTheLoadedEntity() {
 		AuthorizationEntity grant = provisionedGrant();

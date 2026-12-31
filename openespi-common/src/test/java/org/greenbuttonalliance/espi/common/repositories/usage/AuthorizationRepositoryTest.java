@@ -816,6 +816,40 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
             assertThat(authorizationRepository.findById(client.getId())).isPresent().get()
                     .returns(AuthorizationEntity.STATUS_PENDING, AuthorizationEntity::getStatus);
         }
+
+        @Test
+        void revocationEndsAnActiveAndAPendingCustomerGrantAndChangesNothingElse() {
+            AuthorizationEntity active = storedGrant("revoke-active", true, 1_000L);
+            AuthorizationEntity pending = storedGrant("revoke-pending", true, 1_000L);
+            setStatusInTheDatabase(pending, AuthorizationEntity.STATUS_PENDING);
+
+            assertThat(authorizationRepository.revokeCustomerGrant("revoke-active")).isEqualTo(1);
+            assertThat(authorizationRepository.revokeCustomerGrant("revoke-pending")).isEqualTo(1);
+            flushAndClear();
+
+            assertThat(authorizationRepository.findById(active.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity::getStatus)
+                    .returns(1_000L, AuthorizationEntity::getExpiresIn)
+                    .returns(active.getAuthorizedPeriod(), AuthorizationEntity::getAuthorizedPeriod);
+            assertThat(authorizationRepository.findById(pending.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_REVOKED, AuthorizationEntity::getStatus)
+                    .returns(1_000L, AuthorizationEntity::getExpiresIn);
+        }
+
+        @Test
+        void revocationTouchesNoRevokedGrantNoClientAuthorizationAndNoUnknownId() {
+            AuthorizationEntity revoked = storedGrant("revoke-twice", true, 1_000L);
+            setStatusInTheDatabase(revoked, AuthorizationEntity.STATUS_REVOKED);
+            AuthorizationEntity client = storedGrant("revoke-client", false, 1_000L);
+
+            assertThat(authorizationRepository.revokeCustomerGrant("revoke-twice")).isZero();
+            assertThat(authorizationRepository.revokeCustomerGrant("revoke-client")).isZero();
+            assertThat(authorizationRepository.revokeCustomerGrant("revoke-unknown")).isZero();
+            flushAndClear();
+
+            assertThat(authorizationRepository.findById(client.getId())).isPresent().get()
+                    .returns(AuthorizationEntity.STATUS_ACTIVE, AuthorizationEntity::getStatus);
+        }
     }
 
     @Nested

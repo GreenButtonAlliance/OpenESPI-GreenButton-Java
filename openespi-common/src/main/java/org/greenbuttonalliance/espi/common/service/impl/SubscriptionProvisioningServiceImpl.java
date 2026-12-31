@@ -253,6 +253,30 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		return active;
 	}
 
+	@Override
+	@Transactional
+	public boolean revokeCustomerGrant(String correlationId) {
+		if (correlationId == null || correlationId.isBlank()) {
+			return false;
+		}
+		if (authorizationRepository.revokeCustomerGrant(correlationId) > 0) {
+			authorizationRepository.findByCorrelationId(correlationId).ifPresent(grant ->
+					log.info("Customer grant revoked by the AS (authorization id={})", grant.getId()));
+			return true;
+		}
+		// Not ACTIVE or PENDING: already ended (a repeated call) is success; anything else (unknown, a client
+		// Authorization) is the one refusal. Status strings, never isActive(): that one checks expiry.
+		boolean ended = authorizationRepository.findByCorrelationId(correlationId)
+				.filter(grant -> grant.getRetailCustomer() != null
+						&& (AuthorizationEntity.STATUS_REVOKED.equals(grant.getStatus())
+						|| AuthorizationEntity.STATUS_EXPIRED.equals(grant.getStatus())))
+				.isPresent();
+		if (!ended) {
+			log.debug("Customer grant not revoked: correlation_id={} names no customer grant", correlationId);
+		}
+		return ended;
+	}
+
 	/**
 	 * Defence in depth (#415): the AS already caps a token at the term's end, so a later {@code expires_at} is
 	 * stored as the end instead. Never a refusal. No end (duration 0) clamps nothing.

@@ -20,6 +20,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
+import org.greenbuttonalliance.espi.authserver.backchannel.GrantRevokedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.TokenRefreshedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegationStateService;
 import org.greenbuttonalliance.espi.handoff.SignedHandoff;
@@ -34,6 +35,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
@@ -51,6 +55,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -99,6 +104,9 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	@Autowired
 	private SignedHandoffCodec codec;
+
+	@Autowired
+	private OAuth2AuthorizationService authorizationService;
 
 	@MockitoBean
 	private DataCustodianBackchannelClient backchannelClient;
@@ -312,6 +320,15 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.doesNotContain("error=");
 	}
 
+	@Test
+	@DisplayName("#429: a client not registered for refresh_token gets unauthorized_client at its redirect URI; the customer is not delegated")
+	void clientWithoutRefreshTokenIsRefusedAtTheAuthorizationRequest() throws Exception {
+		assertThat(authorizeLocation(SCOPE, false))
+				.startsWith(REDIRECT_URI)
+				.contains("error=unauthorized_client")
+				.doesNotContain("/authorize/delegate");
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {
 			"FB=1_4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000", // adds FB 1
@@ -323,9 +340,13 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	/** Where an unauthenticated {@code /oauth2/authorize} for a freshly registered client redirects. */
 	private String authorizeLocation(String scope) throws Exception {
+		return authorizeLocation(scope, true);
+	}
+
+	private String authorizeLocation(String scope, boolean withRefreshToken) throws Exception {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
 		String clientId = "pr-211-direct-" + suffix;
-		registerClient(clientId, "pr-211-secret-" + suffix);
+		registerClient(clientId, "pr-211-secret-" + suffix, withRefreshToken);
 
 		String authorizeUri = org.springframework.web.util.UriComponentsBuilder.fromPath("/oauth2/authorize")
 				.queryParam("response_type", "code")
@@ -342,7 +363,8 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 	}
 
 	@Test
-	@DisplayName("refresh_token grant (#415): the DC no longer has the grant (404) -> 400 invalid_grant, no token")
+	@DisplayName("refresh_token grant (#415, #429): the DC no longer has the grant (404) -> 400 invalid_grant, no token;"
+			+ " the authorization is removed, so the same refresh token again is invalid_grant without a DC call")
 	void refreshOfAGrantEndedAtTheDcIsInvalidGrant() throws Exception {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
 		String clientId = "pr-415-tp-" + suffix;
@@ -355,7 +377,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(authorizationId,
 				resourceSubscriptionId, null, "https://dc.example/Batch/Subscription/" + resourceSubscriptionId,
 				"https://dc.example/Authorization/" + authorizationId, null));
-		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: ", true))
+		doThrow(new DataCustodianBackchannelException("DC back-channel 404 NOT_FOUND: ", true, 404))
 				.when(backchannelClient).tokenRefreshed(any());
 
 		String code = obtainAuthorizationCode(correlationId, UUID.randomUUID());
@@ -369,13 +391,52 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 		String refreshToken = com.jayway.jsonpath.JsonPath.read(
 				tokenResult.getResponse().getContentAsString(), "$.refresh_token");
 
+		for (int i = 0; i < 2; i++) {
+			mockMvc.perform(post("/oauth2/token")
+							.with(httpBasic(clientId, clientSecret))
+							.param("grant_type", "refresh_token")
+							.param("refresh_token", refreshToken))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.error").value("invalid_grant"))
+					.andExpect(jsonPath("$.access_token").doesNotExist());
+		}
+		verify(backchannelClient, times(1)).tokenRefreshed(any());
+	}
+
+	@Test
+	@DisplayName("code exchange (#429): token-issued fails -> 400 server_error, no token, and the DC is told revoked")
+	void codeExchangeTheDcDoesNotActivateIsRefusedAndRevoked() throws Exception {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		String clientId = "pr-429-tp-" + suffix;
+		String clientSecret = "pr-429-secret-" + suffix;
+		String correlationId = "corr-429-" + suffix;
+		registerClient(clientId, clientSecret);
+		delegationStateService.save(correlationId, clientId, REDIRECT_URI, "tp-state-" + suffix, SCOPE);
+		UUID authorizationId = UUID.randomUUID();
+		UUID resourceSubscriptionId = UUID.randomUUID();
+		when(backchannelClient.provision(any())).thenReturn(new BackchannelResponse(authorizationId,
+				resourceSubscriptionId, null, "https://dc.example/Batch/Subscription/" + resourceSubscriptionId,
+				"https://dc.example/Authorization/" + authorizationId, null));
+		doThrow(new DataCustodianBackchannelException("DC back-channel 500: dc-private-detail", false, 500))
+				.when(backchannelClient).tokenIssued(any());
+
+		String code = obtainAuthorizationCode(correlationId, UUID.randomUUID());
 		mockMvc.perform(post("/oauth2/token")
 						.with(httpBasic(clientId, clientSecret))
-						.param("grant_type", "refresh_token")
-						.param("refresh_token", refreshToken))
+						.param("grant_type", "authorization_code")
+						.param("code", code)
+						.param("redirect_uri", REDIRECT_URI))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.error").value("invalid_grant"))
+				.andExpect(jsonPath("$.error").value("server_error"))
+				.andExpect(jsonPath("$.error_description").value("The Data Custodian could not activate the grant"))
 				.andExpect(jsonPath("$.access_token").doesNotExist());
+
+		verify(backchannelClient, times(1)).tokenIssued(any());
+		assertThat(authorizationService.findByToken(code, new OAuth2TokenType(OAuth2ParameterNames.CODE)))
+				.as("the refused exchange's authorization is removed")
+				.isNull();
+		// The removal queued exchange_refused; after its commit the DC is told revoked (sent on the task executor)
+		verify(backchannelClient, timeout(10_000)).revoked(new GrantRevokedBackchannelRequest(correlationId));
 	}
 
 	@Test
@@ -795,6 +856,7 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
 				.redirectUri(REDIRECT_URI)
 				.scope(SCOPE)
 				.scope(daily)
@@ -952,14 +1014,17 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 
 	/** Registers a confidential ESPI test client (auth-code + refresh, opaque tokens, no PKCE). */
 	private void registerClient(String clientId, String clientSecret) {
-		registeredClientRepository.save(RegisteredClient.withId(UUID.randomUUID().toString())
+		registerClient(clientId, clientSecret, true);
+	}
+
+	private void registerClient(String clientId, String clientSecret, boolean withRefreshToken) {
+		RegisteredClient.Builder builder = RegisteredClient.withId(UUID.randomUUID().toString())
 				.clientId(clientId)
 				.clientName("#202 Test ThirdParty")
 				.clientSecret("{noop}" + clientSecret)
 				.clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-				.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
 				.redirectUri(REDIRECT_URI)
 				.scope(SCOPE)
 				.clientSettings(ClientSettings.builder()
@@ -969,8 +1034,11 @@ class AuthCodeFlowOrchestrationIntegrationTest extends AbstractAuthserverIntegra
 				.tokenSettings(TokenSettings.builder()
 						.accessTokenFormat(OAuth2TokenFormat.REFERENCE)
 						.accessTokenTimeToLive(Duration.ofMinutes(360))
-						.build())
-				.build());
+						.build());
+		if (withRefreshToken) {
+			builder.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN);
+		}
+		registeredClientRepository.save(builder.build());
 	}
 
 	/** Simulates the DC return handoff and resumes /oauth2/authorize; returns the issued code. */

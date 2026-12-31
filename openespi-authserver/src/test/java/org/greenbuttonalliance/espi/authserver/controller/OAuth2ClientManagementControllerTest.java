@@ -29,6 +29,7 @@ import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminD
 import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -115,7 +116,7 @@ class OAuth2ClientManagementControllerTest {
 		// ... and its row can be locked (#348)
 		when(jdbcTemplate.queryForList(contains("FOR UPDATE"), eq(String.class), any())).thenReturn(List.of("id-tp"));
 		// the real service and DAO over the mocked database, so the SQL they send is what is verified
-		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2);
+		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2, mock(GrantRevocations.class));
 		mockMvc = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
 						new AuditLogDao(jdbcTemplate, "?"),
@@ -814,7 +815,7 @@ class OAuth2ClientManagementControllerTest {
 	@Test
 	@DisplayName("#351: on PostgreSQL the list's security level filter is cast to the column's enum type")
 	void securityLevelFilterIsCastOnPostgreSql() throws Exception {
-		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, POSTGRESQL);
+		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, POSTGRESQL, mock(GrantRevocations.class));
 		MockMvc postgres = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
 						new AuditLogDao(jdbcTemplate, "?"),
@@ -863,7 +864,7 @@ class OAuth2ClientManagementControllerTest {
 	@Test
 	@DisplayName("#298: where https redirect URIs are required, create refuses an http one")
 	void createRefusesHttpWhereHttpsIsRequired() throws Exception {
-		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2);
+		RegisteredClientAdminDao dao = new RegisteredClientAdminDao(jdbcTemplate, H2, mock(GrantRevocations.class));
 		MockMvc httpsOnly = MockMvcBuilders.standaloneSetup(
 				new OAuth2ClientManagementController(clients, jdbcTemplate, passwordEncoder, VALIDATOR,
 						new AuditLogDao(jdbcTemplate, "?"),

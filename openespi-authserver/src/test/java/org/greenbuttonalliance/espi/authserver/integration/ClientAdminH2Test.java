@@ -14,6 +14,7 @@ import org.flywaydb.core.Flyway;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao.ApplicationInfo;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao.Compliance;
+import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.greenbuttonalliance.espi.authserver.service.ClientAdminService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -61,7 +62,8 @@ class ClientAdminH2Test {
 		// the service's @Transactional is a proxy's in the AS; here each call runs in a transaction of its own
 		transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
 		clients = new JdbcRegisteredClientRepository(jdbc);
-		clientAdmin = new ClientAdminService(clients, new RegisteredClientAdminDao(jdbc));
+		clientAdmin = new ClientAdminService(clients,
+				new RegisteredClientAdminDao(jdbc, org.mockito.Mockito.mock(GrantRevocations.class)));
 	}
 
 	private <T> T inTransaction(Supplier<T> work) {
