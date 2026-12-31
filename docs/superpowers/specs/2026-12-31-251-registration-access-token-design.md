@@ -310,6 +310,12 @@ new client; the seeded `third_party` client has no `FB=36_40` scope and is not c
 Also update #252 and #400: the Third Party finds its ApplicationInformation from `resourceURI`, not from the JSON
 `registration_client_uri`; a notification still names the DC URL, which is the XML's `registration_client_uri`.
 
+**Known gaps, ruled by the owner on 2026-12-31 while Part A was built; not part of #251:**
+
+- Known gap, owned by #456 (before Part B is merged): the DC checks the form of `thirdPartyNotifyUri`, not whether it
+  leads to an internal address or redirects to one.
+- Known gap, owned by #455 (before any deployment): a stored secret that cannot be decrypted is returned as ciphertext.
+
 ## 12. Left to the builder
 
 Class names and package layout; how the work is split into pull requests (DC first is safe, since the AS calls it); the

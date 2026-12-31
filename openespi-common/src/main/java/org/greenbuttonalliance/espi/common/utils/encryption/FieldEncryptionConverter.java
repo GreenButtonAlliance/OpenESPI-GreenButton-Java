@@ -45,6 +45,8 @@ import java.util.Base64;
  * keyGen.init(256);
  * SecretKey key = keyGen.generateKey();
  * String encodedKey = Base64.getEncoder().encodeToString(key.getEncoded());
+ *
+ * A value that cannot be decrypted is returned as stored; failing the read instead is owned by #455.
  */
 @Component
 @Converter

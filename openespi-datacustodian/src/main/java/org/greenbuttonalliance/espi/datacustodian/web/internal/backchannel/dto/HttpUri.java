@@ -31,8 +31,8 @@ import java.net.URISyntaxException;
 
 /**
  * A URI the DC itself sends requests to (#251): absolute, {@code http} or {@code https}, with a host, and neither
- * userinfo nor a fragment. It checks the shape only: https alone is #298, and no host or address is blocked. A null is
- * left to {@code @NotBlank}.
+ * userinfo nor a fragment. It checks the shape only: https alone is #298, and refusing internal addresses and
+ * redirects is owned by #456, where the notification is sent. A null is left to {@code @NotBlank}.
  */
 @Documented
 @Constraint(validatedBy = HttpUri.Validator.class)
