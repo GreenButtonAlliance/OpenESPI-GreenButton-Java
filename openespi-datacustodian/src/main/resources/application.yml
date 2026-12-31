@@ -156,7 +156,12 @@ espi:
       name: "Green Button Alliance"
       url: "https://www.greenbuttonalliance.org"
       email: "info@greenbuttonalliance.org"
-  
+    # A notification goes only to an outside address (#456), because a Third Party chooses where it is sent.
+    # Internal networks it may also reach: comma-separated IP addresses or CIDR blocks, e.g. 10.20.30.0/24.
+    # Every port of a listed address is open to every Third Party: list as little as possible.
+    notification:
+      allowed-networks: "${ESPI_DATACUSTODIAN_NOTIFICATION_ALLOWED_NETWORKS:}"
+
   authorization-server:
     issuer-uri: ${AUTHORIZATION_SERVER_ISSUER_URI:http://localhost:8080}
     introspection-endpoint: ${AUTHORIZATION_SERVER_INTROSPECTION_ENDPOINT:http://localhost:8080/oauth2/introspect}

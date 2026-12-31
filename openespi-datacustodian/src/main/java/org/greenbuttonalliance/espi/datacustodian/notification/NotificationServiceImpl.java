@@ -17,22 +17,19 @@
  *
  */
 
-package org.greenbuttonalliance.espi.common.service.impl;
+package org.greenbuttonalliance.espi.datacustodian.notification;
 
 import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.domain.usage.*;
 import org.greenbuttonalliance.espi.common.dto.usage.BatchListDto;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.service.AuthorizationService;
-import org.greenbuttonalliance.espi.common.service.NotificationService;
 import org.greenbuttonalliance.espi.common.service.SubscriptionService;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.common.xml.BatchListXmlCodec;
-import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestClient;
 
 import javax.xml.datatype.XMLGregorianCalendar;
 import java.util.*;
@@ -47,24 +44,17 @@ import java.util.Map.Entry;
 @Transactional
 public class NotificationServiceImpl implements NotificationService {
 
-	private final RestClient restClient;
+	/** The only way a notification leaves the DC (#456): a Third Party chooses the address it goes to. */
+	private final NotificationSender notificationSender;
 	private final AuthorizationRepository authorizationRepository;
 	private final AuthorizationService authorizationService;
 	private final SubscriptionService subscriptionService;
 
-	/**
-	 * Builds the {@link RestClient} once from the autoconfigured {@link RestClient.Builder} for
-	 * posting ESPI {@code BatchList} notifications to Third Party {@code thirdPartyNotifyUri}
-	 * endpoints. Replaces the legacy {@code RestTemplate} (#158).
-	 *
-	 * <p>This is the sole constructor, so Spring selects it for injection without {@code @Autowired}.
-	 * Tests pass their own {@code RestClient.builder()} (e.g. pointed at a stub receiver).</p>
-	 */
-	public NotificationServiceImpl(RestClient.Builder restClientBuilder,
+	public NotificationServiceImpl(NotificationSender notificationSender,
 								   AuthorizationRepository authorizationRepository,
 								   AuthorizationService authorizationService,
 								   SubscriptionService subscriptionService) {
-		this.restClient = restClientBuilder.build();
+		this.notificationSender = notificationSender;
 		this.authorizationRepository = authorizationRepository;
 		this.authorizationService = authorizationService;
 		this.subscriptionService = subscriptionService;
@@ -142,17 +132,12 @@ public class NotificationServiceImpl implements NotificationService {
 			try {
 				// Wire type is the JAXB DTO, serialized through the single canonical codec (#158).
 				String xml = BatchListXmlCodec.marshal(new BatchListDto(batchList.getResources()));
-				restClient.post()
-						.uri(thirdPartyNotificationURI)
-						.contentType(MediaType.APPLICATION_ATOM_XML)
-						.body(xml)
-						.retrieve()
-						.toBodilessEntity();
-			} catch (Exception e) {
-				if(log.isErrorEnabled()) {
-					log.info("NotificationServiceImpl: notifyInternal - POST for " + thirdPartyNotificationURI +
-							" caused an " + e.getMessage() + " Exception&n");
-				}
+				notificationSender.send(thirdPartyNotificationURI, xml);
+			} catch (NotificationNotDeliveredException e) {
+				// The sender has logged it, without the address; the other Third Parties are still notified
+			} catch (RuntimeException e) {
+				// the class only: a message could carry the address or a resource URI
+				log.warn("Notification not sent ({})", e.getClass().getSimpleName());
 			}
 		}
 	}
@@ -273,18 +258,9 @@ public class NotificationServiceImpl implements NotificationService {
 			throw new IllegalArgumentException("At least one resource URL is required");
 		}
 
-		// Synchronous send so the caller (admin UI) gets the outcome. retrieve() throws on a 4xx/5xx
-		// response and the underlying client throws on a connection failure.
-		String xml = BatchListXmlCodec.marshal(new BatchListDto(resources));
-		restClient.post()
-				.uri(thirdPartyNotificationUri)
-				.contentType(MediaType.APPLICATION_ATOM_XML)
-				.body(xml)
-				.retrieve()
-				.toBodilessEntity();
-		if (log.isInfoEnabled()) {
-			log.info("notifyBatchList: POSTed {} resource(s) to {}", resources.size(), thirdPartyNotificationUri);
-		}
+		// Synchronous send so the caller (admin UI) gets the outcome: anything but a 2xx answer throws.
+		notificationSender.send(thirdPartyNotificationUri.strip(), BatchListXmlCodec.marshal(new BatchListDto(resources)));
+		log.info("notifyBatchList: sent {} resource(s)", resources.size());
 	}
 
 	@Override

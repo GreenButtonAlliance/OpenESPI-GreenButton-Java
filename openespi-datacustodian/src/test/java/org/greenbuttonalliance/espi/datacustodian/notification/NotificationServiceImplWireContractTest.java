@@ -16,7 +16,7 @@
  *
  */
 
-package org.greenbuttonalliance.espi.common.service.impl;
+package org.greenbuttonalliance.espi.datacustodian.notification;
 
 import com.sun.net.httpserver.HttpServer;
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
@@ -28,7 +28,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.client.RestClient;
 
 import javax.xml.datatype.DatatypeFactory;
 import javax.xml.datatype.XMLGregorianCalendar;
@@ -63,6 +62,8 @@ class NotificationServiceImplWireContractTest {
 	private final AtomicReference<String> capturedContentType = new AtomicReference<>();
 	private final AtomicReference<String> capturedBody = new AtomicReference<>();
 	private CountDownLatch received;
+	/** Allowed to send to this computer, where the stub is. */
+	private final NotificationSender sender = new NotificationSender(new NotificationSettings("127.0.0.0/8,::1/128"));
 
 	@BeforeEach
 	void startStub() throws Exception {
@@ -82,6 +83,7 @@ class NotificationServiceImplWireContractTest {
 
 	@AfterEach
 	void stopStub() {
+		sender.close();
 		if (stub != null) {
 			stub.stop(0);
 		}
@@ -107,7 +109,7 @@ class NotificationServiceImplWireContractTest {
 
 		// repositories/services are unused by the subscription notify path
 		NotificationServiceImpl service =
-				new NotificationServiceImpl(RestClient.builder(), null, null, null);
+				new NotificationServiceImpl(sender, null, null, null);
 
 		service.notify(subscription, start, end);
 
@@ -140,7 +142,7 @@ class NotificationServiceImplWireContractTest {
 				DC_RESOURCE_BASE + "/Subscription/sub-1");
 
 		NotificationServiceImpl service =
-				new NotificationServiceImpl(RestClient.builder(), null, null, null);
+				new NotificationServiceImpl(sender, null, null, null);
 		// Blank entries are dropped; the four real URLs must all be carried.
 		java.util.List<String> withBlank = new java.util.ArrayList<>(urls);
 		withBlank.add("  ");
@@ -159,7 +161,7 @@ class NotificationServiceImplWireContractTest {
 	@DisplayName("notifyBatchList() rejects a blank notification URI (#177)")
 	void notifyBatchListRejectsBlankUri() {
 		NotificationServiceImpl service =
-				new NotificationServiceImpl(RestClient.builder(), null, null, null);
+				new NotificationServiceImpl(sender, null, null, null);
 		assertThat(org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
 				() -> service.notifyBatchList("  ", java.util.List.of("http://x/Batch/Subscription/5c2e8a41-7d3b-5f96-a0c4-1e8b7d2f6a93"))))
 				.hasMessageContaining("notification URL");
@@ -169,9 +171,33 @@ class NotificationServiceImplWireContractTest {
 	@DisplayName("notifyBatchList() rejects an empty resource list (#177)")
 	void notifyBatchListRejectsEmptyResources() {
 		NotificationServiceImpl service =
-				new NotificationServiceImpl(RestClient.builder(), null, null, null);
+				new NotificationServiceImpl(sender, null, null, null);
 		assertThat(org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
 				() -> service.notifyBatchList("http://tp/Notification", java.util.List.of("   "))))
 				.hasMessageContaining("resource URL");
+	}
+
+	@Test
+	@DisplayName("both ways of sending refuse an internal address that is not listed (#456)")
+	void internalAddressIsRefused() {
+		String notifyUri = "http://" + stub.getAddress().getHostString()
+				+ ":" + stub.getAddress().getPort() + "/ThirdParty/espi/1_1/Notification";
+		ApplicationInformationEntity appInfo = new ApplicationInformationEntity();
+		appInfo.setThirdPartyNotifyUri(notifyUri);
+		appInfo.setDataCustodianResourceEndpoint(DC_RESOURCE_BASE);
+		SubscriptionEntity subscription =
+				new SubscriptionEntity(UUID.fromString("11111111-2222-5333-8444-555555555555"));
+		subscription.setApplicationInformation(appInfo);
+
+		try (NotificationSender filtered = new NotificationSender(new NotificationSettings(""))) {
+			NotificationServiceImpl service = new NotificationServiceImpl(filtered, null, null, null);
+
+			org.junit.jupiter.api.Assertions.assertThrows(NotificationNotDeliveredException.class,
+					() -> service.notifyBatchList(notifyUri, java.util.List.of(DC_RESOURCE_BASE + "/Authorization")));
+			// the automatic path reports a failure in the log only, so that the caller can go on
+			service.notify(subscription, null, null);
+		}
+
+		assertThat(received.getCount()).as("nothing reached the receiver").isEqualTo(1);
 	}
 }

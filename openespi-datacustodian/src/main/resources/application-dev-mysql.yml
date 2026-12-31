@@ -52,6 +52,9 @@ espi:
     base-url: http://localhost:8081/DataCustodian
     # The dataCustodianId published in every ApplicationInformation (#251); no default in application.yml.
     id: ${ESPI_DATACUSTODIAN_ID:data_custodian}
+    # The local Third Party is on this computer (#456); application.yml allows no internal address.
+    notification:
+      allowed-networks: "${ESPI_DATACUSTODIAN_NOTIFICATION_ALLOWED_NETWORKS:127.0.0.0/8,::1/128}"
   authorization-server:
     # Local sandbox AS runs on :9999. Opaque-token introspection (ESPI standard) points here;
     # client-id defaults to datacustodian; the secret below is the AS's seeded dev client's.

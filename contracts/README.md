@@ -218,7 +218,9 @@ the Third Party's registered `thirdPartyNotifyUri` (`POST {tpBase}/espi/1_1/Noti
 
 - **Producer** (DC `NotificationServiceImpl`) builds the resource URI via `EspiBatchUri`
   (`Batch/Subscription/{id}?published-min=…&published-max=…`) and serializes the `BatchListDto`
-  through `BatchListXmlCodec` — the single canonical BatchList wire codec.
+  through `BatchListXmlCodec` — the single canonical BatchList wire codec. `NotificationSender` POSTs it, once: only a
+  2xx answer counts as delivered, a redirect is not followed, and an internal address is refused unless the utility
+  listed its network (#456).
 - **Consumer** (TP `NotificationController`) parses the document through the same
   `BatchListXmlCodec` and parses ids out of each resource URI via `EspiBatchUri`.
 

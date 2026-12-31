@@ -21,8 +21,11 @@ package org.greenbuttonalliance.espi.datacustodian.web.custodian;
 
 import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
 import org.greenbuttonalliance.espi.common.service.ApplicationInformationService;
-import org.greenbuttonalliance.espi.common.service.NotificationService;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
+import org.greenbuttonalliance.espi.datacustodian.notification.NotificationNotDeliveredException;
+import org.greenbuttonalliance.espi.datacustodian.notification.NotificationService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
@@ -50,6 +53,8 @@ import java.util.List;
 @Controller
 @PreAuthorize("hasRole('ROLE_CUSTODIAN')")
 public class BatchNotificationController {
+
+	private static final Logger logger = LoggerFactory.getLogger(BatchNotificationController.class);
 
 	private static final String DEFAULT_TP_NOTIFY_URI =
 			"http://localhost:8082/ThirdParty/espi/1_1/Notification";
@@ -98,8 +103,14 @@ public class BatchNotificationController {
 					"BatchList sent to " + form.getNotificationUri() + " (" + resources.size() + " resource(s)).");
 			redirectAttributes.addFlashAttribute("messageType", "success");
 		}
-		catch (Exception e) {
+		catch (IllegalArgumentException | NotificationNotDeliveredException e) {
+			// Both carry a fixed text; nothing the receiver answered is shown (#456)
 			redirectAttributes.addFlashAttribute("message", "Failed to send BatchList: " + e.getMessage());
+			redirectAttributes.addFlashAttribute("messageType", "danger");
+		}
+		catch (RuntimeException e) {
+			logger.error("Failed to send a BatchList from the custodian's page", e);
+			redirectAttributes.addFlashAttribute("message", "Failed to send BatchList: an unexpected error occurred.");
 			redirectAttributes.addFlashAttribute("messageType", "danger");
 		}
 		// Preserve what the admin selected/typed so they can correct and resend.

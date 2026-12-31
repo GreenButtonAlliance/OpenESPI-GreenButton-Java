@@ -31,8 +31,9 @@ import java.net.URISyntaxException;
 
 /**
  * A URI the DC itself sends requests to (#251): absolute, {@code http} or {@code https}, with a host, and neither
- * userinfo nor a fragment. It checks the shape only: https alone is #298, and refusing internal addresses and
- * redirects is owned by #456, where the notification is sent. A null is left to {@code @NotBlank}.
+ * userinfo nor a fragment. It checks the shape only: https alone is #298, and internal addresses and redirects are
+ * refused by {@link org.greenbuttonalliance.espi.datacustodian.notification.NotificationSender} when it connects,
+ * because what a name resolves to can change after registration. A null is left to {@code @NotBlank}.
  */
 @Documented
 @Constraint(validatedBy = HttpUri.Validator.class)
@@ -50,9 +51,11 @@ public @interface HttpUri {
 	class Validator implements ConstraintValidator<HttpUri, String> {
 		@Override
 		public boolean isValid(String value, ConstraintValidatorContext context) {
-			if (value == null) {
-				return true;
-			}
+			return value == null || isHttpUri(value);
+		}
+
+		/** The same rule for the notification sender, whose address can also come from the custodian's page. */
+		public static boolean isHttpUri(String value) {
 			URI uri;
 			try {
 				uri = new URI(value);
