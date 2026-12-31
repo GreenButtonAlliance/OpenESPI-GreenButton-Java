@@ -92,7 +92,8 @@ public class ApplicationInformationSettings {
 			// The cause is not carried: its text can echo the key
 			throw new IllegalStateException(invalidKeyMessage());
 		}
-		if (decoded.length != KEY_BYTES) {
+		// Canonical Base64 only: the decoder also takes an unpadded key, which would get past the published-value check
+		if (decoded.length != KEY_BYTES || !Base64.getEncoder().encodeToString(decoded).equals(key.strip())) {
 			throw new IllegalStateException(invalidKeyMessage());
 		}
 	}

@@ -312,7 +312,7 @@ class ApplicationRegistrationServiceTest {
 			assertThat(output.getAll().lines().filter(line -> line.contains("ApplicationRegistrationService")))
 					.filteredOn(line -> line.contains("WARN"))
 					.singleElement().asString()
-					.contains("org.h2.jdbc.JdbcBatchUpdateException")
+					.contains("org.h2.jdbc.JdbcBatchUpdateException", "SQLState 23505")
 					.doesNotContain(CLIENT_ID, applicationId.toString(), "Another name");
 		}
 

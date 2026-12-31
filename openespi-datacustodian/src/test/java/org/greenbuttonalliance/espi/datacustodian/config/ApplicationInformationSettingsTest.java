@@ -94,6 +94,21 @@ class ApplicationInformationSettingsTest {
 		});
 	}
 
+	@Test
+	@DisplayName("the published dev key without its padding is refused with no profile, and the message never holds it")
+	void thePublishedKeyWithoutItsPaddingIsRefused() {
+		assertThat(ConfiguredSecretGuard.PUBLISHED_FIELD_ENCRYPTION_KEYS).isNotEmpty().allSatisfy(published -> {
+			String unpadded = published.replace("=", "");
+			assertThat(Base64.getDecoder().decode(unpadded)).isEqualTo(Base64.getDecoder().decode(published));
+
+			assertThatIllegalStateException()
+					.isThrownBy(() -> settings("data_custodian", unpadded))
+					.withMessageContaining(KEY_PROPERTY)
+					.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
+					.withMessageNotContaining(unpadded);
+		});
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"a", " utility ", "utility ", " utility"})
 	@DisplayName("an id of one character or with surrounding whitespace is refused in any profile")

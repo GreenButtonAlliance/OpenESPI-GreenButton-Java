@@ -31,8 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 /**
  * GHSA-4h4v-hh24-64hj: the Data Custodian's shared secrets (introspection client secret, back-channel secret,
- * handoff signing key, and since #251 the field encryption key and the data custodian id) have no default. A jar started without a profile refuses to start; each DC dev profile
- * starts with its committed dev values.
+ * handoff signing key, and since #251 the field encryption key and the data custodian id) have no default. A jar
+ * started without a profile refuses to start; each DC dev profile starts with its committed dev values.
  */
 class PublishedSecretsRefusedTest {
 
@@ -106,9 +106,10 @@ class PublishedSecretsRefusedTest {
 	}
 
 	/** The dev key in the profile files is the one in the published list, so a deployment refuses it. */
-	@Test
-	void theCommittedDevFieldEncryptionKeyIsThePublishedOne() {
-		assertThat(ProfileConfig.load("local").getProperty(FIELD_KEY))
+	@ParameterizedTest
+	@ValueSource(strings = {"local", "dev-mysql", "dev-postgresql", "test"})
+	void theCommittedDevFieldEncryptionKeyIsThePublishedOne(String profile) {
+		assertThat(ProfileConfig.load(profile).getProperty(FIELD_KEY))
 				.isIn(ConfiguredSecretGuard.PUBLISHED_FIELD_ENCRYPTION_KEYS);
 	}
 

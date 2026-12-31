@@ -42,6 +42,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.util.HashSet;
 import java.util.UUID;
@@ -159,9 +160,11 @@ public class ApplicationRegistrationService {
 			applicationInformationRepository.flush();
 		}
 		catch (DataIntegrityViolationException e) {
-			// Only the root cause's class is logged, and the cause is not carried: its text can hold request values
-			log.warn("ApplicationInformation refused by the database ({})",
-					NestedExceptionUtils.getMostSpecificCause(e).getClass().getName());
+			// Only the root cause's class (and SQLState) is logged, and the cause is not carried: its text can hold
+			// request values
+			Throwable cause = NestedExceptionUtils.getMostSpecificCause(e);
+			String sqlState = cause instanceof SQLException sql ? ", SQLState " + sql.getSQLState() : "";
+			log.warn("ApplicationInformation refused by the database ({}{})", cause.getClass().getName(), sqlState);
 			throw new ClientAlreadyRegisteredException();
 		}
 	}

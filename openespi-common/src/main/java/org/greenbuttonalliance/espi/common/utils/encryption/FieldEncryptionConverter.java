@@ -132,6 +132,7 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
             
         } catch (Exception e) {
             // Neither the plaintext nor the cause is carried: the cause text can echo the input
+            logger.error("A field could not be encrypted ({})", e.getClass().getName());
             throw new IllegalStateException("A field could not be encrypted with espi.field.encryption.key");
         }
     }

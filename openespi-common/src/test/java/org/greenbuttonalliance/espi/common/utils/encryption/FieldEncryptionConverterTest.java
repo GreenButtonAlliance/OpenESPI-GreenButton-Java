@@ -20,15 +20,21 @@ package org.greenbuttonalliance.espi.common.utils.encryption;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import javax.crypto.spec.SecretKeySpec;
 
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("FieldEncryptionConverter: AES-256-GCM with a configured key, today's behaviour without one")
 class FieldEncryptionConverterTest {
 
@@ -73,6 +79,22 @@ class FieldEncryptionConverterTest {
 				.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
 				.withMessageNotContaining(SECRET)
 				.withMessageNotContaining(key);
+	}
+
+	@Test
+	@DisplayName("a failing encryption throws without the plaintext, and the log holds the class name only")
+	void aFailingEncryptionHoldsNoPlaintext(CapturedOutput output) {
+		FieldEncryptionConverter converter = converter(KEY);
+		// 5 bytes are no AES key: the cipher refuses to start
+		ReflectionTestUtils.setField(converter, "secretKey", new SecretKeySpec(new byte[5], "AES"));
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> converter.convertToDatabaseColumn(SECRET))
+				.withMessageNotContaining(SECRET)
+				.withNoCause();
+		assertThat(output.getAll())
+				.contains("java.security.InvalidKeyException")
+				.doesNotContain(SECRET);
 	}
 
 	@Test
