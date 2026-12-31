@@ -35,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -73,7 +74,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link AuthCodeFlowOrchestrationIntegrationTest}).</p>
  */
 @DisplayName("RFC 7591 dynamic client registration with opaque tokens only (#196)")
-class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverIntegrationTest {
+class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverIntegrationTest
+        implements ClientRegistrationScenarios {
 
     private static final String REGISTER = "/oauth2/register";
     private static final String REGISTRAR_ID = "espi_registrar";
@@ -102,6 +104,29 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
     @MockitoBean
     private DataCustodianBackchannelClient backchannelClient;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Override
+    public MockMvc mvc() {
+        return mockMvc;
+    }
+
+    @Override
+    public JdbcTemplate jdbc() {
+        return jdbcTemplate;
+    }
+
+    @Override
+    public DataCustodianBackchannelClient dataCustodian() {
+        return backchannelClient;
+    }
+
+    @Override
+    public String registrarSecret() {
+        return REGISTRAR_SECRET;
+    }
+
     @Test
     @DisplayName("register -> hashed secret, REFERENCE format; client completes the ESPI auth-code flow with an opaque, introspectable token")
     void registeredClientCompletesAuthCodeFlowWithOpaqueToken() throws Exception {
@@ -119,9 +144,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
         assertThat(registration)
                 .containsKeys("client_id", "client_secret", "client_id_issued_at")
                 .containsEntry("client_name", clientName)
-                .containsEntry("token_endpoint_auth_method", "client_secret_basic")
-                // Spring's RFC 7591 implementation does not issue a registration_access_token (see #203).
-                .doesNotContainKeys("registration_access_token", "registration_client_uri");
+                .containsEntry("token_endpoint_auth_method", "client_secret_basic");
+        assertThat((String) registration.get("registration_access_token")).isNotBlank().doesNotMatch(JWT_PATTERN);
 
         assertThat(registeredClientRepository.findByClientId(clientId))
                 .isNotNull()

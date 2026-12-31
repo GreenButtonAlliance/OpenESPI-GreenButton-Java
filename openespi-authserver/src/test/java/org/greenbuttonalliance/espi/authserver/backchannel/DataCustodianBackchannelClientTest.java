@@ -13,6 +13,8 @@ package org.greenbuttonalliance.espi.authserver.backchannel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -424,6 +426,94 @@ class DataCustodianBackchannelClientTest {
 	@DisplayName("token-refreshed: the request's toString leaves the correlation id out")
 	void tokenRefreshedRequestToStringHidesCorrelationId() {
 		assertThat(tokenRefreshedRequest().toString()).doesNotContain("corr-7f3a1c20");
+	}
+
+	private static final String APPLICATION_INFORMATION_URL =
+			"http://dc.example/internal/backchannel/v1/application-information";
+
+	/** The values of {@code contracts/backchannel-application-information-request.json}. */
+	private static ApplicationInformationBackchannelRequest applicationInformationRequest() {
+		String tp = "https://tp.example.com/ThirdParty";
+		return new ApplicationInformationBackchannelRequest("163310ec-44e2-54ed-b035-ae16a66f2607",
+				"example-client-secret-not-for-deployment", 1_798_718_400L, "\u00c9nergie Montr\u00e9al",
+				List.of(tp + "/login/oauth2/code/datacustodian", tp + "/login/oauth2/code/datacustodian-monthly"),
+				List.of("authorization_code", "refresh_token", "client_credentials"),
+				List.of("FB=1_3_4_5_13_14_15_19_28_32_33_34_35_37_38_39_40", "FB=34_35", "FB=36_40"),
+				"0dd6e6f6-c7c1-5816-9fb8-0dfd52c4c10c", "1.00.00", tp + "/espi/1_1/Notification", tp,
+				tp + "/logo.png", tp + "/terms", tp + "/privacy",
+				List.of("support@tp.example.com", "security@tp.example.com"),
+				"Compares a household's energy use with last year's", 2, 1, 1, "+1 514 555 0100", tp + "/home",
+				new ApplicationInformationBackchannelRequest.Registration("6cec41a1-6ff3-590e-bed6-83277497c33c",
+						"example-registration-access-token-1", Instant.parse("2030-01-01T06:00:00Z")));
+	}
+
+	@Test
+	@DisplayName("application-information: posts exactly the pinned request JSON and parses the pinned 201 response")
+	void registerApplicationWireContract() {
+		server.expect(requestTo(APPLICATION_INFORMATION_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(loadContract("backchannel-application-information-request.json"),
+						JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.CREATED)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body(loadContract("backchannel-application-information-response.json")));
+
+		assertThat(client.registerApplication(applicationInformationRequest()))
+				.isEqualTo(new ApplicationInformationBackchannelResponse(
+						RESOURCE_BASE + "/ApplicationInformation/d8fb2aad-d313-5c8a-852b-3e0b0a30bf90",
+						RESOURCE_BASE + "/Authorization/" + AUTH_ID));
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("application-information: a value the Third Party did not send, and a withheld token, are left out")
+	void registerApplicationLeavesAbsentValuesOut() {
+		server.expect(requestTo(APPLICATION_INFORMATION_URL))
+				.andExpect(content().json("""
+						{"client_id": "163310ec-44e2-54ed-b035-ae16a66f2607", "client_secret": "s",
+						 "client_id_issued_at": 1798718400, "client_name": "TP", "redirect_uris": ["https://tp.example/cb"],
+						 "grant_types": ["authorization_code"], "scopes": ["FB=34_35"], "software_id": "id",
+						 "software_version": "1", "third_party_notify_uri": "https://tp.example/notify", "contacts": []}
+						""", JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.CREATED)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body("{\"application_information_uri\": \"https://dc.example/ai\"}"));
+
+		assertThat(client.registerApplication(new ApplicationInformationBackchannelRequest(
+				"163310ec-44e2-54ed-b035-ae16a66f2607", "s", 1_798_718_400L, "TP", List.of("https://tp.example/cb"),
+				List.of("authorization_code"), List.of("FB=34_35"), "id", "1", "https://tp.example/notify", null, null,
+				null, null, List.of(), null, null, null, null, null, null, null)))
+				.isEqualTo(new ApplicationInformationBackchannelResponse("https://dc.example/ai", null));
+		server.verify();
+	}
+
+	@ParameterizedTest(name = "{0} {1}")
+	@CsvSource(delimiter = '|', value = {
+			"201 | {}",
+			"201 | {\"application_information_uri\": \"  \"}",
+			"201 | ''",
+			"409 | {\"error\":\"conflict\"}",
+			"500 | {\"error\":\"server_error\"}"})
+	@DisplayName("application-information: no ApplicationInformation URI, or an error status, is a failure")
+	void registerApplicationFailures(int status, String body) {
+		server.expect(requestTo(APPLICATION_INFORMATION_URL))
+				.andRespond(withRawStatus(status).contentType(MediaType.APPLICATION_JSON).body(body));
+
+		assertThatThrownBy(() -> client.registerApplication(applicationInformationRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class);
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("application-information: the request's toString holds no client secret, access token or grant key")
+	void applicationInformationRequestToStringHidesTheSecrets() {
+		ApplicationInformationBackchannelRequest request = applicationInformationRequest();
+
+		assertThat(request + " " + request.registration())
+				.contains("163310ec-44e2-54ed-b035-ae16a66f2607")
+				.doesNotContain(request.clientSecret(), request.registration().accessToken(),
+						request.registration().grantKey());
 	}
 
 	private static final String TOKEN_ISSUED_URL =

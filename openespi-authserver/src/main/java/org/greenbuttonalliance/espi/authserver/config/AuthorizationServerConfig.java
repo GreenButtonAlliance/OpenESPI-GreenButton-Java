@@ -53,7 +53,13 @@ import org.springframework.security.oauth2.server.resource.introspection.OpaqueT
 import org.springframework.security.oauth2.server.resource.introspection.SpringOpaqueTokenIntrospector;
 import org.springframework.security.web.SecurityFilterChain;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
+import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.authserver.registration.ClientInformation;
+import org.greenbuttonalliance.espi.authserver.registration.EspiClientRegistrationProvider;
 import org.greenbuttonalliance.espi.authserver.registration.EspiRegistrationMetadata;
+import org.greenbuttonalliance.espi.authserver.registration.RegistrationAccessTokenIssuer;
+import org.greenbuttonalliance.espi.authserver.registration.RegistrationFailureHandler;
+import org.greenbuttonalliance.espi.authserver.repository.RegistrationMetadataDao;
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegateAuthorizationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
@@ -83,9 +89,13 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenSingleUseRegistry;
 import org.springframework.security.oauth2.server.authorization.converter.OAuth2ClientRegistrationRegisteredClientConverter;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2AccessTokenGenerator;
 import org.springframework.security.oauth2.server.authorization.web.OAuth2ClientRegistrationEndpointFilter;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -228,6 +238,10 @@ public class AuthorizationServerConfig {
     @Value("${espi.authserver.registrar.client-secret:}")
     private String registrarClientSecret;
 
+    /** Whether a registration returns a registration access token (#251); {@code FB=36_40} yields one either way. */
+    @Value("${espi.authserver.registration.return-registration-access-token:true}")
+    private boolean returnRegistrationAccessToken;
+
     /** Scope the initial access token must carry (exactly, and only) to call the registration endpoint. */
     static final String CLIENT_CREATE_SCOPE = "client.create";
 
@@ -235,7 +249,7 @@ public class AuthorizationServerConfig {
     static final String REGISTRAR_CLIENT_ID = "espi_registrar";
 
     /** RFC 7591 client registration endpoint path. */
-    static final String CLIENT_REGISTRATION_ENDPOINT = "/oauth2/register";
+    static final String CLIENT_REGISTRATION_ENDPOINT = ClientInformation.REGISTRATION_ENDPOINT;
 
     /**
      * ESPI Third Party (Function Block) scopes a dynamically registered client may request, and the seeded
@@ -262,8 +276,11 @@ public class AuthorizationServerConfig {
      * it with {@code OAuth2AuthorizationService.findByToken(value, ACCESS_TOKEN)}, requires its scope set to be
      * exactly {@code {client.create}}, and invalidates it after one successful registration.</p>
      *
-     * <p>Limitation: Spring's RFC 7591 implementation issues NO {@code registration_access_token} and has no
-     * RFC 7592 client-configuration (GET/PUT/DELETE) endpoint; both exist only in the OIDC variant.</p>
+     * <p>Spring's provider issues no {@code registration_access_token} (only its OIDC variant does), so
+     * {@link EspiClientRegistrationProvider} wraps it (#251): in the same transaction it stores the ESPI metadata,
+     * issues the token unless {@code espi.authserver.registration.return-registration-access-token} is
+     * {@code false}, and records the client at the Data Custodian. There is no RFC 7592 client configuration
+     * endpoint here.</p>
      */
     @Bean
     @Order(0)
@@ -273,16 +290,33 @@ public class AuthorizationServerConfig {
             OAuth2AuthorizationService authorizationService,
             PasswordEncoder passwordEncoder,
             org.greenbuttonalliance.espi.authserver.service.ClientStatusService clientStatus,
-            ClientMetadataValidator clientMetadataValidator) throws Exception {
+            ClientMetadataValidator clientMetadataValidator,
+            RegistrationMetadataDao registrationMetadataDao,
+            DataCustodianBackchannelClient dataCustodian,
+            PlatformTransactionManager transactionManager,
+            AuthorizationServerSettings settings) throws Exception {
 
-        OAuth2ClientRegistrationAuthenticationProvider registrationProvider =
+        OAuth2TokenSingleUseRegistry singleUseRegistry = new OAuth2TokenSingleUseRegistry();
+        OAuth2ClientRegistrationAuthenticationProvider springProvider =
                 new OAuth2ClientRegistrationAuthenticationProvider(registeredClientRepository, authorizationService);
-        registrationProvider.setPasswordEncoder(passwordEncoder); // stored as {bcrypt}..., returned once in clear
-        registrationProvider.setAuthenticationValidator(espiRegistrationValidator(clientMetadataValidator));
-        registrationProvider.setRegisteredClientConverter(espiRegisteredClientConverter());
+        springProvider.setPasswordEncoder(passwordEncoder); // stored as {bcrypt}..., returned once in clear
+        springProvider.setAuthenticationValidator(espiRegistrationValidator(clientMetadataValidator));
+        springProvider.setRegisteredClientConverter(espiRegisteredClientConverter());
+        springProvider.setTokenSingleUseRegistry(singleUseRegistry);
+
+        // A generator of its own, not an OAuth2TokenGenerator bean: the token endpoint would take the bean instead
+        // of Spring's default generator, and lose its DPoP binding (owner ruling, #415). No customizer: for FB=36_40
+        // GrantBackchannelTokenCustomizer does nothing.
+        RegistrationAccessTokenIssuer tokenIssuer = new RegistrationAccessTokenIssuer(
+                new OAuth2AccessTokenGenerator(), authorizationService, settings);
+        EspiClientRegistrationProvider registrationProvider = new EspiClientRegistrationProvider(springProvider,
+                singleUseRegistry, new TransactionTemplate(transactionManager), registeredClientRepository,
+                registrationMetadataDao, tokenIssuer, dataCustodian, settings.getIssuer(),
+                returnRegistrationAccessToken);
 
         OAuth2ClientRegistrationEndpointFilter registrationFilter =
                 new OAuth2ClientRegistrationEndpointFilter(new ProviderManager(registrationProvider));
+        registrationFilter.setAuthenticationFailureHandler(new RegistrationFailureHandler());
 
         http
                 .securityMatcher(CLIENT_REGISTRATION_ENDPOINT)
@@ -304,7 +338,8 @@ public class AuthorizationServerConfig {
      * Registration-request validator applying ESPI policy (Spring Security &ge; 7.0.5 hook): the
      * {@link ClientMetadataValidator.Policy#SELF_REGISTRATION} rules of the validator the admin client API uses
      * too (#344, D2), then {@link EspiRegistrationMetadata#from}. A registrant may only create a confidential ESPI
-     * Third Party client: one or more of {@link #ESPI_THIRD_PARTY_SCOPES}; {@code authorization_code},
+     * Third Party client: one or more of {@link #ESPI_THIRD_PARTY_SCOPES}, besides which only
+     * {@link ClientMetadataValidator#SERVER_ASSIGNED_SCOPES} may be named; {@code authorization_code},
      * {@code refresh_token} and {@code client_credentials}, all three required (#251); {@code response_types}
      * {@code code}; {@code client_secret_basic}; at least one redirect URI, an absolute http or https URI with a
      * host as {@code java.net.URI} parses it (a host name with an underscore is refused) and without a fragment,
