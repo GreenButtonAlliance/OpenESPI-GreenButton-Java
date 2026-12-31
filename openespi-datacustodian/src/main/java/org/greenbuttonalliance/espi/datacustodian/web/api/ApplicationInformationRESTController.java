@@ -86,7 +86,7 @@ public class ApplicationInformationRESTController {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         applicationInformationService.export(ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString(),
-                entities, out);
+                entities, false, out);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_ATOM_XML)
                 .body(out.toByteArray());
@@ -122,7 +122,7 @@ public class ApplicationInformationRESTController {
         }
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        applicationInformationService.export(entity, out);
+        applicationInformationService.export(entity, false, out);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_ATOM_XML)
                 .body(out.toByteArray());

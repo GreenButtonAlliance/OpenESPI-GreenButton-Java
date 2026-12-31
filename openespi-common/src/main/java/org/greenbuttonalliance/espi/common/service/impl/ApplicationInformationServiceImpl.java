@@ -26,6 +26,7 @@ import org.greenbuttonalliance.espi.common.dto.usage.ApplicationInformationDto;
 import org.greenbuttonalliance.espi.common.mapper.usage.ApplicationInformationMapper;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.service.ApplicationInformationService;
+import org.greenbuttonalliance.espi.common.service.BaseExportService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
@@ -96,14 +97,33 @@ public class ApplicationInformationServiceImpl implements
 	}
 
 	@Override
-	public void export(String feedHref, List<ApplicationInformationEntity> entities, OutputStream outputStream) {
+	public void export(String feedHref, List<ApplicationInformationEntity> entities, boolean maskSecrets,
+			OutputStream outputStream) {
 		applicationInformationExportService.exportFeed(feedHref, "ApplicationInformation Feed", entities,
-				applicationInformationMapper::toDto, outputStream);
+				entity -> toDto(entity, maskSecrets), outputStream);
 	}
 
 	@Override
-	public void export(ApplicationInformationEntity entity, OutputStream outputStream) {
-		applicationInformationExportService.exportDto(applicationInformationMapper.toDto(entity), outputStream);
+	public void export(ApplicationInformationEntity entity, boolean maskSecrets, OutputStream outputStream) {
+		String selfHref = entity.getSelfLink() != null && entity.getSelfLink().getHref() != null
+				&& !entity.getSelfLink().getHref().isBlank()
+						? entity.getSelfLink().getHref()
+						: "/espi/1_1/resource/ApplicationInformation/" + entity.getId();
+		String upHref = selfHref.substring(0, selfHref.lastIndexOf('/'));
+		applicationInformationExportService.exportDto(
+				applicationInformationExportService.buildEntry(new BaseExportService.FeedEntry(entity,
+						toDto(entity, maskSecrets), selfHref, upHref, List.of())),
+				outputStream);
+	}
+
+	/** The DTO of the entity, masked after mapping so that the managed entity never carries the mask. */
+	private ApplicationInformationDto toDto(ApplicationInformationEntity entity, boolean maskSecrets) {
+		ApplicationInformationDto dto = applicationInformationMapper.toDto(entity);
+		if (maskSecrets) {
+			dto.setClientSecret(ApplicationInformationDto.PROTECTED);
+			dto.setRegistrationAccessToken(ApplicationInformationDto.PROTECTED);
+		}
+		return dto;
 	}
 
 	@Override

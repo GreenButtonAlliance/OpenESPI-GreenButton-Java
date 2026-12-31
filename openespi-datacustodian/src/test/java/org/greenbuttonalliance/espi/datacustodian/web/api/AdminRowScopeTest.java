@@ -38,6 +38,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -103,7 +104,7 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
         @SuppressWarnings("unchecked")
         private List<ApplicationInformationEntity> exported() {
             ArgumentCaptor<List<ApplicationInformationEntity>> captor = ArgumentCaptor.forClass(List.class);
-            verify(applicationInformationService).export(anyString(), captor.capture(), any());
+            verify(applicationInformationService).export(anyString(), captor.capture(), eq(false), any());
             return captor.getValue();
         }
 
@@ -151,7 +152,7 @@ class AdminRowScopeTest extends AbstractControllerMockTest {
             mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + appA.getId()).with(tpAdmin(TP_A)))
                     .andExpect(status().isOk());
 
-            verify(applicationInformationService, never()).export(eq(appB), any());
+            verify(applicationInformationService, never()).export(eq(appB), anyBoolean(), any());
         }
     }
 

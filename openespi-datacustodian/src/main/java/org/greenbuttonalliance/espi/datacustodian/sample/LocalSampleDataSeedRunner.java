@@ -323,14 +323,14 @@ public class LocalSampleDataSeedRunner implements CommandLineRunner {
         app.setThirdPartyApplicationType("1");
         app.setThirdPartyApplicationUse("1");
         app.setClientUri(thirdPartyBaseUrl);
-        app.setRedirectUri(thirdPartyBaseUrl + "/login/oauth2/code/datacustodian-monthly");
+        app.setRedirectUris(Set.of(thirdPartyBaseUrl + "/login/oauth2/code/datacustodian-monthly"));
         app.setThirdPartyNotifyUri(thirdPartyBaseUrl + "/espi/1_1/Notification");
         app.setAuthorizationServerUri(authorizationServerUri);
         app.setAuthorizationServerAuthorizationEndpoint(authorizationServerUri + "/oauth2/authorize");
         app.setAuthorizationServerTokenEndpoint(authorizationServerUri + "/oauth2/token");
         app.setDataCustodianResourceEndpoint(dataCustodianBaseUrl + "/espi/1_1/resource");
         app.setDataCustodianBulkRequestURI(dataCustodianBaseUrl + "/espi/1_1/resource/Batch/Bulk");
-        app.setContacts("thirdparty@example.com");
+        app.setContacts(Set.of("thirdparty@example.com"));
         app.setTokenEndpointAuthMethod("client_secret_basic");
         app.setClientIdIssuedAt(START);
         // HistoryLength is in seconds (REQ.21.6.1.2.1): 34128000 = 395 days, as in REQ.21.4.2.1.2.1's example.

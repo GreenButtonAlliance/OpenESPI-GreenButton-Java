@@ -48,13 +48,12 @@ CREATE TABLE application_information
     data_custodian_application_status VARCHAR(255),
     client_name                     VARCHAR(255),
     client_id                       VARCHAR(255) NOT NULL UNIQUE,
-    client_secret                   VARCHAR(255),
+    client_secret                   VARCHAR(1024),
     client_id_issued_at             BIGINT,
     client_secret_expires_at        BIGINT,
     registration_client_uri         TEXT,
     registration_access_token       TEXT,
-    redirect_uris                   TEXT,
-    software_id                     VARCHAR(255),
+    software_id                    VARCHAR(255),
     software_version                VARCHAR(255),
     
     -- OAuth2 and Third Party specific fields
@@ -74,10 +73,8 @@ CREATE TABLE application_information
     third_party_user_portal_screen_uri TEXT,
     logo_uri TEXT,
     client_uri TEXT,
-    redirect_uri TEXT,
     tos_uri TEXT,
     policy_uri TEXT,
-    contacts TEXT,
     token_endpoint_auth_method VARCHAR(50),
     data_custodian_scope_selection_screen_uri TEXT,
     data_custodian_id VARCHAR(64),
@@ -138,6 +135,26 @@ CREATE TABLE application_information_scopes
 );
 
 CREATE INDEX idx_app_info_scopes ON application_information_scopes (application_information_id);
+
+-- Redirect URIs for Application Information (redirect_uri, maxOccurs unbounded in espi.xsd)
+CREATE TABLE application_information_redirect_uris
+(
+    application_information_id CHAR(36) NOT NULL,
+    redirect_uri               VARCHAR(1024),
+    FOREIGN KEY (application_information_id) REFERENCES application_information (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_app_info_redirect_uris ON application_information_redirect_uris (application_information_id);
+
+-- Contacts for Application Information (contacts, maxOccurs unbounded in espi.xsd)
+CREATE TABLE application_information_contacts
+(
+    application_information_id CHAR(36) NOT NULL,
+    contact                    VARCHAR(256),
+    FOREIGN KEY (application_information_id) REFERENCES application_information (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_app_info_contacts ON application_information_contacts (application_information_id);
 
 -- Retail Customer Table - Moved to vendor-specific V2 migration files
 -- RetailCustomer is an application-specific correlation table (not part of ESPI standard)

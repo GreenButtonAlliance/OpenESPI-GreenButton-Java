@@ -171,7 +171,7 @@ public class ApplicationInformationEntity extends IdentifiedObject {
      * Client secret for OAuth2 authentication.
      * Encrypted at rest using AES-256-GCM.
      */
-    @Column(name = "client_secret")
+    @Column(name = "client_secret", length = 1024)
     @Convert(converter = FieldEncryptionConverter.class)
     private String clientSecret;
 
@@ -194,10 +194,15 @@ public class ApplicationInformationEntity extends IdentifiedObject {
     private String clientUri;
 
     /**
-     * Redirect URI for OAuth2 flow.
+     * Redirect URIs for the OAuth2 flow (redirect_uri, maxOccurs unbounded in espi.xsd).
      */
-    @Column(name = "redirect_uri")
-    private String redirectUri;
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+        name = "application_information_redirect_uris",
+        joinColumns = @JoinColumn(name = "application_information_id")
+    )
+    @Column(name = "redirect_uri", length = 1024)
+    private Set<String> redirectUris = new HashSet<>();
 
     /**
      * Client ID for OAuth2 authentication.
@@ -245,10 +250,15 @@ public class ApplicationInformationEntity extends IdentifiedObject {
     private Long clientSecretExpiresAt;
 
     /**
-     * Contact information for the application.
+     * Contact e-mail addresses for the application (contacts, maxOccurs unbounded in espi.xsd).
      */
-    @Column(name = "contacts")
-    private String contacts;
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+        name = "application_information_contacts",
+        joinColumns = @JoinColumn(name = "application_information_id")
+    )
+    @Column(name = "contact", length = 256)
+    private Set<String> contacts = new HashSet<>();
 
     /**
      * Token endpoint authentication method.
@@ -365,7 +375,7 @@ public class ApplicationInformationEntity extends IdentifiedObject {
                 "logoUri = " + logoUri + ", " +
                 "clientName = " + clientName + ", " +
                 "clientUri = " + clientUri + ", " +
-                "redirectUri = " + redirectUri + ", " +
+                "redirectUris = " + redirectUris + ", " +
                 "clientId = " + clientId + ", " +
                 "tosUri = " + tosUri + ", " +
                 "policyUri = " + policyUri + ", " +

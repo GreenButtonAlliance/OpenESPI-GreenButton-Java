@@ -63,7 +63,7 @@ public class ApplicationInformationRESTControllerTest extends AbstractController
 
             // #247: the feed is built from the request URL (its self link and UUID v5 id)
             verify(applicationInformationService).export(
-                    eq("http://localhost/espi/1_1/resource/ApplicationInformation"), anyList(), any());
+                    eq("http://localhost/espi/1_1/resource/ApplicationInformation"), anyList(), eq(false), any());
         }
 
         @Test
@@ -110,7 +110,7 @@ public class ApplicationInformationRESTControllerTest extends AbstractController
                     .andExpect(status().isOk())
                     .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_ATOM_XML));
 
-            verify(applicationInformationService).export(any(ApplicationInformationEntity.class), any());
+            verify(applicationInformationService).export(any(ApplicationInformationEntity.class), eq(false), any());
         }
 
         @Test

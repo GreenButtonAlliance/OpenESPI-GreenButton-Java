@@ -25,6 +25,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.List;
+
 /**
  * ApplicationInformation DTO class for JAXB XML marshalling/unmarshalling.
  *
@@ -96,6 +98,9 @@ import lombok.Setter;
 })
 public class ApplicationInformationDto {
 
+    /** What a masked export writes in place of client_secret and registration_access_token. */
+    public static final String PROTECTED = "[PROTECTED]";
+
     // 1. dataCustodianId - Required
     private String dataCustodianId;
 
@@ -121,6 +126,7 @@ public class ApplicationInformationDto {
     private String authorizationServerUri;
 
     // 9. thirdPartyNotifyUri - Required
+    @XmlElement(name = "thirdPartyNotifyUri")
     private String thirdPartyNotifyURI;
 
     // 10. authorizationServerAuthorizationEndpoint - Required
@@ -145,60 +151,78 @@ public class ApplicationInformationDto {
     private String thirdPartyUserPortalScreenURI;
 
     // 17. client_secret - Required
+    @XmlElement(name = "client_secret")
     private String clientSecret;
 
     // 18. logo_uri - Optional
+    @XmlElement(name = "logo_uri")
     private String logoUri;
 
     // 19. client_name - Required
+    @XmlElement(name = "client_name")
     private String clientName;
 
     // 20. client_uri - Optional
+    @XmlElement(name = "client_uri")
     private String clientUri;
 
     // 21. redirect_uri - Required (maxOccurs="unbounded")
-    private String redirectUri;
+    @XmlElement(name = "redirect_uri")
+    private List<String> redirectUri;
 
     // 22. client_id - Required
+    @XmlElement(name = "client_id")
     private String clientId;
 
     // 23. tos_uri - Optional
+    @XmlElement(name = "tos_uri")
     private String tosUri;
 
     // 24. policy_uri - Optional
+    @XmlElement(name = "policy_uri")
     private String policyUri;
 
     // 25. software_id - Required
+    @XmlElement(name = "software_id")
     private String softwareId;
 
     // 26. software_version - Required
+    @XmlElement(name = "software_version")
     private String softwareVersion;
 
     // 27. client_id_issued_at - Required
+    @XmlElement(name = "client_id_issued_at")
     private Long clientIdIssuedAt;
 
     // 28. client_secret_expires_at - Required
+    @XmlElement(name = "client_secret_expires_at")
     private Long clientSecretExpiresAt;
 
     // 29. contacts - Optional (maxOccurs="unbounded")
-    private String contacts;
+    private List<String> contacts;
 
     // 30. token_endpoint_auth_method - Required
+    @XmlElement(name = "token_endpoint_auth_method")
     private String tokenEndpointAuthMethod;
 
     // 31. scope - Required (maxOccurs="unbounded")
-    private String scopes;
+    @XmlElement(name = "scope")
+    private List<String> scopes;
 
-    // 32. grant_types - Required (minOccurs="2")
-    private String grantTypes;
+    // 32. grant_types - Required (minOccurs="2", maxOccurs="unbounded"): the schema values
+    @XmlElement(name = "grant_types")
+    private List<String> grantTypes;
 
     // 33. response_types - Required
+    @XmlElement(name = "response_types")
     private String responseTypes;
 
     // 34. registration_client_uri - Required
+    @XmlElement(name = "registration_client_uri")
     private String registrationClientUri;
 
     // 35. registration_access_token - Required
+    @XmlElement(name = "registration_access_token")
     private String registrationAccessToken;
 
     // 36. dataCustodianScopeSelectionScreenURI - Deprecated
