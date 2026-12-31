@@ -50,6 +50,10 @@ import java.util.UUID;
  * <p>
  * GET-only. The CRUD write endpoints (POST/PUT/DELETE) are deferred — they are admin/sandbox-DB
  * management APIs to be delivered in the separate admin-CRUD track (see issue #119 build plan).
+ * <p>
+ * Two callers only (#251), the same in {@code SecurityConfiguration}: a Third Party's registration access token reads
+ * its own record with the real {@code client_secret} and {@code registration_access_token}; the DataCustodian admin
+ * reads every record with both masked. The stored Authorization's status is not consulted.
  */
 @RestController
 @RequestMapping("/espi/1_1/resource/ApplicationInformation")
@@ -61,14 +65,15 @@ public class ApplicationInformationRESTController {
     private final ApplicationInformationService applicationInformationService;
 
     /**
-     * Gets all ApplicationInformation resources.
+     * Gets the ApplicationInformation resources the caller may read.
      *
      * @return an Atom feed ({@code application/atom+xml}) of the ApplicationInformation entries
      */
     @GetMapping(produces = MediaType.APPLICATION_ATOM_XML_VALUE)
     @Operation(
         summary = "Get All ApplicationInformation",
-        description = "Returns the registered applications as an Atom feed (application/atom+xml)"
+        description = "Returns the registered applications the token may read as an Atom feed (application/atom+xml): "
+                + "a registration access token its own, the Data Custodian admin all, with the secrets masked"
     )
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200", description = "Successfully retrieved ApplicationInformation list",
@@ -76,17 +81,20 @@ public class ApplicationInformationRESTController {
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
         @ApiResponse(responseCode = "403", description = "Forbidden")
     })
-    @PreAuthorize("hasAuthority('SCOPE_DataCustodian_Admin_Access') or hasAuthority('SCOPE_ThirdParty_Admin_Access')")
+    @PreAuthorize("hasAnyAuthority('SCOPE_DataCustodian_Admin_Access', 'ESPI_REGISTRATION_ACCESS_TOKEN')")
     public ResponseEntity<byte[]> getAllApplicationInformation(Authentication authentication) {
         // Row-level scope (AdminCaller): ApplicationInformation carries client_secret and
-        // registration_access_token, so a Third Party admin must only ever see its own application.
+        // registration_access_token, so a Third Party must only ever see its own application.
         List<ApplicationInformationEntity> entities = applicationInformationService.findAll().stream()
                 .filter(entity -> AdminCaller.canSee(authentication, entity.getClientId()))
                 .toList();
+        // Masked unless the caller may see the secrets of every record in the feed.
+        boolean maskSecrets = !entities.stream()
+                .allMatch(entity -> AdminCaller.canSeeSecrets(authentication, entity.getClientId()));
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         applicationInformationService.export(ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString(),
-                entities, false, out);
+                entities, maskSecrets, out);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_ATOM_XML)
                 .body(out.toByteArray());
@@ -107,9 +115,10 @@ public class ApplicationInformationRESTController {
         @ApiResponse(responseCode = "200", description = "Successfully retrieved ApplicationInformation",
             content = @Content(schema = @Schema(implementation = ApplicationInformationDto.class))),
         @ApiResponse(responseCode = "404", description = "ApplicationInformation not found"),
-        @ApiResponse(responseCode = "401", description = "Unauthorized")
+        @ApiResponse(responseCode = "401", description = "Unauthorized"),
+        @ApiResponse(responseCode = "403", description = "Forbidden")
     })
-    @PreAuthorize("hasAuthority('SCOPE_DataCustodian_Admin_Access') or hasAuthority('SCOPE_ThirdParty_Admin_Access')")
+    @PreAuthorize("hasAnyAuthority('SCOPE_DataCustodian_Admin_Access', 'ESPI_REGISTRATION_ACCESS_TOKEN')")
     public ResponseEntity<byte[]> getApplicationInformation(
             @Parameter(description = "Unique identifier of the ApplicationInformation", required = true)
             @PathVariable UUID applicationInformationId,
@@ -123,7 +132,7 @@ public class ApplicationInformationRESTController {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         applicationInformationService.export(ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString(),
-                entity, false, out);
+                entity, !AdminCaller.canSeeSecrets(authentication, entity.getClientId()), out);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_ATOM_XML)
                 .body(out.toByteArray());

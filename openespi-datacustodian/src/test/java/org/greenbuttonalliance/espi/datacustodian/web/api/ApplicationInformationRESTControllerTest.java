@@ -63,18 +63,18 @@ public class ApplicationInformationRESTControllerTest extends AbstractController
 
             // #247: the feed is built from the request URL (its self link and UUID v5 id)
             verify(applicationInformationService).export(
-                    eq("http://localhost/espi/1_1/resource/ApplicationInformation"), anyList(), eq(false), any());
+                    eq("http://localhost/espi/1_1/resource/ApplicationInformation"), anyList(), eq(true), any());
         }
 
         @Test
         @WithMockUser(authorities = "SCOPE_ThirdParty_Admin_Access")
-        @DisplayName("Should return 200 OK for third party admin")
-        void shouldReturn200ForThirdPartyAdmin() throws Exception {
-            when(applicationInformationService.findAll()).thenReturn(List.of());
-
+        @DisplayName("Should return 403 Forbidden for third party admin (#251)")
+        void shouldReturn403ForThirdPartyAdmin() throws Exception {
             mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation")
                             .accept(MediaType.APPLICATION_ATOM_XML))
-                    .andExpect(status().isOk());
+                    .andExpect(EspiErrorResponses.insufficientScope());
+
+            verifyNoInteractions(applicationInformationService);
         }
 
         @Test
@@ -113,7 +113,18 @@ public class ApplicationInformationRESTControllerTest extends AbstractController
             // the entry's self link is the absolute request URL
             verify(applicationInformationService).export(
                     eq("http://localhost/espi/1_1/resource/ApplicationInformation/" + id),
-                    any(ApplicationInformationEntity.class), eq(false), any());
+                    any(ApplicationInformationEntity.class), eq(true), any());
+        }
+
+        @Test
+        @WithMockUser(authorities = "SCOPE_ThirdParty_Admin_Access")
+        @DisplayName("Should return 403 Forbidden for third party admin (#251)")
+        void shouldReturn403ForThirdPartyAdmin() throws Exception {
+            mockMvc.perform(get("/espi/1_1/resource/ApplicationInformation/" + UUID.randomUUID())
+                            .accept(MediaType.APPLICATION_ATOM_XML))
+                    .andExpect(EspiErrorResponses.insufficientScope());
+
+            verifyNoInteractions(applicationInformationService);
         }
 
         @Test

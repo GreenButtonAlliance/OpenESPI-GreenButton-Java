@@ -339,8 +339,11 @@ class BatchBulkIntegrationTest {
 					.authorities(new SimpleGrantedAuthority("FB_4"), new SimpleGrantedAuthority("FB_5"),
 							new SimpleGrantedAuthority("FB_35"));
 			RequestPostProcessor registrationToken = opaqueToken()
-					.attributes(attributes -> attributes.put("resourceURI", tp1Client.resourceUri()))
-					.authorities(new SimpleGrantedAuthority("FB_36"), new SimpleGrantedAuthority("FB_40"));
+					.attributes(attributes -> {
+						attributes.put("resourceURI", tp1Client.resourceUri());
+						attributes.put("client_id", TP1);
+					})
+					.authorities(new SimpleGrantedAuthority("ESPI_REGISTRATION_ACCESS_TOKEN"));
 			RequestPostProcessor thirdPartyAdmin = opaqueToken()
 					.attributes(attributes -> attributes.put("client_id", TP1))
 					.authorities(new SimpleGrantedAuthority("SCOPE_ThirdParty_Admin_Access"));

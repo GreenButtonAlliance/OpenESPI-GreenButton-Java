@@ -51,7 +51,7 @@ public final class RegistrationRequests {
 		return read("backchannel-registration-token-request.json");
 	}
 
-	static <T> T as(ObjectNode body, Class<T> type) {
+	public static <T> T as(ObjectNode body, Class<T> type) {
 		return MAPPER.treeToValue(body, type);
 	}
 

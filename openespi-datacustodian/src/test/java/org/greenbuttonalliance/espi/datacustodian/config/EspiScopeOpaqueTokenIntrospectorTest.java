@@ -21,6 +21,7 @@ package org.greenbuttonalliance.espi.datacustodian.config;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.AuthorityUtils;
@@ -125,6 +126,46 @@ class EspiScopeOpaqueTokenIntrospectorTest {
 
 		assertThat(authorities(introspector.introspect("tok")))
 				.containsExactlyInAnyOrder("FB_1", "FB_3", "FB_35", "FB_51");
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"FB=36_40", "fb=36_40"})
+	@DisplayName("the registration access token scope (sub == client_id) -> ESPI_REGISTRATION_ACCESS_TOKEN only (#251)")
+	void registrationAccessTokenMapsToItsOwnAuthority(String scope) {
+		OpaqueTokenIntrospector asList = new EspiScopeOpaqueTokenIntrospector(
+				delegate("third_party", "third_party", List.of(scope)));
+		OpaqueTokenIntrospector asString = new EspiScopeOpaqueTokenIntrospector(
+				delegate("third_party", "third_party", scope));
+
+		assertThat(List.of(authorities(asList.introspect("tok")), authorities(asString.introspect("tok"))))
+				.containsOnly(List.of("ESPI_REGISTRATION_ACCESS_TOKEN"));
+	}
+
+	@Test
+	@DisplayName("the registration access token scope without sub == client_id grants no authority at all (#251)")
+	void registrationScopeOnAnotherTokenGrantsNothing() {
+		OpaqueTokenIntrospector customer = new EspiScopeOpaqueTokenIntrospector(
+				delegate("customer", "third_party", List.of("FB=36_40")));
+		OpaqueTokenIntrospector withoutClientId = new EspiScopeOpaqueTokenIntrospector(
+				delegateWithScope(List.of("FB=36_40")));
+
+		assertThat(authorities(customer.introspect("tok"))).isEmpty();
+		assertThat(authorities(withoutClientId.introspect("tok"))).isEmpty();
+	}
+
+	@ParameterizedTest(name = "FB=36_40 {0} -> {1}")
+	@CsvSource({"FB=34_35, ESPI_CLIENT_ACCESS_TOKEN", "DataCustodian_Admin_Access, SCOPE_DataCustodian_Admin_Access",
+			"ThirdParty_Admin_Access, SCOPE_ThirdParty_Admin_Access", "openid, SCOPE_openid", "FB=4, FB_4"})
+	@DisplayName("beside any second scope the registration scope grants nothing; the other scope keeps its own (#251)")
+	void registrationScopeBesideAnotherGrantsNothing(String other, String otherAuthority) {
+		OpaqueTokenIntrospector registrationFirst = new EspiScopeOpaqueTokenIntrospector(
+				delegate("third_party", "third_party", List.of("FB=36_40", other)));
+		OpaqueTokenIntrospector registrationLast = new EspiScopeOpaqueTokenIntrospector(
+				delegate("third_party", "third_party", other + " FB=36_40"));
+
+		assertThat(List.of(authorities(registrationFirst.introspect("tok")),
+				authorities(registrationLast.introspect("tok"))))
+				.containsOnly(List.of(otherAuthority));
 	}
 
 	@Test
