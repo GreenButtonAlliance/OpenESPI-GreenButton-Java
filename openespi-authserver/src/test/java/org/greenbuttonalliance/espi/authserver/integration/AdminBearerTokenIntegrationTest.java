@@ -128,16 +128,12 @@ class AdminBearerTokenIntegrationTest extends AbstractAuthserverIntegrationTest 
 	}
 
 	@Test
-	@DisplayName("espi_admin token passes the @PreAuthorize check on every admin controller")
-	void adminTokenPassesMethodSecurityOnEachController() throws Exception {
-		String token = adminToken();
-		for (String path : new String[] {
-				"/api/v1/certificates/expiring",
-				"/api/v1/datacustodian/mappings/ghsa-mh65-missing"}) {
-			int status = mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-					.andReturn().getResponse().getStatus();
-			assertThat(status).as(path).isNotIn(401, 403);
-		}
+	@DisplayName("espi_admin token passes the @PreAuthorize check on the certificate controller")
+	void adminTokenPassesMethodSecurityOnCertificates() throws Exception {
+		int status = mockMvc.perform(get("/api/v1/certificates/expiring")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken()))
+				.andReturn().getResponse().getStatus();
+		assertThat(status).isNotIn(401, 403);
 	}
 
 	@Test

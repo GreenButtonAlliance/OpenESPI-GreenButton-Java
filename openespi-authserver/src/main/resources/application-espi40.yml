@@ -102,7 +102,6 @@ espi:
     
   # Token settings - ESPI 4.0 Requirements
   token:
-    format: opaque  # REQUIRED for ESPI 4.0
     access-token-lifetime: PT6H   # 6 hours maximum
     refresh-token-lifetime: PT72H # 72 hours maximum
     authorization-code-lifetime: PT5M # 5 minutes maximum

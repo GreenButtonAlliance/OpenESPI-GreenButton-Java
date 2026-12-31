@@ -17,7 +17,6 @@ Welcome to the comprehensive documentation for the OpenESPI Authorization Server
 
 | Document | Description |
 |----------|-------------|
-| **[OIDC UserInfo Endpoint](OIDC_USERINFO_ENDPOINT.md)** | UserInfo endpoint with ESPI claims |
 | **[Migration Roadmap](MIGRATION_ROADMAP.md)** | Spring Boot 3.5 migration plan |
 
 ## 🚀 Quick Start
@@ -43,7 +42,7 @@ The OpenESPI Authorization Server provides:
 
 - **OAuth2/OIDC Authorization**: Standards-compliant authorization server
 - **ESPI 4.0 Compliance**: Full NAESB ESPI 4.0 support with TLS 1.3
-- **DataCustodian Integration**: Seamless integration with OpenESPI DataCustodian
+- **Data Custodian delegation**: customer login and consent at the DC (signed handoff), and the AS → DC back-channel
 - **Certificate Authentication**: X.509 client certificate support
 - **Green Button Alliance Extensions**: Specialized claims and scopes
 
@@ -52,8 +51,7 @@ The OpenESPI Authorization Server provides:
 ```mermaid
 graph TB
     A[Third Party Applications] --> B[Authorization Server]
-    B --> C[DataCustodian Integration]
-    B --> D[OIDC UserInfo]
+    B --> C[Signed handoff + back-channel]
     B --> E[OAuth2 Client Management]
     C --> F[OpenESPI DataCustodian]
     
@@ -76,8 +74,6 @@ graph TB
 |------------------|-----------|---------|
 | **OAuth2 Standard** | `/oauth2/*` | Standard OAuth2 endpoints |
 | **Client Management** | `/admin/oauth2/clients` | OAuth2 client registration and management |
-| **DataCustodian Integration** | `/api/v1/datacustodian` | Integration with OpenESPI DataCustodian |
-| **OIDC UserInfo** | `/userinfo` | OpenID Connect user information with ESPI claims |
 
 ### Authentication Methods
 
@@ -134,14 +130,12 @@ FB=4_5_15;IntervalDuration=900;BlockDuration=daily;HistoryLength=2592000
 
 - `/actuator/health` - Overall application health
 - `/actuator/health/espi-compliance` - ESPI compliance status
-- `/api/v1/datacustodian/health` - DataCustodian integration health
 
 ### Metrics
 
 - OAuth2 token issuance rates
 - ESPI scope usage analytics
 - Certificate authentication metrics
-- DataCustodian integration performance
 
 ## 🧪 Testing
 
@@ -218,7 +212,6 @@ FB=4_5_15;IntervalDuration=900;BlockDuration=daily;HistoryLength=2592000
 - [ ] OAuth2 client registered
 - [ ] Authorization code flow implemented
 - [ ] Token refresh handling implemented
-- [ ] UserInfo endpoint integration complete
 - [ ] Error handling implemented
 - [ ] Security measures implemented
 - [ ] Testing completed

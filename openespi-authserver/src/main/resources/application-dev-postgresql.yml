@@ -47,13 +47,6 @@ spring:
       authorizationserver:
         issuer: http://localhost:9999
 
-# ESPI Configuration
-espi:
-  token:
-    format: opaque  # ESPI standard - opaque access tokens
-  datacustodian:
-    endpoint: http://localhost:8080
-
 # Logging Configuration
 logging:
   level:

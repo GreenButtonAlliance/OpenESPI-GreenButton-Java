@@ -146,6 +146,19 @@ class PostgreSqlTestcontainersIntegrationTest {
         }
 
         @Test
+        @DisplayName("#407, #388: no Data Custodian integration or OIDC UserInfo objects, so no customer id outlives its authorization")
+        void hasNoDataCustodianIntegrationOrUserInfoObjects() {
+            List<String> leftovers = jdbcTemplate.queryForList("""
+                    SELECT table_name || '.' || column_name FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND (table_name LIKE '%datacustodian%' OR column_name LIKE 'datacustodian%'
+                           OR table_name LIKE '%user_info%' OR table_name = 'oidc_claims_mapping')
+                    """, String.class);
+
+            assertThat(leftovers).isEmpty();
+        }
+
+        @Test
         @DisplayName("Should have proper indexes on oauth2_registered_client")
         void shouldHaveProperIndexesOnRegisteredClient() {
             // When

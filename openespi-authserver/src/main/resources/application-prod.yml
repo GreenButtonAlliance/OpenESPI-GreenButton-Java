@@ -103,7 +103,7 @@ spring:
     clean-disabled: true
     # Known defect (#390): this cap (from #123) skips V7 (handoff_nonces), V9 (admin_users)
     # and V11 (cascading client deletes), which the AS needs, so it does not start on an empty
-    # MySQL database. The MySQL migrations are V1, V2, V7, V9, V11 (no V3; V4-V6 .disabled, #145).
+    # MySQL database. The MySQL migrations are V1, V2, V7, V9, V11 (no V3-V5; V6 .disabled, #145).
     target: "2.0.0"
 
 # Logging Configuration - Production Levels
@@ -144,12 +144,9 @@ management:
 
 # ESPI Configuration - Production
 espi:
-  # Token format: opaque (ESPI standard) - REQUIRED for production
-  token:
-    format: opaque
-  # HTTPS endpoints only in production
-  datacustodian:
-    endpoint: ${DATACUSTODIAN_ENDPOINT:https://datacustodian.greenbuttonalliance.org}
+  # HTTPS endpoints only in production. The Data Custodian's are espi.datacustodian.base-url and
+  # espi.backchannel.endpoint in application.yml; set DATACUSTODIAN_BASE_URL and
+  # DATACUSTODIAN_BACKCHANNEL_ENDPOINT, or they fall back to localhost (#441).
   thirdparty:
     endpoint: ${THIRDPARTY_ENDPOINT:https://thirdparty.greenbuttonalliance.org}
   # Security settings

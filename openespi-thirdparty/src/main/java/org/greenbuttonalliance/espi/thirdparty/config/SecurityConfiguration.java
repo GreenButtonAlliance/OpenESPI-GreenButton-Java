@@ -61,7 +61,6 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.client.RestTemplate;
 
 import java.util.Arrays;
 
@@ -250,7 +249,6 @@ public class SecurityConfiguration {
 
     /**
      * WebClient configured with OAuth2 support for making authenticated API calls.
-     * This is the PREFERRED method for HTTP calls - replaces RestTemplate.
      */
     @Bean
     public WebClient webClient(OAuth2AuthorizedClientManager authorizedClientManager) {
@@ -270,17 +268,6 @@ public class SecurityConfiguration {
     @Bean
     public org.springframework.web.client.RestClient.Builder restClientBuilder() {
         return org.springframework.web.client.RestClient.builder();
-    }
-
-    /**
-     * Legacy RestTemplate bean for backward compatibility.
-     * TODO: Replace all RestTemplate usage with OAuth2-enabled WebClient.
-     * @deprecated Use webClient() bean instead for OAuth2-aware HTTP calls.
-     */
-    @Bean("restTemplate")
-    @Deprecated
-    public RestTemplate restTemplate() {
-        return new RestTemplate();
     }
 
     @Bean

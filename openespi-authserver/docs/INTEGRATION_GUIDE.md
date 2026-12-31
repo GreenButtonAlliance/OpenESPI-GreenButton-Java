@@ -28,8 +28,7 @@ This guide provides comprehensive instructions for integrating with the OpenESPI
 1. **Register your client application**
 2. **Implement OAuth2 Authorization Code flow**
 3. **Handle ESPI-specific scopes**
-4. **Integrate with UserInfo endpoint**
-5. **Test compliance requirements**
+4. **Test compliance requirements**
 
 ## Authentication Flows
 
@@ -274,33 +273,13 @@ async function handleCallback(req, res) {
       redirect_uri: 'https://yourapp.com/callback'
     });
     
+    // Read the customer's data at the Data Custodian with this token
     const accessToken = result.token.access_token;
-    
-    // Get user info
-    const userInfo = await getUserInfo(accessToken);
-    console.log('User info:', userInfo);
+    const resourceURI = result.token.resourceURI;
     
   } catch (error) {
     console.error('Token exchange failed:', error);
   }
-}
-```
-
-#### UserInfo Request
-```javascript
-async function getUserInfo(accessToken) {
-  const response = await fetch('https://authorization.greenbuttonalliance.org/userinfo', {
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-      'Accept': 'application/json'
-    }
-  });
-  
-  if (!response.ok) {
-    throw new Error(`UserInfo request failed: ${response.status}`);
-  }
-  
-  return await response.json();
 }
 ```
 
@@ -329,40 +308,8 @@ public class OAuth2Config {
             .scope("openid", "profile", "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000")
             .authorizationUri("https://authorization.greenbuttonalliance.org/oauth2/authorize")
             .tokenUri("https://authorization.greenbuttonalliance.org/oauth2/token")
-            .userInfoUri("https://authorization.greenbuttonalliance.org/userinfo")
-            .userNameAttributeName("sub")
             .clientName("ESPI Client")
             .build();
-    }
-}
-```
-
-#### OAuth2 Controller
-```java
-@RestController
-public class OAuth2Controller {
-    
-    @Autowired
-    private OAuth2AuthorizedClientService authorizedClientService;
-    
-    @GetMapping("/user")
-    public Map<String, Object> user(OAuth2AuthenticationToken authentication) {
-        OAuth2AuthorizedClient authorizedClient = authorizedClientService
-            .loadAuthorizedClient("espi", authentication.getName());
-        
-        return getUserInfo(authorizedClient.getAccessToken().getTokenValue());
-    }
-    
-    private Map<String, Object> getUserInfo(String accessToken) {
-        WebClient webClient = WebClient.builder()
-            .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
-            .build();
-        
-        return webClient.get()
-            .uri("https://authorization.greenbuttonalliance.org/userinfo")
-            .retrieve()
-            .bodyToMono(Map.class)
-            .block();
     }
 }
 ```
@@ -372,7 +319,6 @@ public class OAuth2Controller {
 #### OAuth2 Client with requests-oauthlib
 ```python
 from requests_oauthlib import OAuth2Session
-import requests
 
 class ESPIOAuth2Client:
     def __init__(self, client_id, client_secret, redirect_uri):
@@ -381,7 +327,6 @@ class ESPIOAuth2Client:
         self.redirect_uri = redirect_uri
         self.authorization_base_url = 'https://authorization.greenbuttonalliance.org/oauth2/authorize'
         self.token_url = 'https://authorization.greenbuttonalliance.org/oauth2/token'
-        self.userinfo_url = 'https://authorization.greenbuttonalliance.org/userinfo'
     
     def get_authorization_url(self, scopes):
         oauth = OAuth2Session(self.client_id, scope=scopes, redirect_uri=self.redirect_uri)
@@ -396,15 +341,6 @@ class ESPIOAuth2Client:
             client_secret=self.client_secret
         )
         return token
-    
-    def get_user_info(self, token):
-        headers = {
-            'Authorization': f'Bearer {token["access_token"]}',
-            'Accept': 'application/json'
-        }
-        response = requests.get(self.userinfo_url, headers=headers)
-        response.raise_for_status()
-        return response.json()
 ```
 
 #### Usage Example
@@ -428,10 +364,6 @@ print(f'Please go to {auth_url} and authorize access.')
 # After user authorization, exchange code for token
 authorization_response = input('Paste the full redirect URL here:')
 token = client.get_token(authorization_response, state)
-
-# Get user information
-user_info = client.get_user_info(token)
-print('User information:', user_info)
 ```
 
 ### 4. cURL Examples
@@ -444,13 +376,6 @@ curl -X POST https://authorization.greenbuttonalliance.org/oauth2/token \
   -d "grant_type=authorization_code" \
   -d "code=authorization_code_value" \
   -d "redirect_uri=https://yourapp.com/callback"
-```
-
-#### UserInfo Request
-```bash
-curl -X GET https://authorization.greenbuttonalliance.org/userinfo \
-  -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
-  -H "Accept: application/json"
 ```
 
 #### Token Introspection
@@ -509,11 +434,6 @@ describe('OAuth2 Integration', () => {
     const token = await exchangeCodeForToken(authCode);
     expect(token.access_token).toBeDefined();
     expect(token.token_type).toBe('Bearer');
-    
-    // 4. Get user info
-    const userInfo = await getUserInfo(token.access_token);
-    expect(userInfo.sub).toBeDefined();
-    expect(userInfo.customer_id).toBeDefined();
   });
 });
 ```

@@ -113,11 +113,7 @@ management:
 
 # ESPI Configuration
 espi:
-  # Token format: opaque (ESPI standard) or jwt (experimental)
-  token:
-    format: opaque  # Default to ESPI-compliant opaque tokens
   datacustodian:
-    endpoint: http://localhost:8080
     # Base URL of the Data Custodian — used by AuthorizeDelegateController to redirect the
     # customer to DC's /oauth/authorize-screen for login + consent. MUST be reachable from the
     # customer's browser, not just from the AS server (it's a 302 target).

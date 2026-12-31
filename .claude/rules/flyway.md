@@ -11,7 +11,7 @@ Flyway manages database schema migrations. The DC and TP share one version seque
 - **Vendor-specific scripts**: `openespi-common/src/main/resources/db/vendor/{mysql,postgres,h2}/V2__*_Specific_Tables.sql`
 - **Handoff**: `openespi-handoff/src/main/resources/db/migration/V4__Create_Handoff_Nonces.sql`, used by the DC only
 - **Third Party**: `openespi-thirdparty/src/main/resources/db/thirdparty/{mysql,postgres,h2}/V7__Create_subscription_feed_fetches.sql` (#89) runs after the common scripts; V7 is reserved for it in the shared version sequence (V4 is the handoff nonces, used by the DC only)
-- **Authorization Server**: has its own Flyway scripts under `openespi-authserver/src/main/resources/db/vendor/`; these currently diverge by vendor (MySQL V4–V6 are `.disabled` and there is no MySQL V3; see #145). The PostgreSQL set applies in full on a fresh database and `PostgreSqlTestcontainersIntegrationTest` runs it (#152)
+- **Authorization Server**: has its own Flyway scripts under `openespi-authserver/src/main/resources/db/vendor/`; these currently diverge by vendor (MySQL V6 is `.disabled` and there is no MySQL V3; see #145). V4 and V5 were deleted by #407 and are not reused. The PostgreSQL set applies in full on a fresh database and `PostgreSqlTestcontainersIntegrationTest` runs it (#152)
 - **Run migrations**: Automatically on application startup with `spring.flyway.enabled=true`
 
 When adding or modifying an entity, update the Flyway migration scripts to match its JPA definition.
