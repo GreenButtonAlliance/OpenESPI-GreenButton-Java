@@ -28,6 +28,7 @@ import org.greenbuttonalliance.espi.common.repositories.usage.SubscriptionReposi
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.test.AbstractPostgreSqlIntegrationTest;
 import org.greenbuttonalliance.espi.common.test.BulkCandidatesScenario;
+import org.greenbuttonalliance.espi.common.test.RegistrationScenario;
 import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,6 +67,19 @@ class SubscriptionPostgreSQLIntegrationTest extends AbstractPostgreSqlIntegratio
     void shouldSelectBulkCandidates() {
         BulkCandidatesScenario.verify(authorizationRepository, applicationInformationRepository,
                 retailCustomerRepository, entityManager);
+    }
+
+    @Test
+    @DisplayName("Should revoke only the client's ACTIVE registration token Authorization (#251)")
+    void shouldRevokeOnlyTheClientsRegistrationTokenAuthorization() {
+        RegistrationScenario.verifyRevocation(authorizationRepository, applicationInformationRepository,
+                retailCustomerRepository, entityManager);
+    }
+
+    @Test
+    @DisplayName("Should store the longest ApplicationInformation values espi.xsd allows (#251)")
+    void shouldStoreTheLongestApplicationInformationValues() {
+        RegistrationScenario.verifySchemaLengthsFit(applicationInformationRepository, entityManager);
     }
 
     @Test

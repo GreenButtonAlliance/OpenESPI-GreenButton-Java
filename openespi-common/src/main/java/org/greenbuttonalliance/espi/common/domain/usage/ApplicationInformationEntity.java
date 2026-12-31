@@ -184,7 +184,7 @@ public class ApplicationInformationEntity extends IdentifiedObject {
     /**
      * Client name for the application.
      */
-    @Column(name = "client_name")
+    @Column(name = "client_name", length = 256)
     private String clientName;
 
     /**
@@ -228,7 +228,7 @@ public class ApplicationInformationEntity extends IdentifiedObject {
     /**
      * Software ID identifier.
      */
-    @Column(name = "software_id")
+    @Column(name = "software_id", length = 256)
     private String softwareId;
 
     /**
@@ -275,7 +275,7 @@ public class ApplicationInformationEntity extends IdentifiedObject {
         name = "application_information_scopes",
         joinColumns = @JoinColumn(name = "application_information_id")
     )
-    @Column(name = "scope")
+    @Column(name = "scope", length = 256)
     private Set<String> scope = new HashSet<>();
 
     /**

@@ -1,0 +1,116 @@
+/*
+ * Copyright (c) 2026 Green Button Alliance, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.greenbuttonalliance.espi.common.test;
+
+import jakarta.persistence.LockModeType;
+import org.greenbuttonalliance.espi.common.domain.usage.ApplicationInformationEntity;
+import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
+import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
+import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.scope.RegistrationAccessTokenScope;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+/**
+ * What the registration back-channel (#251) asks of the database, one scenario each, run on H2, MySQL and
+ * PostgreSQL. Unique values, as the containers' databases outlive a test class.
+ */
+public final class RegistrationScenario {
+
+	private static final String SCOPE = RegistrationAccessTokenScope.VALUE;
+
+	private RegistrationScenario() {
+	}
+
+	/**
+	 * {@link AuthorizationRepository#revokeActiveByClientIdAndScope}: revokes the client's ACTIVE Authorization with
+	 * that scope, and none with another scope, of another client, of a customer, or not ACTIVE. The row is locked
+	 * first with {@link ApplicationInformationRepository#findWithLockByClientId}, as a renewal does, and an entity
+	 * loaded before the update does not keep its old status.
+	 */
+	public static void verifyRevocation(AuthorizationRepository authorizations,
+										ApplicationInformationRepository applications,
+										RetailCustomerRepository customers, TestEntityManager entityManager) {
+		ApplicationInformationEntity application = applications.save(TestDataBuilders.createValidApplicationInformation());
+		ApplicationInformationEntity other = applications.save(TestDataBuilders.createValidApplicationInformation());
+		RetailCustomerEntity customer = customers.save(TestDataBuilders.createValidRetailCustomer());
+		UUID former = authorization(authorizations, application, null, SCOPE, AuthorizationEntity.STATUS_ACTIVE);
+		UUID expired = authorization(authorizations, application, null, SCOPE, AuthorizationEntity.STATUS_EXPIRED);
+		UUID bulk = authorization(authorizations, application, null, "FB=34_35", AuthorizationEntity.STATUS_ACTIVE);
+		UUID ofCustomer = authorization(authorizations, application, customer, SCOPE, AuthorizationEntity.STATUS_ACTIVE);
+		UUID ofOther = authorization(authorizations, other, null, SCOPE, AuthorizationEntity.STATUS_ACTIVE);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(applications.findWithLockByClientId(application.getClientId()))
+				.hasValueSatisfying(locked -> assertThat(locked)
+						.returns(application.getId(), ApplicationInformationEntity::getId)
+						.returns(LockModeType.PESSIMISTIC_WRITE, entityManager.getEntityManager()::getLockMode));
+		assertThat(authorizations.findById(former)).isPresent();
+
+		assertThat(authorizations.revokeActiveByClientIdAndScope(application.getClientId(), SCOPE)).isEqualTo(1);
+
+		assertThat(authorizations.findAllById(Set.of(former, expired, bulk, ofCustomer, ofOther)))
+				.extracting(AuthorizationEntity::getId, AuthorizationEntity::getStatus)
+				.containsExactlyInAnyOrder(
+						tuple(former, AuthorizationEntity.STATUS_REVOKED),
+						tuple(expired, AuthorizationEntity.STATUS_EXPIRED),
+						tuple(bulk, AuthorizationEntity.STATUS_ACTIVE),
+						tuple(ofCustomer, AuthorizationEntity.STATUS_ACTIVE),
+						tuple(ofOther, AuthorizationEntity.STATUS_ACTIVE));
+	}
+
+	/** Every value espi.xsd allows fits its column: 256 characters for the String256 elements. */
+	public static void verifySchemaLengthsFit(ApplicationInformationRepository applications,
+											  TestEntityManager entityManager) {
+		String longest = "é".repeat(256);
+		ApplicationInformationEntity application = TestDataBuilders.createValidApplicationInformation();
+		application.setClientName(longest);
+		application.setSoftwareId(longest);
+		application.setThirdPartyApplicationDescription(longest);
+		application.setScope(Set.of(longest));
+		application.setContacts(Set.of(longest));
+		applications.save(application);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(applications.findById(application.getId()))
+				.hasValueSatisfying(stored -> assertThat(stored)
+						.returns(longest, ApplicationInformationEntity::getClientName)
+						.returns(longest, ApplicationInformationEntity::getSoftwareId)
+						.returns(longest, ApplicationInformationEntity::getThirdPartyApplicationDescription)
+						.returns(Set.of(longest), a -> Set.copyOf(a.getScope()))
+						.returns(Set.of(longest), a -> Set.copyOf(a.getContacts())));
+	}
+
+	private static UUID authorization(AuthorizationRepository authorizations, ApplicationInformationEntity application,
+									  RetailCustomerEntity customer, String scope, String status) {
+		AuthorizationEntity authorization = TestDataBuilders.createValidAuthorization();
+		authorization.setApplicationInformation(application);
+		authorization.setRetailCustomer(customer);
+		authorization.setScope(scope);
+		authorization.setStatus(status);
+		return authorizations.save(authorization).getId();
+	}
+}

@@ -1,0 +1,42 @@
+{
+  "client_id": "163310ec-44e2-54ed-b035-ae16a66f2607",
+  "client_secret": "example-client-secret-not-for-deployment",
+  "client_id_issued_at": 1798718400,
+  "client_name": "Énergie Montréal",
+  "redirect_uris": [
+    "https://tp.example.com/ThirdParty/login/oauth2/code/datacustodian",
+    "https://tp.example.com/ThirdParty/login/oauth2/code/datacustodian-monthly"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token",
+    "client_credentials"
+  ],
+  "scopes": [
+    "FB=1_3_4_5_13_14_15_19_28_32_33_34_35_37_38_39_40",
+    "FB=34_35",
+    "FB=36_40"
+  ],
+  "software_id": "0dd6e6f6-c7c1-5816-9fb8-0dfd52c4c10c",
+  "software_version": "1.00.00",
+  "third_party_notify_uri": "https://tp.example.com/ThirdParty/espi/1_1/Notification",
+  "client_uri": "https://tp.example.com/ThirdParty",
+  "logo_uri": "https://tp.example.com/ThirdParty/logo.png",
+  "tos_uri": "https://tp.example.com/ThirdParty/terms",
+  "policy_uri": "https://tp.example.com/ThirdParty/privacy",
+  "contacts": [
+    "support@tp.example.com",
+    "security@tp.example.com"
+  ],
+  "third_party_application_description": "Compares a household's energy use with last year's",
+  "third_party_application_status": 2,
+  "third_party_application_type": 1,
+  "third_party_application_use": 1,
+  "third_party_phone": "+1 514 555 0100",
+  "third_party_user_portal_screen_uri": "https://tp.example.com/ThirdParty/home",
+  "registration": {
+    "grant_key": "6cec41a1-6ff3-590e-bed6-83277497c33c",
+    "access_token": "example-registration-access-token-1",
+    "expires_at": "2030-01-01T06:00:00Z"
+  }
+}
