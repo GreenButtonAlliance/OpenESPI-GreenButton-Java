@@ -101,10 +101,7 @@ spring:
     schemas: oauth2_authserver
     validate-on-migrate: true
     clean-disabled: true
-    # Known defect (#390): this cap (from #123) skips V7 (handoff_nonces), V9 (admin_users)
-    # and V11 (cascading client deletes), which the AS needs, so it does not start on an empty
-    # MySQL database. The MySQL migrations are V1, V2, V7, V9, V11 (no V3-V5; V6 .disabled, #145).
-    target: "2.0.0"
+    # No target: the AS needs every migration (#390).
 
 # Logging Configuration - Production Levels
 logging:
