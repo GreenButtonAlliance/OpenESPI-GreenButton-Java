@@ -37,4 +37,9 @@ class RegistrationTokenRenewalIntegrationTest extends AbstractAuthserverIntegrat
 	public String registrarSecret() {
 		return "registrar-test-secret";
 	}
+
+	@Override
+	public void refreshStatistics() {
+		jdbc().execute("ANALYZE TABLE oauth2_authorization");
+	}
 }

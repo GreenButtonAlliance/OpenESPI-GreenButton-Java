@@ -17,6 +17,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.RegistrationTokenBack
 import org.greenbuttonalliance.espi.authserver.registration.RegistrationAccessTokenIssuer;
 import org.greenbuttonalliance.espi.authserver.registration.RegistrationTokenRenewal;
 import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -76,6 +78,9 @@ interface RegistrationTokenRenewalScenarios extends RegistrationRequests {
 			"https://dc.example/DataCustodian/espi/1_1/resource/Authorization/33333333-3333-5333-8333-333333333333";
 	String BULK_URI =
 			"https://dc.example/DataCustodian/espi/1_1/resource/Batch/Bulk/44444444-4444-5444-8444-444444444444";
+
+	/** The {@code principal_name} of the rows {@link #insertCustomerGrants} adds. */
+	String INSERTED_CUSTOMER = "renewal-scenario-customer";
 
 	/** A registered client, with the registration access token its registration returned. */
 	record Registered(String clientId, String clientSecret, String token) {
@@ -206,6 +211,10 @@ interface RegistrationTokenRenewalScenarios extends RegistrationRequests {
 		Registered quick = register();
 		OAuth2Authorization slowToken = issue(slow);
 		OAuth2Authorization quickToken = issue(quick);
+		// As in a real deployment, most of a client's rows are customer grants. Only then does MySQL look for its
+		// tokens through the grant type's index, which leads to the other client's tokens as well.
+		insertCustomerGrants(slow, quick);
+		refreshStatistics();
 		CountDownLatch slowAtTheDc = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
 		doAnswer(call -> {
@@ -334,6 +343,29 @@ interface RegistrationTokenRenewalScenarios extends RegistrationRequests {
 	private OAuth2Authorization issue(Registered client) {
 		return new RegistrationAccessTokenIssuer(new OAuth2AccessTokenGenerator(), authorizations(),
 				context().getBean(AuthorizationServerSettings.class)).issue(registeredClient(client));
+	}
+
+	/** Brings the optimizer's numbers for {@code oauth2_authorization} up to date, where that changes its choice. */
+	default void refreshStatistics() {
+	}
+
+	/** Gives each client more customer grants than the database has {@code client_credentials} rows, and at least 200. */
+	private void insertCustomerGrants(Registered... clients) {
+		int clientCredentials = jdbc().queryForObject("SELECT COUNT(*) FROM oauth2_authorization"
+				+ " WHERE authorization_grant_type = 'client_credentials'", Integer.class);
+		int perClient = Math.max(200, 2 * clientCredentials);
+		for (Registered client : clients) {
+			String registeredClientId = registeredClient(client).getId();
+			jdbc().batchUpdate("INSERT INTO oauth2_authorization"
+							+ " (id, registered_client_id, principal_name, authorization_grant_type) VALUES (?, ?, ?, ?)",
+					IntStream.range(0, perClient).mapToObj(i -> new Object[] {UUID.randomUUID().toString(),
+							registeredClientId, INSERTED_CUSTOMER, "authorization_code"}).toList());
+		}
+	}
+
+	@AfterEach
+	default void deleteTheInsertedCustomerGrants() {
+		jdbc().update("DELETE FROM oauth2_authorization WHERE principal_name = ?", INSERTED_CUSTOMER);
 	}
 
 	private OAuth2Authorization customerGrant(Registered client) {
