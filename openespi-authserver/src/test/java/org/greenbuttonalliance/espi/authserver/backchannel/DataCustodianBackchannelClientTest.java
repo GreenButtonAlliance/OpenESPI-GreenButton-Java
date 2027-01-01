@@ -10,11 +10,14 @@
 
 package org.greenbuttonalliance.espi.authserver.backchannel;
 
+import org.greenbuttonalliance.espi.authserver.AuthserverLogs;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -25,6 +28,8 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,6 +69,9 @@ class DataCustodianBackchannelClientTest {
 	private static final String RETAIL_CUSTOMER_ID = "89b48a80-4453-5af4-beec-f80e151886f9";
 	private static final String RESOURCE_BASE =
 			"https://utilityapi.com/DataCustodian/espi/1_1/resource";
+
+	@RegisterExtension
+	final AuthserverLogs logs = new AuthserverLogs();
 
 	private RestClient.Builder builder;
 	private MockRestServiceServer server;
@@ -131,12 +139,16 @@ class DataCustodianBackchannelClientTest {
 						RESOURCE_BASE + "/Batch/Subscription/" + RES_SUB_ID,
 						RESOURCE_BASE + "/Authorization/" + AUTH_ID,
 						RESOURCE_BASE + "/Batch/RetailCustomer/" + RETAIL_CUSTOMER_ID);
+		// #436, #438: of the DC's answer only the authorization id is logged, and never the grant's correlation id.
+		assertThat(logs.aboveDebug()).singleElement().asString()
+				.contains("third_party", AUTH_ID.toString())
+				.doesNotContain(RESOURCE_BASE, "corr-7f3a1c20");
 
 		server.verify();
 	}
 
 	@Test
-	@DisplayName("4xx response throws DataCustodianBackchannelException with response body in message")
+	@DisplayName("#436: a 4xx response throws DataCustodianBackchannelException with the status, never the response body")
 	void clientError() {
 		server.expect(requestTo("http://dc.example/internal/backchannel/v1/subscriptions"))
 				.andRespond(withStatus(HttpStatus.BAD_REQUEST)
@@ -147,9 +159,29 @@ class DataCustodianBackchannelClientTest {
 
 		assertThatThrownBy(() -> client.provision(
 				new BackchannelRequest("c", "tp", "", RETAIL_CUSTOMER_ID, List.of(), null, null)))
+				.isInstanceOfSatisfying(DataCustodianBackchannelException.class,
+						e -> assertThat(e.failureCode()).isEqualTo("HTTP 400"))
+				.hasMessage("DC back-channel 400 BAD_REQUEST");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"authorization_id\":\"dc-private-detail\"}", "dc-private-detail"})
+	@DisplayName("#436: an answer that cannot be read is an exception that quotes none of it, its stack trace included")
+	void unreadableAnswer(String body) {
+		server.expect(requestTo("http://dc.example/internal/backchannel/v1/subscriptions"))
+				.andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(body));
+
+		assertThatThrownBy(() -> client.provision(
+				new BackchannelRequest("c", "tp", "FB_1", RETAIL_CUSTOMER_ID, List.of(), null, null)))
 				.isInstanceOf(DataCustodianBackchannelException.class)
-				.hasMessageContaining("400")
-				.hasMessageContaining("granted_scope is missing");
+				.hasMessageStartingWith("DC back-channel answer could not be read (")
+				.satisfies(e -> assertThat(stackTrace(e)).doesNotContain("dc-private-detail"));
+	}
+
+	private static String stackTrace(Throwable e) {
+		StringWriter trace = new StringWriter();
+		e.printStackTrace(new PrintWriter(trace));
+		return trace.toString();
 	}
 
 	@Test

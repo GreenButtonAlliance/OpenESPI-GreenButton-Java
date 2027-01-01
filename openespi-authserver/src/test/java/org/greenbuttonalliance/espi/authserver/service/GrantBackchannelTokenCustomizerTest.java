@@ -10,6 +10,7 @@
 
 package org.greenbuttonalliance.espi.authserver.service;
 
+import org.greenbuttonalliance.espi.authserver.AuthserverLogs;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.BackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelRequest;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -82,6 +84,9 @@ class GrantBackchannelTokenCustomizerTest {
 	private static final Instant TOKEN_EXPIRY = ISSUED_AT.plusSeconds(3600);
 	private static final Instant TERM_START = ISSUED_AT.minusSeconds(86_400);
 	private static final long ONE_YEAR = 31_536_000L;
+
+	@RegisterExtension
+	final AuthserverLogs authserverLogs = new AuthserverLogs();
 
 	@Mock
 	private DataCustodianBackchannelClient client;
@@ -576,6 +581,26 @@ class GrantBackchannelTokenCustomizerTest {
 						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.SERVER_ERROR));
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+	}
+
+	@Test
+	@DisplayName("#438: a refused code exchange is logged with the authorization id, never the grant's correlation id")
+	void refusedExchangeLogsTheAuthorizationIdOnly() {
+		// An authorization id unrelated to the correlation id, as Spring Authorization Server assigns it
+		String id = "5b0d1f7e-8c3a-4e52-9f16-0a7c4d2e6b81";
+		OAuth2Authorization noTerm = OAuth2Authorization.from(
+				authorizationWithGrantContextNoTerm("corr-438-term", CUSTOMER, "FB_1", UP_1.toString())).id(id).build();
+		OAuth2Authorization noCustomerUri = OAuth2Authorization.from(
+				authorizationWithGrantContext("corr-438-fb51", CUSTOMER, "FB=1_51_53", UP_1.toString())).id(id).build();
+		when(client.provision(any())).thenReturn(fullResponse());
+
+		assertThatThrownBy(() -> customizer.customize(buildContext(noTerm)))
+				.isInstanceOf(OAuth2AuthenticationException.class);
+		assertThatThrownBy(() -> customizer.customize(buildContext(noCustomerUri)))
+				.isInstanceOf(OAuth2AuthenticationException.class);
+
+		assertThat(authserverLogs.aboveDebug()).hasSize(2)
+				.allSatisfy(line -> assertThat(line).contains("client=tp-1", id).doesNotContain("corr-438"));
 	}
 
 	@Test

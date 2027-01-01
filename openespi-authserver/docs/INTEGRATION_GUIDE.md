@@ -574,7 +574,8 @@ async function refreshToken(refreshToken) {
 
 ### Debug Mode
 
-Enable debug logging by setting:
+Enable debug logging on a development machine only. Keep a deployed server at `INFO` (the default): at `DEBUG` it
+writes failure details and grant keys to the log.
 ```yaml
 logging:
   level:

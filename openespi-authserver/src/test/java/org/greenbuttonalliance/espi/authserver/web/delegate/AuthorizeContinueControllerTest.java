@@ -10,6 +10,7 @@
 
 package org.greenbuttonalliance.espi.authserver.web.delegate;
 
+import org.greenbuttonalliance.espi.authserver.AuthserverLogs;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContext;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextSessionStore;
 import org.greenbuttonalliance.espi.handoff.HandoffNonceService;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -90,6 +92,9 @@ class AuthorizeContinueControllerTest {
 			"FB%3D4_5_15%3BIntervalDuration%3D3600%3BBlockDuration%3Dmonthly%3BHistoryLength%3D34128000";
 	private static final String REPLAY_PREFIX =
 			"/oauth2/authorize?response_type=code&client_id=tp-1&redirect_uri=https%3A%2F%2Ftp.example%2Fcb";
+
+	@RegisterExtension
+	final AuthserverLogs logs = new AuthserverLogs();
 
 	@Mock
 	private HandoffNonceService nonceService;
@@ -160,6 +165,7 @@ class AuthorizeContinueControllerTest {
 
 			// Delegation state is single-use
 			assertThat(delegationStateService.consume(cid)).isNull();
+			assertLoggedWithTheCorrelationIdAtDebugOnly("Continue: allow path, client_id=tp-1", cid);
 		}
 
 		@Test
@@ -620,6 +626,8 @@ class AuthorizeContinueControllerTest {
 			mockMvc.perform(get("/oauth2/authorize/continue").param("handoff", token))
 					.andExpect(status().isBadRequest())
 					.andExpect(view().name("error/400"));
+
+			assertLoggedWithTheCorrelationIdAtDebugOnly("no delegation state", "corr-unknown");
 		}
 
 		@Test
@@ -659,6 +667,13 @@ class AuthorizeContinueControllerTest {
 	}
 
 	// --- Helpers ---
+
+	/** #438: {@code text} is logged above DEBUG without the grant's correlation id, which a DEBUG line gives. */
+	private void assertLoggedWithTheCorrelationIdAtDebugOnly(String text, String correlationId) {
+		assertThat(logs.aboveDebug()).anyMatch(line -> line.contains(text))
+				.noneMatch(line -> line.contains(correlationId));
+		assertThat(logs.debug()).anyMatch(line -> line.contains(correlationId));
+	}
 
 	private static RegisteredClient client(String... scopes) {
 		RegisteredClient.Builder builder = RegisteredClient.withId("client-internal-id-1")

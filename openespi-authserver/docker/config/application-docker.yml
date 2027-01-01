@@ -166,11 +166,14 @@ management:
 # Logging Configuration
 logging:
   level:
-    org.greenbuttonalliance: INFO
+    # The same names as application-prod.yml (#462)
     org.springframework.security: INFO
+    org.springframework.security.oauth2: INFO
+    org.springframework.security.oauth2.server.authorization: INFO
+    org.greenbuttonalliance.espi: INFO
     org.springframework.web: INFO
     org.hibernate.SQL: WARN
-    org.hibernate.type.descriptor.sql.BasicBinder: WARN
+    org.hibernate.orm.jdbc.bind: WARN
     com.zaxxer.hikari: INFO
     org.flywaydb: INFO
   pattern:

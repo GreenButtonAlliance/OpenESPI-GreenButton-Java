@@ -114,7 +114,9 @@ public class AuthorizeContinueController {
 
 		DelegationStateService.Entry state = delegationStateService.consume(payload.correlationId());
 		if (state == null) {
-			throw new InvalidHandoffException("no delegation state for correlation_id " + payload.correlationId());
+			// #438: the message is logged at WARN, so the correlation id stays out of it.
+			log.debug("No delegation state for correlation_id={}", payload.correlationId());
+			throw new InvalidHandoffException("no delegation state for this handoff");
 		}
 		removePendingConsentAuthorization(state.pendingAuthorizationId());
 		// #345 review: a client suspended, revoked or locked while the customer was at the DC is neither sent a
@@ -205,8 +207,8 @@ public class AuthorizeContinueController {
 		}
 		String url = replay.build(true).toUriString();
 
-		log.info("Continue: allow path, client_id={}, customer={}, correlation_id={}",
-				state.clientId(), payload.principal(), payload.correlationId());
+		log.info("Continue: allow path, client_id={}, customer={}", state.clientId(), payload.principal());
+		log.debug("Continue: allow path of correlation_id={}", payload.correlationId());
 
 		return "redirect:" + url;
 	}

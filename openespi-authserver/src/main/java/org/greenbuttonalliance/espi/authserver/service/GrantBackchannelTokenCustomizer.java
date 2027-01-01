@@ -195,8 +195,8 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		// (duration 0) is a term; "no term" is not.
 		Optional<GrantTerm> grantTerm = GrantTerm.from(authorization);
 		if (grantTerm.isEmpty()) {
-			log.error("Grant has no term at code exchange for client={}, correlation_id={}; not provisioning",
-					clientId, correlationId);
+			log.error("Grant has no term at code exchange for client={}, authorization id={}; not provisioning",
+					clientId, authorization.getId());
 			throw serverError(NO_TERM);
 		}
 		GrantTerm term = grantTerm.get();
@@ -230,8 +230,8 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 		if (grantsCustomerResources(grantedScope) && isBlank(response.customerResourceUri())) {
 			// ESPI: every access token whose scope includes FB_51 carries customerResourceURI. Without it the
 			// Third Party cannot locate the customer resources it was granted, so issue no token at all.
-			log.error("DC back-channel returned no customerResourceURI for an FB_51 grant, client={}, correlation_id={}",
-					clientId, correlationId);
+			log.error("DC back-channel returned no customerResourceURI for an FB_51 grant, client={}, authorization id={}",
+					clientId, authorization.getId());
 			throw new OAuth2AuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
 							"The Data Custodian returned no customerResourceURI for a scope that includes FB_51", null));

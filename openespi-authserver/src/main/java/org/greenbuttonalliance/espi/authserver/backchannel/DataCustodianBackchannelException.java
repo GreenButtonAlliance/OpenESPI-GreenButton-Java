@@ -16,9 +16,9 @@ package org.greenbuttonalliance.espi.authserver.backchannel;
  * surface as this single type.
  *
  * <p>Callers at token-mint time should translate this into an OAuth2 {@code server_error} so the
- * TP receives a standard error response and no token is issued. The exception message captures
- * the underlying cause, including the DC's response body: it is logged at DEBUG only and never put in an OAuth2
- * error description.</p>
+ * TP receives a standard error response and no token is issued. The message and the cause never hold the DC's
+ * response body (#436): the message names the status, or the kind of failure. It is never put in an OAuth2 error
+ * description.</p>
  *
  * <p>#415, #429: a {@code 404} to {@code token-refreshed}, {@code token-issued} or {@code revoked} means the Data
  * Custodian no longer has the grant (it ended or was revoked there) only when its body is the DC's own

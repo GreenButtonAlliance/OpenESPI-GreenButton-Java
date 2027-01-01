@@ -78,7 +78,8 @@ public class DelegatedCustomerAuthenticationFilter extends OncePerRequestFilter 
 		String refusal = ctx == null ? null : refusal(request, ctx);
 		if (ctx == null || refusal != null) {
 			if (ctx != null) {
-				log.warn("Replay of correlation_id={} refused: {}", ctx.correlationId(), refusal);
+				log.warn("Replay refused for client_id={}: {}", ctx.clientId(), refusal);
+				log.debug("Refused replay: correlation_id={}", ctx.correlationId());
 			}
 			chain.doFilter(request, response);
 			return;

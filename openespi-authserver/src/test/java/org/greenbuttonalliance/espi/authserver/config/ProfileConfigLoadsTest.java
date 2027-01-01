@@ -20,6 +20,7 @@
 package org.greenbuttonalliance.espi.authserver.config;
 
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
+import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.greenbuttonalliance.espi.handoff.SignedHandoffCodec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -115,14 +118,7 @@ class ProfileConfigLoadsTest {
 	@Test
 	@DisplayName("a jar started without a profile has no active profile and no default secret")
 	void noProfileIsADeployment() {
-		StandardEnvironment environment = new StandardEnvironment();
-		// Only the jar's own configuration: not the developer's shell (SPRING_PROFILES_ACTIVE, a secret) or -D flags.
-		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
-		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
-		environment.getPropertySources().addFirst(new MapPropertySource("no profile", Map.of(
-				"spring.config.location", "file:src/main/resources/")));
-		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
-				new DefaultBootstrapContext());
+		StandardEnvironment environment = loadWithoutProfile();
 
 		assertThat(environment.getActiveProfiles()).isEmpty();
 		// The values the base configuration resolves to, given to the beans that check them: any default at all fails.
@@ -133,6 +129,46 @@ class ProfileConfigLoadsTest {
 				environment.getProperty(BACKCHANNEL_SECRET, ""), environment))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessage(BACKCHANNEL_SECRET + " is required (set ESPI_BACKCHANNEL_CLIENT_SECRET)");
+	}
+
+	/**
+	 * #462: the AS writes failure details, grant keys and Hibernate's bound values (tokens) below {@code INFO} only, so
+	 * no configuration a deployed server can start with sets any logger below it. Spring Boot applies the longest
+	 * matching logger name, so a level in the base file counts for every profile that does not repeat that name.
+	 */
+	@Test
+	@DisplayName("only the dev profiles log below INFO; a server started without a profile does not")
+	void deployedServersLogAtInfo() throws IOException {
+		Map<String, StandardEnvironment> deployed = new LinkedHashMap<>();
+		deployed.put("no profile", loadWithoutProfile());
+		profiles().stream().filter(profile -> !ConfiguredSecretGuard.DEV_PROFILES.contains(profile))
+				.forEach(profile -> deployed.put(profile, load(profile)));
+
+		assertThat(deployed).containsKeys("no profile", "prod", "docker")
+				.allSatisfy((profile, environment) -> assertThat(belowInfo(environment)).as(profile).isEmpty());
+	}
+
+	/** The {@code logging.level.*} keys set below {@code INFO}, with their level. */
+	private static List<String> belowInfo(StandardEnvironment environment) {
+		return environment.getPropertySources().stream()
+				.filter(EnumerablePropertySource.class::isInstance)
+				.flatMap(source -> Arrays.stream(((EnumerablePropertySource<?>) source).getPropertyNames()))
+				.filter(name -> name.startsWith("logging.level.")).distinct()
+				.map(name -> name + "=" + environment.getProperty(name))
+				.filter(setting -> setting.toUpperCase(Locale.ROOT).matches(".*=(DEBUG|TRACE|ALL)"))
+				.toList();
+	}
+
+	/** Only the jar's own configuration: not the developer's shell (SPRING_PROFILES_ACTIVE, a secret) or -D flags. */
+	private static StandardEnvironment loadWithoutProfile() {
+		StandardEnvironment environment = new StandardEnvironment();
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+		environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+		environment.getPropertySources().addFirst(new MapPropertySource("no profile", Map.of(
+				"spring.config.location", "file:src/main/resources/")));
+		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
+				new DefaultBootstrapContext());
+		return environment;
 	}
 
 	static StandardEnvironment load(String profile) {
