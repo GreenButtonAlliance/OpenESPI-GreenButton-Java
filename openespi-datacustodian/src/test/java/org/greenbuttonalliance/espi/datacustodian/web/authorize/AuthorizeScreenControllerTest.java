@@ -27,8 +27,12 @@ import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepo
 import org.greenbuttonalliance.espi.common.service.RetailCustomerFactory;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.scope.EspiScope;
+import org.greenbuttonalliance.espi.datacustodian.EspiLogs;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -69,6 +73,8 @@ class AuthorizeScreenControllerTest {
 	private static final String TP_CLIENT_ID = "tp-screen-test";
 	private static final String CUSTOMER_USERNAME = "screen-test-customer";
 	private static final String CUSTOMER_PASSWORD = "secret123";
+
+	@RegisterExtension private final EspiLogs logs = new EspiLogs();
 
 	@Autowired private MockMvc mockMvc;
 	@Autowired private SignedHandoffCodec codec;
@@ -272,6 +278,31 @@ class AuthorizeScreenControllerTest {
 		assertThat(ret.consent()).isEqualTo(SignedHandoff.Return.CONSENT_DENY);
 		assertThat(ret.approvedScope()).isNull();
 		assertThat(ret.selectedUsagePointIds()).isEmpty();
+	}
+
+	/** #457: the correlation id is the grant's key at the DC, so a decision logs it at DEBUG only. */
+	@ParameterizedTest
+	@ValueSource(strings = {"allow", "deny"})
+	void a_decision_logs_the_correlation_id_at_debug_only(String decision) throws Exception {
+		String correlationId = UUID.randomUUID().toString();
+		String token = codec.encode(SignedHandoff.Outbound.of(
+				correlationId, Instant.now(), Instant.now().plusSeconds(120), UUID.randomUUID().toString(),
+				TP_CLIENT_ID, "FB=4_5_15", "https://as.example.com/continue"));
+
+		mockMvc.perform(post("/oauth/authorize-screen")
+						.session(viewScreen(token))
+						.with(csrf())
+						.with(user(CUSTOMER_USERNAME).roles("USER"))
+						.param("handoff", token)
+						.param("decision", decision)
+						.param("term", "P1Y")
+						.param("selected_usage_point_ids", electricityUpId.toString()))
+				.andExpect(status().is3xxRedirection());
+
+		assertThat(logs.aboveDebug())
+				.anyMatch(line -> line.contains(TP_CLIENT_ID) && line.contains("decision=" + decision))
+				.noneMatch(line -> line.contains(correlationId));
+		assertThat(logs.all()).anyMatch(line -> line.contains("correlation_id=" + correlationId));
 	}
 
 	@Test

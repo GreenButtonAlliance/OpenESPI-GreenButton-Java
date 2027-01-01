@@ -82,6 +82,27 @@ class BackchannelRejectedValueLogTest {
 		assertThat(output.getAll()).doesNotContain(REJECTED);
 	}
 
+	/** #384: with the real service, a client_id that would forge a log line is neither logged nor returned. */
+	@Test
+	@DisplayName("an unknown client_id with a line break is one log line without the value, and is not returned")
+	void anUnknownClientIdForgesNoLogLine(CapturedOutput output) throws Exception {
+		String answer = mockMvc.perform(post("/internal/backchannel/v1/subscriptions")
+						.with(httpBasic("as-backchannel", "dev-only-backchannel-secret-not-for-deployment"))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"correlation_id": "5e0c7a52-3b1d-5f64-9a8e-7c6d5b4a3f21",
+								 "client_id": "ghost\\r\\n%s", "granted_scope": "FB=4_5_15",
+								 "retail_customer_id": "89b48a80-4453-5af4-beec-f80e151886f9",
+								 "selected_usage_point_ids": [],
+								 "authorized_period": {"start": 1801476000, "duration": 31536000},
+								 "expires_at": "2027-02-01T11:00:00Z"}""".formatted(REJECTED)))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+
+		assertThat(answer).contains("Unknown client_id").doesNotContain("ghost", REJECTED);
+		assertThat(output.getAll()).containsOnlyOnce("Unknown client_id").doesNotContain("ghost", REJECTED);
+	}
+
 	static class DevtoolsDefaults implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
 		@Override

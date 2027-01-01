@@ -18,19 +18,12 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.GrantRevokedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenIssuedRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.TokenRefreshedRequest;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.web.HttpMediaTypeNotAcceptableException;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,9 +49,9 @@ import java.util.Map;
  * </ul>
  *
  * <p>Every refusal (unknown correlation id, a client Authorization, a grant revoked or ended, one outside its term)
- * is the same 404 body, so the answer says nothing about which check failed.</p>
+ * is the same 404 body, so the answer says nothing about which check failed. A malformed request or a failure is
+ * answered by {@link BackchannelErrorAdvice}.</p>
  */
-@Slf4j
 @RestController
 @RequestMapping("/internal/backchannel/v1/authorizations")
 @RequiredArgsConstructor
@@ -89,18 +82,6 @@ public class TokenRefreshedController {
 	}
 
 	private static ResponseEntity<Map<String, String>> notFound() {
-		return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body(Map.of(
-				"error", "not_found",
-				"error_description", "The request cannot be processed"));
-	}
-
-	/** A request that fails validation or cannot be read gets one fixed body, never Boot's {@code /error}. */
-	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
-			HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class})
-	public ResponseEntity<Map<String, String>> handleMalformedRequest(Exception e) {
-		log.debug("Back-channel token-refreshed rejected: malformed request ({})", e.getClass().getSimpleName());
-		return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(Map.of(
-				"error", "invalid_request",
-				"error_description", "The request is not valid"));
+		return BackchannelErrorAdvice.error(HttpStatus.NOT_FOUND, "not_found", "The request cannot be processed");
 	}
 }

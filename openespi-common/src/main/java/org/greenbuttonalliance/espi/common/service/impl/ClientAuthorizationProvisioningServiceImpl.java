@@ -29,6 +29,7 @@ import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInforma
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.scope.ClientAccessTokenScope;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -86,7 +87,7 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 
 		ApplicationInformationEntity application = applicationInformationRepository
 				.findByClientId(command.clientId())
-				.orElseThrow(() -> new IllegalArgumentException("client_id is not registered"));
+				.orElseThrow(() -> new ProvisioningRefusedException("client_id is not registered"));
 
 		long now = clock.instant().getEpochSecond();
 		long expires = command.expiresAt().getEpochSecond();
@@ -125,7 +126,7 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 		if (existing.getRetailCustomer() != null || !command.clientId().equals(existing.getThirdParty())
 				|| !scope.value().equals(existing.getScope())) {
 			log.warn("Client authorization refused: grant key is already bound to authorization {}", existing.getId());
-			throw new IllegalArgumentException("grant_key is already bound to another grant");
+			throw new ProvisioningRefusedException("grant_key is already bound to another grant");
 		}
 		log.info("Client authorization replay: returning authorization {}", existing.getId());
 		return new ClientAuthorizationResult(existing.getId(), existing.getAuthorizationURI(),
@@ -136,25 +137,25 @@ public class ClientAuthorizationProvisioningServiceImpl implements ClientAuthori
 		Objects.requireNonNull(command, "command");
 		String key = command.grantKey();
 		if (key == null || key.isBlank()) {
-			throw new IllegalArgumentException("grant_key is required");
+			throw new ProvisioningRefusedException("grant_key is required");
 		}
 		if (!key.equals(CustodianIdGenerator.normalizePartyId(key))) {
-			throw new IllegalArgumentException("grant_key must not begin or end with a space or invisible character");
+			throw new ProvisioningRefusedException("grant_key must not begin or end with a space or invisible character");
 		}
 		try {
 			ids.authorizationId(key);
 		}
 		catch (IllegalArgumentException e) {
-			throw new IllegalArgumentException("grant_key must be at most 64 characters with no space or control character");
+			throw new ProvisioningRefusedException("grant_key must be at most 64 characters with no space or control character");
 		}
 		if (command.clientId() == null || command.clientId().isBlank()) {
-			throw new IllegalArgumentException("client_id is required");
+			throw new ProvisioningRefusedException("client_id is required");
 		}
 		ClientAccessTokenScope scope = ClientAccessTokenScope.of(command.scope())
-				.orElseThrow(() -> new IllegalArgumentException("scope is not a client access token scope"));
+				.orElseThrow(() -> new ProvisioningRefusedException("scope is not a client access token scope"));
 		Instant expiresAt = command.expiresAt();
 		if (expiresAt == null || !expiresAt.isAfter(clock.instant())) {
-			throw new IllegalArgumentException("expires_at must be in the future");
+			throw new ProvisioningRefusedException("expires_at must be in the future");
 		}
 		return scope;
 	}

@@ -93,7 +93,7 @@ class ApplicationRegistrationControllerTest {
 	private static final String NOT_FOUND = """
 			{"error":"not_found","error_description":"The request cannot be processed"}""";
 	private static final String DATABASE_FAILURE = """
-			{"error":"server_error","error_description":"the registration could not be recorded"}""";
+			{"error":"server_error","error_description":"The request could not be recorded"}""";
 
 	@Autowired private MockMvc mockMvc;
 	@Autowired private ObjectMapper objectMapper;
@@ -358,7 +358,8 @@ class ApplicationRegistrationControllerTest {
 		ApplicationRegistrationService failing = mock(ApplicationRegistrationService.class);
 		when(failing.register(any())).thenThrow(new CannotAcquireLockException("lock wait for " + CLIENT_ID));
 		when(failing.replaceToken(any())).thenThrow(new CannotCreateTransactionException("no connection to db.internal"));
-		MockMvc withFailure = MockMvcBuilders.standaloneSetup(new ApplicationRegistrationController(failing)).build();
+		MockMvc withFailure = MockMvcBuilders.standaloneSetup(new ApplicationRegistrationController(failing))
+				.setControllerAdvice(new BackchannelErrorAdvice()).build();
 
 		withFailure.perform(post(APPLICATIONS).contentType(MediaType.APPLICATION_JSON)
 						.content(RegistrationRequests.application().toString()))
@@ -377,7 +378,8 @@ class ApplicationRegistrationControllerTest {
 		when(racing.replaceToken(any()))
 				.thenThrow(new DataIntegrityViolationException("Duplicate entry '" + NEW_GRANT_KEY + "'"));
 
-		MockMvcBuilders.standaloneSetup(new ApplicationRegistrationController(racing)).build()
+		MockMvcBuilders.standaloneSetup(new ApplicationRegistrationController(racing))
+				.setControllerAdvice(new BackchannelErrorAdvice()).build()
 				.perform(post(TOKENS).contentType(MediaType.APPLICATION_JSON)
 						.content(RegistrationRequests.token().toString()))
 				.andExpect(status().isConflict())

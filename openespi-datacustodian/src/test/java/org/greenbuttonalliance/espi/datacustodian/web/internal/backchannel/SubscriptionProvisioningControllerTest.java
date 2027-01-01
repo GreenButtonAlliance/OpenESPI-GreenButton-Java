@@ -16,6 +16,7 @@
 
 package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
@@ -50,8 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * MockMvc tests for the AS&harr;DC back-channel endpoint and its dedicated security chain.
  * Verifies auth gating (HTTP Basic with the dedicated back-channel credential), happy-path
- * serialization, validation errors, and the service-level {@code IllegalArgumentException}
- * exception handler.
+ * serialization, validation errors, and a service-level {@link ProvisioningRefusedException}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -222,7 +222,7 @@ class SubscriptionProvisioningControllerTest {
 	@Test
 	void provision_whenServiceRejects_returns400WithErrorBody() throws Exception {
 		when(provisioningService.provisionFromGrant(any(SubscriptionProvisionCommand.class)))
-				.thenThrow(new IllegalArgumentException("Unknown client_id: test-tp"));
+				.thenThrow(new ProvisioningRefusedException("Unknown client_id"));
 
 		String body = requestWith("{ \"start\": 1801476000, \"duration\": 31536000 }", "\"2027-02-01T11:00:00Z\"");
 
@@ -232,7 +232,7 @@ class SubscriptionProvisioningControllerTest {
 						.content(body))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.error").value("invalid_request"))
-				.andExpect(jsonPath("$.error_description").value("Unknown client_id: test-tp"));
+				.andExpect(jsonPath("$.error_description").value("Unknown client_id"));
 	}
 
 	@Test

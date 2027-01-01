@@ -19,6 +19,7 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationResult;
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -109,7 +110,7 @@ class ClientAuthorizationProvisioningControllerTest {
 	@DisplayName("a service refusal is 400 invalid_request with the service's fixed message only")
 	void serviceRefusalIs400WithItsFixedMessage() throws Exception {
 		when(provisioningService.provision(any(ClientAuthorizationCommand.class)))
-				.thenThrow(new IllegalArgumentException("client_id is not registered"));
+				.thenThrow(new ProvisioningRefusedException("client_id is not registered"));
 
 		String response = mockMvc.perform(request(body(GRANT_KEY, "secret-looking-client", "FB=34_35",
 						"2030-01-01T00:00:00Z")))
@@ -146,7 +147,7 @@ class ClientAuthorizationProvisioningControllerTest {
 		String response = mockMvc.perform(request(body(GRANT_KEY, "third_party", "FB=34_35", "2030-01-01T00:00:00Z")))
 				.andExpect(status().isInternalServerError())
 				.andExpect(content().json("""
-						{"error":"server_error","error_description":"the client authorization could not be recorded"}""",
+						{"error":"server_error","error_description":"The request could not be recorded"}""",
 						true))
 				.andReturn().getResponse().getContentAsString();
 

@@ -24,7 +24,6 @@ import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioni
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationResult;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ClientAuthorizationResponse;
-import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+import static org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.BackchannelErrorAdvice.error;
+
 /**
  * AS&rarr;DC back-channel (#202): records a Third Party client access token ({@code client_credentials}, scope
  * {@code FB=34_35}, {@code FB=66_67} or {@code FB=34_35_66_67}) as a DC Authorization with its Bulk
@@ -45,9 +46,9 @@ import java.util.Map;
  * back-channel security chain (HTTP Basic with the shared back-channel credential) guards it, as it does
  * {@link SubscriptionProvisioningController}.</p>
  *
- * <p>Refusals carry only the service's fixed messages, never a request value (#384): a refused command is 400, and
- * a grant key that another request has just bound (the losing save of two concurrent first calls,
- * {@link DataIntegrityViolationException}) is 409.</p>
+ * <p>Refusals carry only fixed text, never a request value (#384): a grant key that another request has just bound
+ * (the losing save of two concurrent first calls, {@link DataIntegrityViolationException}) is 409; every other one is
+ * {@link BackchannelErrorAdvice}'s.</p>
  */
 @Slf4j
 @RestController
@@ -69,13 +70,6 @@ public class ClientAuthorizationProvisioningController {
 				result.authorizationId(), result.authorizationUri(), result.resourceUri(), result.customerResourceUri()));
 	}
 
-	/** The service's messages are fixed text that never echoes the request, so they are safe to log and return. */
-	@ExceptionHandler(IllegalArgumentException.class)
-	public ResponseEntity<Map<String, String>> refused(IllegalArgumentException e) {
-		log.warn("Client authorization back-channel refused: {}", e.getMessage());
-		return ResponseEntity.badRequest().body(error("invalid_request", e.getMessage()));
-	}
-
 	/**
 	 * Two first calls with one grant key: the second save breaks the unique correlation id. The exception text names
 	 * the key and the database, so neither is logged nor returned.
@@ -83,22 +77,6 @@ public class ClientAuthorizationProvisioningController {
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	public ResponseEntity<Map<String, String>> conflict(DataIntegrityViolationException e) {
 		log.warn("Client authorization back-channel refused: {} ({})", GRANT_KEY_BOUND, e.getClass().getSimpleName());
-		return ResponseEntity.status(HttpStatus.CONFLICT).body(error("invalid_request", GRANT_KEY_BOUND));
-	}
-
-	/**
-	 * Any other database failure is not a conflict: 500. It is answered here rather than by Spring Boot's
-	 * {@code /error}, because the DC sets {@code spring.web.error.include-message: always}, which would put the
-	 * exception's text (SQL, values, the database host) in the body.
-	 */
-	@ExceptionHandler(DataAccessException.class)
-	public ResponseEntity<Map<String, String>> databaseFailure(DataAccessException e) {
-		log.error("Client authorization back-channel failed: database error ({})", e.getClass().getSimpleName());
-		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(error("server_error", "the client authorization could not be recorded"));
-	}
-
-	private static Map<String, String> error(String code, String description) {
-		return Map.of("error", code, "error_description", description);
+		return error(HttpStatus.CONFLICT, "invalid_request", GRANT_KEY_BOUND);
 	}
 }
