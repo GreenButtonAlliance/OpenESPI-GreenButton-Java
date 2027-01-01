@@ -116,6 +116,15 @@ class EspiGrantScopePolicyTest {
 	}
 
 	@Test
+	@DisplayName("client_credentials: the renewal scope (FB=36_40) beside another scope is invalid_scope")
+	void clientCredentialsRejectsRenewalBesideAnotherScope() {
+		assertThatThrownBy(() -> EspiGrantScopePolicy.clientCredentialsValidator().accept(clientCredentials(
+				Set.of(EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE, "ThirdParty_Admin_Access"))))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_SCOPE));
+	}
+
+	@Test
 	@DisplayName("client_credentials: Spring's own check still runs (an unregistered scope is invalid_scope)")
 	void clientCredentialsKeepsDefaultCheck() {
 		assertThatThrownBy(() -> EspiGrantScopePolicy.clientCredentialsValidator()

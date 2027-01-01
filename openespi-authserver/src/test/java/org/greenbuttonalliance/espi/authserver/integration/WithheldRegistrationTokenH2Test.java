@@ -20,21 +20,19 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.greenbuttonalliance.espi.authserver.integration.RegistrationRequests.body;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** #251: registration where the Data Custodian withholds the registration access token (H2, no Docker). */
 @SpringBootTest(classes = AuthorizationServerApplication.class)
@@ -50,37 +48,40 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 		"espi.authserver.registrar.client-secret=" + WithheldRegistrationTokenH2Test.REGISTRAR_SECRET,
 		"espi.authserver.registration.return-registration-access-token=false"})
 @DisplayName("#251: registration with the registration access token withheld (H2)")
-class WithheldRegistrationTokenH2Test {
+class WithheldRegistrationTokenH2Test implements RegistrationRequests {
 
 	static final String REGISTRAR_SECRET = "it-registrar-secret-251";
 
 	@Autowired
-	private MockMvc mockMvc;
-
-	@Autowired
-	private JdbcTemplate jdbcTemplate;
+	private ApplicationContext context;
 
 	@MockitoBean
 	private DataCustodianBackchannelClient backchannelClient;
 
+	@Override
+	public ApplicationContext context() {
+		return context;
+	}
+
+	@Override
+	public String registrarSecret() {
+		return REGISTRAR_SECRET;
+	}
+
 	@Test
-	@DisplayName("no token in the response, in the Data Custodian's request or in the AS's store")
-	void noTokenAnywhere() throws Exception {
+	@DisplayName("no token in the response, in the Data Custodian's request or in the AS's store; FB=36_40 then gets the"
+			+ " client its first")
+	void noTokenUntilTheClientAsksForOne() throws Exception {
 		String uri = ClientRegistrationScenarios.APPLICATION_INFORMATION_URI;
 		when(backchannelClient.registerApplication(any()))
 				.thenReturn(new ApplicationInformationBackchannelResponse(uri, null));
-		String initial = (String) ClientRegistrationScenarios.body(mockMvc.perform(post("/oauth2/token")
-				.with(httpBasic("espi_registrar", REGISTRAR_SECRET))
-				.param("grant_type", "client_credentials")
-				.param("scope", "client.create")).andReturn().getResponse()).get("access_token");
 
-		MockHttpServletResponse response = mockMvc.perform(post("/oauth2/register")
-				.header(HttpHeaders.AUTHORIZATION, "Bearer " + initial)
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(ClientRegistrationScenarios.registration("Withheld"))).andReturn().getResponse();
+		MockHttpServletResponse response =
+				postRegistration(initialToken(), ClientRegistrationScenarios.registration("Withheld"));
 
 		assertThat(response.getStatus()).isEqualTo(201);
-		assertThat(ClientRegistrationScenarios.body(response))
+		Map<String, Object> registered = body(response);
+		assertThat(registered)
 				.containsKeys("client_id", "client_secret", "registration_client_uri")
 				.containsEntry("resourceURI", uri)
 				.doesNotContainKey("registration_access_token");
@@ -88,8 +89,22 @@ class WithheldRegistrationTokenH2Test {
 				ArgumentCaptor.forClass(ApplicationInformationBackchannelRequest.class);
 		verify(backchannelClient).registerApplication(request.capture());
 		assertThat(request.getValue().registration()).isNull();
-		assertThat(jdbcTemplate.queryForObject(
-				"SELECT COUNT(*) FROM oauth2_authorization WHERE authorized_scopes = 'FB=36_40'", Integer.class))
-				.isZero();
+		assertThat(registrationTokens()).isZero();
+
+		when(backchannelClient.replaceRegistrationToken(any())).thenReturn(ClientRegistrationScenarios.DC_ANSWER);
+		MockHttpServletResponse first = requestToken((String) registered.get("client_id"),
+				(String) registered.get("client_secret"), "FB=36_40");
+
+		assertThat(first.getStatus()).isEqualTo(200);
+		assertThat(body(first)).containsEntry("resourceURI", uri)
+				.containsEntry("authorizationURI", ClientRegistrationScenarios.DC_ANSWER.authorizationUri());
+		assertThat(introspect((String) body(first).get("access_token")))
+				.containsEntry("active", true).containsEntry("resourceURI", uri);
+		assertThat(registrationTokens()).isEqualTo(1);
+	}
+
+	private int registrationTokens() {
+		return jdbc().queryForObject(
+				"SELECT COUNT(*) FROM oauth2_authorization WHERE authorized_scopes = 'FB=36_40'", Integer.class);
 	}
 }

@@ -10,20 +10,14 @@
 
 package org.greenbuttonalliance.espi.authserver.integration;
 
-import com.jayway.jsonpath.JsonPath;
 import org.greenbuttonalliance.espi.authserver.backchannel.ApplicationInformationBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.ApplicationInformationBackchannelResponse;
-import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.config.RegistrationProviders;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.context.ApplicationContext;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -34,7 +28,6 @@ import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegi
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.http.converter.OAuth2ClientRegistrationHttpMessageConverter;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthentication;
-import org.springframework.test.web.servlet.MockMvc;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +45,7 @@ import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.greenbuttonalliance.espi.authserver.integration.RegistrationRequests.body;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -59,8 +53,6 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * #251: {@code POST /oauth2/register} end to end with the Data Custodian's back-channel mocked: the response, and one
@@ -68,7 +60,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * ({@code OAuth2DynamicClientRegistrationIntegrationTest}) and PostgreSQL
  * ({@code ClientRegistrationPostgreSqlIntegrationTest}), whose errors for a refused row lock differ.
  */
-interface ClientRegistrationScenarios {
+interface ClientRegistrationScenarios extends RegistrationRequests {
 
 	String THIRD_PARTY_SCOPE =
 			"FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
@@ -77,23 +69,6 @@ interface ClientRegistrationScenarios {
 	ApplicationInformationBackchannelResponse DC_ANSWER = new ApplicationInformationBackchannelResponse(
 			APPLICATION_INFORMATION_URI,
 			"https://dc.example/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111");
-
-	/** The AS, with {@link DataCustodianBackchannelClient} mocked. */
-	ApplicationContext context();
-
-	String registrarSecret();
-
-	private MockMvc mvc() {
-		return context().getBean(MockMvc.class);
-	}
-
-	private JdbcTemplate jdbc() {
-		return context().getBean(JdbcTemplate.class);
-	}
-
-	private DataCustodianBackchannelClient dataCustodian() {
-		return context().getBean(DataCustodianBackchannelClient.class);
-	}
 
 	@BeforeEach
 	default void theDataCustodianAnswers() {
@@ -384,30 +359,6 @@ interface ClientRegistrationScenarios {
 				  "x_test": "ignored"
 				}
 				""".formatted(clientName, THIRD_PARTY_SCOPE);
-	}
-
-	default MockHttpServletResponse postRegistration(String bearer, String json) throws Exception {
-		return mvc().perform(post("/oauth2/register")
-				.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(json)).andReturn().getResponse();
-	}
-
-	default String initialToken() throws Exception {
-		return (String) body(mvc().perform(post("/oauth2/token")
-				.with(httpBasic("espi_registrar", registrarSecret()))
-				.param("grant_type", "client_credentials")
-				.param("scope", "client.create")).andReturn().getResponse()).get("access_token");
-	}
-
-	private Map<String, Object> introspect(String token) throws Exception {
-		return body(mvc().perform(post("/oauth2/introspect")
-				.with(httpBasic("datacustodian", "datacustodian-secret"))
-				.param("token", token)).andReturn().getResponse());
-	}
-
-	static Map<String, Object> body(MockHttpServletResponse response) throws Exception {
-		return JsonPath.read(response.getContentAsString(StandardCharsets.UTF_8), "$");
 	}
 
 	/** The last request the Data Custodian was sent. */

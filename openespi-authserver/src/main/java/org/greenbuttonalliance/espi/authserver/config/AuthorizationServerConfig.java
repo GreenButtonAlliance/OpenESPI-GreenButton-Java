@@ -60,6 +60,8 @@ import org.greenbuttonalliance.espi.authserver.registration.EspiRegistrationMeta
 import org.greenbuttonalliance.espi.authserver.registration.InitialTokenLock;
 import org.greenbuttonalliance.espi.authserver.registration.RegistrationAccessTokenIssuer;
 import org.greenbuttonalliance.espi.authserver.registration.RegistrationFailureHandler;
+import org.greenbuttonalliance.espi.authserver.registration.RegistrationTokenRenewal;
+import org.greenbuttonalliance.espi.authserver.repository.RegisteredClientAdminDao;
 import org.greenbuttonalliance.espi.authserver.repository.RegistrationMetadataDao;
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.web.delegate.DelegateAuthorizationEntryPoint;
@@ -350,6 +352,17 @@ public class AuthorizationServerConfig {
                 returnRegistrationAccessToken);
     }
 
+    /** Replaces a client's registration access token when the token endpoint has issued a new one (#251). */
+    @Bean
+    public RegistrationTokenRenewal registrationTokenRenewal(
+            PlatformTransactionManager transactionManager,
+            RegisteredClientAdminDao registeredClientAdminDao,
+            OAuth2AuthorizationService authorizationService,
+            DataCustodianBackchannelClient dataCustodian) {
+        return new RegistrationTokenRenewal(new TransactionTemplate(transactionManager), registeredClientAdminDao,
+                authorizationService, dataCustodian);
+    }
+
     /**
      * Registration-request validator applying ESPI policy (Spring Security &ge; 7.0.5 hook): the
      * {@link ClientMetadataValidator.Policy#SELF_REGISTRATION} rules of the validator the admin client API uses
@@ -558,7 +571,8 @@ public class AuthorizationServerConfig {
                 }))
                 .accessTokenResponseHandler(
                         new org.greenbuttonalliance.espi.authserver.service
-                                .EspiTokenResponseSuccessHandler(authorizationServiceForHandler, backchannelForHandler)));
+                                .EspiTokenResponseSuccessHandler(authorizationServiceForHandler, backchannelForHandler,
+                                        handlerContext.getBean(RegistrationTokenRenewal.class))));
 
         // #225: a client the token, introspection or revocation endpoint cannot authenticate gets 401
         // invalid_client with a Basic challenge (RFC 6749 §5.2), whether it sent no credentials or wrong ones.

@@ -87,10 +87,17 @@ public class RegistrationAccessTokenIssuer {
 
 	/** Saves the ApplicationInformation URI as the token's {@code resourceURI} claim. */
 	void saveResourceUri(OAuth2Authorization authorization, String resourceUri) {
+		saveClaims(authorizationService, authorization,
+				Map.of(GrantBackchannelTokenCustomizer.CLAIM_RESOURCE_URI, resourceUri));
+	}
+
+	/** Saves the authorization with these claims added to its access token's. */
+	static void saveClaims(OAuth2AuthorizationService authorizations, OAuth2Authorization authorization,
+			Map<String, Object> added) {
 		OAuth2Authorization.Token<OAuth2AccessToken> token = authorization.getAccessToken();
 		Map<String, Object> claims = new LinkedHashMap<>(token.getClaims());
-		claims.put(GrantBackchannelTokenCustomizer.CLAIM_RESOURCE_URI, resourceUri);
-		authorizationService.save(OAuth2Authorization.from(authorization)
+		claims.putAll(added);
+		authorizations.save(OAuth2Authorization.from(authorization)
 				.token(token.getToken(),
 						metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, claims))
 				.build());

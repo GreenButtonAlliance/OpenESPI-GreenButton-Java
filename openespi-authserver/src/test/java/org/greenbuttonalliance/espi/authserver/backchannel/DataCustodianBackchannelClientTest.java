@@ -516,6 +516,61 @@ class DataCustodianBackchannelClientTest {
 						request.registration().grantKey());
 	}
 
+	private static final String REGISTRATION_TOKENS_URL =
+			"http://dc.example/internal/backchannel/v1/registration-tokens";
+
+	/** The values of {@code contracts/backchannel-registration-token-request.json}. */
+	private static RegistrationTokenBackchannelRequest registrationTokenRequest() {
+		return new RegistrationTokenBackchannelRequest("163310ec-44e2-54ed-b035-ae16a66f2607",
+				"d5887b84-7f77-5c9a-8536-550fac902a30", "example-registration-access-token-2",
+				Instant.parse("2030-01-01T12:00:00Z"));
+	}
+
+	@Test
+	@DisplayName("registration-tokens: posts exactly the pinned request JSON and parses the pinned 201 response")
+	void replaceRegistrationTokenWireContract() {
+		server.expect(requestTo(REGISTRATION_TOKENS_URL))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(content().contentType(MediaType.APPLICATION_JSON))
+				.andExpect(content().json(loadContract("backchannel-registration-token-request.json"),
+						JsonCompareMode.STRICT))
+				.andRespond(withStatus(HttpStatus.CREATED)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body(loadContract("backchannel-application-information-response.json")));
+
+		assertThat(client.replaceRegistrationToken(registrationTokenRequest()))
+				.isEqualTo(new ApplicationInformationBackchannelResponse(
+						RESOURCE_BASE + "/ApplicationInformation/d8fb2aad-d313-5c8a-852b-3e0b0a30bf90",
+						RESOURCE_BASE + "/Authorization/" + AUTH_ID));
+		server.verify();
+	}
+
+	@ParameterizedTest(name = "{0} {1}")
+	@CsvSource(delimiter = '|', value = {
+			"201 | {\"application_information_uri\": \"https://dc.example/ai\"}",
+			"201 | {\"application_information_uri\": \" \", \"authorization_uri\": \"https://dc.example/auth\"}",
+			"201 | ''",
+			"404 | {\"error\":\"not_found\"}",
+			"500 | {\"error\":\"server_error\"}"})
+	@DisplayName("registration-tokens: an answer without both URIs, or an error status, is a failure")
+	void replaceRegistrationTokenFailures(int status, String body) {
+		server.expect(requestTo(REGISTRATION_TOKENS_URL))
+				.andRespond(withRawStatus(status).contentType(MediaType.APPLICATION_JSON).body(body));
+
+		assertThatThrownBy(() -> client.replaceRegistrationToken(registrationTokenRequest()))
+				.isInstanceOf(DataCustodianBackchannelException.class);
+		server.verify();
+	}
+
+	@Test
+	@DisplayName("registration-tokens: the request's toString holds no access token or grant key")
+	void registrationTokenRequestToStringHidesTheSecrets() {
+		RegistrationTokenBackchannelRequest request = registrationTokenRequest();
+
+		assertThat(request.toString()).contains(request.clientId())
+				.doesNotContain(request.accessToken(), request.grantKey());
+	}
+
 	private static final String TOKEN_ISSUED_URL =
 			"http://dc.example/internal/backchannel/v1/authorizations/token-issued";
 
