@@ -198,6 +198,52 @@ interface RegistrationTokenRenewalScenarios extends RegistrationRequests {
 		assertThat(registrationTokens(client)).isEqualTo(1);
 	}
 
+	/** With one DELETE for a client's other tokens, MySQL also locks rows of other clients, and the two deadlock. */
+	@Test
+	@DisplayName("#251: renewals of two clients do not wait for each other, and each client keeps its own new token")
+	default void renewalsOfTwoClientsAreIndependent() throws Exception {
+		Registered slow = register();
+		Registered quick = register();
+		OAuth2Authorization slowToken = issue(slow);
+		OAuth2Authorization quickToken = issue(quick);
+		CountDownLatch slowAtTheDc = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		doAnswer(call -> {
+			if (call.<RegistrationTokenBackchannelRequest>getArgument(0).accessToken().equals(tokenOf(slowToken))) {
+				slowAtTheDc.countDown();
+				assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+			}
+			return DC_ANSWER;
+		}).when(dataCustodian()).replaceRegistrationToken(any());
+
+		boolean quickWaited = false;
+		List<String> outcomes;
+		try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+			Future<String> slowOutcome = executor.submit(() -> outcome(slowToken));
+			Future<String> quickOutcome;
+			try {
+				assertThat(slowAtTheDc.await(30, TimeUnit.SECONDS)).isTrue();
+				quickOutcome = executor.submit(() -> outcome(quickToken));
+				try {
+					quickOutcome.get(5, TimeUnit.SECONDS);
+				}
+				catch (TimeoutException e) {
+					quickWaited = true; // go on, to see the outcome of both
+				}
+			}
+			finally {
+				release.countDown();
+			}
+			outcomes = List.of(slowOutcome.get(60, TimeUnit.SECONDS), quickOutcome.get(60, TimeUnit.SECONDS));
+		}
+
+		assertThat(outcomes).containsExactly("renewed", "renewed");
+		assertThat(quickWaited).as("the quick renewal waited for the other client's").isFalse();
+		assertThat(List.of(active(tokenOf(slowToken)), active(tokenOf(quickToken)), active(slow.token()),
+				active(quick.token()))).containsExactly(true, true, false, false);
+		assertThat(List.of(registrationTokens(slow), registrationTokens(quick))).containsExactly(1, 1);
+	}
+
 	@Test
 	@DisplayName("#251: a new token an administrator revokes during its renewal stays revoked")
 	default void aTokenRevokedDuringItsRenewalStaysRevoked() throws Exception {
@@ -265,7 +311,7 @@ interface RegistrationTokenRenewalScenarios extends RegistrationRequests {
 				new TransactionTemplate(context().getBean(PlatformTransactionManager.class)),
 				context().getBean(RegisteredClientAdminDao.class), authorizations(), dataCustodian());
 		try {
-			anotherInstance.renew(authorization);
+			anotherInstance.renew(authorization.getPrincipalName(), authorization);
 			return "renewed";
 		}
 		catch (OAuth2AuthenticationException e) {

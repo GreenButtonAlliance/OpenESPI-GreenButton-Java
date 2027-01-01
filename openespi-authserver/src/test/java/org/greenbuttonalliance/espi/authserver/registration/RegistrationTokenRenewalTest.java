@@ -103,7 +103,7 @@ class RegistrationTokenRenewalTest {
 	@Test
 	@DisplayName("one transaction: the client's lock first, then the own token, the Data Custodian, and the others")
 	void orderOfWork() {
-		assertThat(renewal.renew(authorization)).isEqualTo(Map.of(
+		assertThat(renewal.renew(CLIENT_ID, authorization)).isEqualTo(Map.of(
 				"resourceURI", "https://dc.example/ai", "authorizationURI", "https://dc.example/authorization"));
 
 		ArgumentCaptor<OAuth2Authorization> saved = ArgumentCaptor.forClass(OAuth2Authorization.class);
@@ -124,7 +124,8 @@ class RegistrationTokenRenewalTest {
 	}
 
 	@Test
-	@DisplayName("a token another renewal has removed is server_error: no Data Custodian call, nothing to remove")
+	@DisplayName("a token no longer stored is server_error: no Data Custodian call, nothing to remove, one line with the"
+			+ " client id")
 	void aRemovedTokenIsRefused() {
 		when(clients.authorizationExists(AUTHORIZATION_ID)).thenReturn(false);
 
@@ -132,6 +133,8 @@ class RegistrationTokenRenewalTest {
 		assertServerError(failureOf(null)); // removed even before the token endpoint looked it up
 
 		verifyNoInteractions(dataCustodian, authorizations);
+		assertThat(linesFrom(Level.INFO)).hasSize(2)
+				.allSatisfy(line -> assertThat(line).contains(CLIENT_ID, "no longer stored").doesNotContain(TOKEN));
 	}
 
 	@Test
@@ -227,7 +230,8 @@ class RegistrationTokenRenewalTest {
 	}
 
 	private OAuth2AuthenticationException failureOf(OAuth2Authorization renewed) {
-		return catchThrowableOfType(OAuth2AuthenticationException.class, () -> renewal.renew(renewed));
+		return catchThrowableOfType(OAuth2AuthenticationException.class, 
+				() -> renewal.renew(CLIENT_ID, renewed));
 	}
 
 	private static void assertServerError(OAuth2AuthenticationException failure) {

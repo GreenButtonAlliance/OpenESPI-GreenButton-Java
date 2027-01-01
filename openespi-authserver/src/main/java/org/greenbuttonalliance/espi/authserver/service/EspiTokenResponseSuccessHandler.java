@@ -128,7 +128,8 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 		}
 		// By the token's own scopes: an overlapping renewal may have removed the authorization already
 		if (REGISTRATION_ACCESS_TOKEN_SCOPES.equals(accessToken.getScopes())) {
-			additional.putAll(registrationTokenRenewal.renew(authorization));
+			additional.putAll(registrationTokenRenewal.renew(
+					tokenAuth.getRegisteredClient().getClientId(), authorization));
 		}
 		if (authorization != null) {
 			OAuth2Authorization.Token<OAuth2AccessToken> persistedToken =

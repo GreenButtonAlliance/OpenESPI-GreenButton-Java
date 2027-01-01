@@ -198,7 +198,7 @@ class EspiTokenResponseSuccessHandlerTest {
 				.token(accessToken)
 				.build();
 		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
-		when(renewal.renew(saved)).thenReturn(Map.of("resourceURI", "https://dc.example/ai",
+		when(renewal.renew("third-party", saved)).thenReturn(Map.of("resourceURI", "https://dc.example/ai",
 				"authorizationURI", "https://dc.example/authorization"));
 
 		MockHttpServletResponse response = respond(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue());
@@ -212,11 +212,11 @@ class EspiTokenResponseSuccessHandlerTest {
 	}
 
 	@Test
-	@DisplayName("#251: an FB=36_40 token another renewal has already removed is refused, and never sent")
+	@DisplayName("#251: an FB=36_40 token that is no longer stored is refused, and never sent")
 	void aRegistrationAccessTokenRemovedMeanwhileIsRefused() {
 		accessToken = tokenWithScope("FB=36_40");
 		OAuth2AuthenticationException refusal = new OAuth2AuthenticationException(OAuth2ErrorCodes.SERVER_ERROR);
-		when(renewal.renew(null)).thenThrow(refusal);
+		when(renewal.renew("third-party", null)).thenThrow(refusal);
 
 		assertThatThrownBy(() -> respond(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue())).isSameAs(refusal);
 	}

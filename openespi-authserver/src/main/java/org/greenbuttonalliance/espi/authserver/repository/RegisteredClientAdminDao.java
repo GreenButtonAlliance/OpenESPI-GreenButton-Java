@@ -88,9 +88,11 @@ public class RegisteredClientAdminDao {
     static final String DELETE_AUTHORIZATIONS_SQL =
             "DELETE FROM oauth2_authorization WHERE registered_client_id = ?";
 
-    static final String DELETE_OTHER_REGISTRATION_TOKENS_SQL =
-            "DELETE FROM oauth2_authorization WHERE registered_client_id = ? AND authorization_grant_type = ?"
+    static final String SELECT_OTHER_REGISTRATION_TOKENS_SQL =
+            "SELECT id FROM oauth2_authorization WHERE registered_client_id = ? AND authorization_grant_type = ?"
                     + " AND authorized_scopes = ? AND id <> ?";
+
+    static final String DELETE_AUTHORIZATION_SQL = "DELETE FROM oauth2_authorization WHERE id = ?";
 
     static final String DELETE_BY_ID_SQL =
             "DELETE FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ?";
@@ -211,9 +213,17 @@ public class RegisteredClientAdminDao {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public int deleteOtherRegistrationTokens(String registeredClientId, String keepAuthorizationId) {
-        return jdbcTemplate.update(DELETE_OTHER_REGISTRATION_TOKENS_SQL, registeredClientId,
-                AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(), EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE,
-                keepAuthorizationId);
+        // Not one DELETE: MySQL locks every row a DELETE scans, other clients' tokens too, so two clients' renewals
+        // would deadlock. A plain read locks nothing, and sees every token saved before the client was locked as long
+        // as it is the transaction's first one.
+        List<String> others = jdbcTemplate.queryForList(SELECT_OTHER_REGISTRATION_TOKENS_SQL, String.class,
+                registeredClientId, AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
+                EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE, keepAuthorizationId);
+        int deleted = 0;
+        for (String id : others) {
+            deleted += jdbcTemplate.update(DELETE_AUTHORIZATION_SQL, id);
+        }
+        return deleted;
     }
 
     /**

@@ -56,40 +56,35 @@ public class RegistrationTokenRenewal {
 	/**
 	 * Replaces the client's former registration access token. Must not run in a transaction.
 	 *
-	 * @param authorization the new token's, as stored; {@code null} if another renewal has already removed it
+	 * @param clientId      the OAuth2 {@code client_id} the token was issued to
+	 * @param authorization the new token's, as stored; {@code null} if it is no longer stored
 	 * @return {@code resourceURI} and {@code authorizationURI}, which are also saved as claims of the new token
 	 * @throws OAuth2AuthenticationException {@code server_error} with a fixed description, on any failure
 	 */
-	public Map<String, Object> renew(OAuth2Authorization authorization) {
+	public Map<String, Object> renew(String clientId, OAuth2Authorization authorization) {
 		if (authorization == null) {
-			log.info("Registration access token not renewed: another renewal has removed the new one");
-			throw serverError();
+			throw noLongerStored(clientId);
 		}
 		Optional<Map<String, Object>> uris;
 		try {
 			uris = transaction.execute(status -> {
 				try {
-					return replaceFormerToken(authorization);
+					return replaceFormerToken(clientId, authorization);
 				} catch (RuntimeException e) {
 					// Here too, not only outside: if the rollback fails, Spring logs what caused it at ERROR
-					throw withoutDetail(authorization, e);
+					throw withoutDetail(clientId, authorization, e);
 				}
 			});
 		} catch (RuntimeException e) { // a failed commit included
-			OAuth2AuthenticationException refusal = withoutDetail(authorization, e);
+			OAuth2AuthenticationException refusal = withoutDetail(clientId, authorization, e);
 			remove(authorization);
 			throw refusal;
 		}
-		return uris.orElseThrow(() -> {
-			log.info("Registration access token not renewed: another renewal has removed authorization id={}",
-					authorization.getId());
-			return serverError();
-		});
+		return uris.orElseThrow(() -> noLongerStored(clientId));
 	}
 
 	/** @return empty, with nothing changed, if the new token is no longer stored */
-	private Optional<Map<String, Object>> replaceFormerToken(OAuth2Authorization authorization) {
-		String clientId = authorization.getPrincipalName(); // client_credentials: the client itself
+	private Optional<Map<String, Object>> replaceFormerToken(String clientId, OAuth2Authorization authorization) {
 		Optional<String> registeredClientId = clients.lockByClientId(clientId);
 		if (registeredClientId.isEmpty() || !clients.authorizationExists(authorization.getId())) {
 			return Optional.empty();
@@ -119,14 +114,20 @@ public class RegistrationTokenRenewal {
 	}
 
 	/** {@link #serverError()}, with the detail, which can quote the DC or a database row, at DEBUG only. */
-	private static OAuth2AuthenticationException withoutDetail(OAuth2Authorization authorization,
+	private static OAuth2AuthenticationException withoutDetail(String clientId, OAuth2Authorization authorization,
 			RuntimeException failure) {
 		if (failure instanceof OAuth2AuthenticationException refusal) {
 			return refusal; // made here, inside the transaction
 		}
 		log.debug("Renewal failure detail for authorization id={}", authorization.getId(), failure);
-		log.warn("Registration access token of client={} not renewed, authorization id={} ({})",
-				authorization.getPrincipalName(), authorization.getId(), failure.getClass().getSimpleName());
+		log.warn("Registration access token of client={} not renewed, authorization id={} ({})", clientId,
+				authorization.getId(), failure.getClass().getSimpleName());
+		return serverError();
+	}
+
+	/** Another renewal, an administrator's revocation or the client's deletion has removed the new token. */
+	private static OAuth2AuthenticationException noLongerStored(String clientId) {
+		log.info("Registration access token of client={} not renewed: the new token is no longer stored", clientId);
 		return serverError();
 	}
 

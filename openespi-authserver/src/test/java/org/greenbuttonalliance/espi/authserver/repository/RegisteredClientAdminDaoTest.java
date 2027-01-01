@@ -133,6 +133,23 @@ class RegisteredClientAdminDaoTest {
 		assertThat(dao.deleteAuthorizations("id-1")).isEqualTo(2);
 	}
 
+	@Test
+	@DisplayName("#251: the client's other registration access tokens are found by a plain read, and deleted one by one")
+	void deletesOtherRegistrationTokensById() {
+		when(jdbcTemplate.queryForList(anyString(), eq(String.class), eq("id-1"), eq("client_credentials"),
+				eq("FB=36_40"), eq("a-3"))).thenReturn(List.of("a-1", "a-2"));
+		when(jdbcTemplate.update(anyString(), any(Object[].class))).thenReturn(1);
+
+		assertThat(dao.deleteOtherRegistrationTokens("id-1", "a-3")).isEqualTo(2);
+
+		ArgumentCaptor<String> read = ArgumentCaptor.forClass(String.class);
+		verify(jdbcTemplate).queryForList(read.capture(), eq(String.class), any(Object[].class));
+		assertThat(read.getValue()).doesNotContainIgnoringCase("FOR UPDATE");
+		verify(jdbcTemplate).update("DELETE FROM oauth2_authorization WHERE id = ?", "a-1");
+		verify(jdbcTemplate).update("DELETE FROM oauth2_authorization WHERE id = ?", "a-2");
+		verifyNoMoreInteractions(jdbcTemplate);
+	}
+
 	// --- #429: a bulk delete queues a revocation for each customer grant it ends ------------------------------
 
 	/** The attributes column as {@code JdbcOAuth2AuthorizationService} writes it (Jackson, with type ids). */
