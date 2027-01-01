@@ -135,7 +135,7 @@ class ProfileConfigLoadsTest {
 				.hasMessage(BACKCHANNEL_SECRET + " is required (set ESPI_BACKCHANNEL_CLIENT_SECRET)");
 	}
 
-	private static StandardEnvironment load(String profile) {
+	static StandardEnvironment load(String profile) {
 		StandardEnvironment environment = new StandardEnvironment();
 		// As SpringApplication does: Boot's conversions (e.g. "read-only" -> Access.READ_ONLY).
 		environment.setConversionService(new ApplicationConversionService());
