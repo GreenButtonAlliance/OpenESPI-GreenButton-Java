@@ -132,7 +132,7 @@ What to expect:
 - Registration needs `client_name`, `redirect_uris`, `grant_types` (exactly the three shown), `scope`, `software_id`, `software_version` and `thirdPartyNotifyUri`. A missing one is `400 invalid_client_metadata` naming it. The AS adds the scopes `FB=34_35` and `FB=36_40`.
 - The AS answers JSON, the DC Atom XML. `registration_client_uri` is the AS URL in the JSON and the DC URL in the XML. `resourceURI` is the ApplicationInformation URL at the DC, where the Third Party finds its record.
 - The AS keeps only a hash of the client secret, so its JSON never repeats it. The DC's XML holds the real `client_secret` and `registration_access_token`, readable only with the client's own registration access token. The DC admin token sees `[PROTECTED]` instead.
-- The registration access token lasts 6 hours. Another client's id, or a token of another kind, is `403` at the AS and `404` at the DC; `PUT` and `DELETE` at the AS are `405` until #451 is built.
+- The registration access token lasts 6 hours. At the AS, another client's id or a token of another kind is `403`. At the DC, another id is `404` and a token of another kind is `403`. `PUT` and `DELETE` at the AS are `405` until #451 is built.
 - To register without receiving a token, start the AS with `ESPI_AUTHSERVER_REGISTRATION_RETURN_REGISTRATION_ACCESS_TOKEN=false`; the client then gets its first token with step 4.
 
 ## Captured ESPI XML
