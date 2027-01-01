@@ -185,8 +185,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
     }
 
     @Test
-    @DisplayName("no RFC 7592 read: GET /oauth2/register is not served even with a valid client.create token")
-    void registrationReadIsNotSupported() throws Exception {
+    @DisplayName("GET /oauth2/register with no client id is not served, even with a valid client.create token")
+    void registrationReadNeedsAClientId() throws Exception {
         mockMvc.perform(get(REGISTER).header(HttpHeaders.AUTHORIZATION, "Bearer " + initialAccessToken()))
                 .andExpect(status().isNotFound());
     }

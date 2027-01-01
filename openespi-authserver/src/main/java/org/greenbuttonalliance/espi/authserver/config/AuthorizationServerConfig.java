@@ -254,6 +254,9 @@ public class AuthorizationServerConfig {
     /** RFC 7591 client registration endpoint path. */
     static final String CLIENT_REGISTRATION_ENDPOINT = ClientInformation.REGISTRATION_ENDPOINT;
 
+    /** A client's own registration, {@code /oauth2/register/{client_id}}, read through {@code ClientConfigurationController}. */
+    static final String CLIENT_CONFIGURATION_ENDPOINTS = CLIENT_REGISTRATION_ENDPOINT + "/*";
+
     /**
      * ESPI Third Party (Function Block) scopes a dynamically registered client may request, and the seeded
      * {@code third_party} client's scopes: {@link ClientMetadataValidator#THIRD_PARTY_SCOPES} (#344).
@@ -282,8 +285,8 @@ public class AuthorizationServerConfig {
      * <p>Spring's provider issues no {@code registration_access_token} (only its OIDC variant does), so
      * {@link EspiClientRegistrationProvider} wraps it (#251): in the same transaction it stores the ESPI metadata,
      * issues the token unless {@code espi.authserver.registration.return-registration-access-token} is
-     * {@code false}, and records the client at the Data Custodian. There is no RFC 7592 client configuration
-     * endpoint here.</p>
+     * {@code false}, and records the client at the Data Custodian. The same chain carries the RFC 7592 read,
+     * {@code GET /oauth2/register/{client_id}} ({@code ClientConfigurationController}).</p>
      */
     @Bean
     @Order(0)
@@ -307,13 +310,14 @@ public class AuthorizationServerConfig {
         registrationFilter.setAuthenticationFailureHandler(new RegistrationFailureHandler());
 
         http
-                .securityMatcher(CLIENT_REGISTRATION_ENDPOINT)
+                .securityMatcher(CLIENT_REGISTRATION_ENDPOINT, CLIENT_CONFIGURATION_ENDPOINTS)
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
                 // Bearer-token-only, stateless endpoint: no browser credential exists to forge, so CSRF is
                 // exempted for this path (same pattern as the AS endpoints chain). Exempting rather than
                 // relying on oauth2ResourceServer()'s bearer-only CSRF exemption keeps a token-less POST
                 // answered with RFC 6750 401 instead of a CSRF 403.
-                .csrf(csrf -> csrf.ignoringRequestMatchers(CLIENT_REGISTRATION_ENDPOINT))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(CLIENT_REGISTRATION_ENDPOINT,
+                        CLIENT_CONFIGURATION_ENDPOINTS))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .oauth2ResourceServer(rs -> rs.opaqueToken(opaque -> opaque
                         .introspector(new AuthorizationServiceOpaqueTokenIntrospector(authorizationService,
