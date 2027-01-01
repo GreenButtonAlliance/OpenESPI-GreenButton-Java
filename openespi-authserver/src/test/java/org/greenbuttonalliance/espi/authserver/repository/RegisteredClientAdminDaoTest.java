@@ -144,7 +144,7 @@ class RegisteredClientAdminDaoTest {
 
 		ArgumentCaptor<String> read = ArgumentCaptor.forClass(String.class);
 		verify(jdbcTemplate).queryForList(read.capture(), eq(String.class), any(Object[].class));
-		assertThat(read.getValue()).doesNotContainIgnoringCase("FOR UPDATE");
+		assertThat(read.getValue()).doesNotContainIgnoringCase("FOR UPDATE").endsWith(" ORDER BY id");
 		verify(jdbcTemplate).update("DELETE FROM oauth2_authorization WHERE id = ?", "a-1");
 		verify(jdbcTemplate).update("DELETE FROM oauth2_authorization WHERE id = ?", "a-2");
 		verifyNoMoreInteractions(jdbcTemplate);

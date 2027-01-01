@@ -90,7 +90,7 @@ public class RegisteredClientAdminDao {
 
     static final String SELECT_OTHER_REGISTRATION_TOKENS_SQL =
             "SELECT id FROM oauth2_authorization WHERE registered_client_id = ? AND authorization_grant_type = ?"
-                    + " AND authorized_scopes = ? AND id <> ?";
+                    + " AND authorized_scopes = ? AND id <> ? ORDER BY id";
 
     static final String DELETE_AUTHORIZATION_SQL = "DELETE FROM oauth2_authorization WHERE id = ?";
 
@@ -216,6 +216,7 @@ public class RegisteredClientAdminDao {
         // Not one DELETE: MySQL locks every row a DELETE scans, other clients' tokens too, so two clients' renewals
         // would deadlock. A plain read locks nothing, and sees every token saved before the client was locked as long
         // as it is the transaction's first one.
+        // In id order, as the purge job deletes, so that the two cannot deadlock.
         List<String> others = jdbcTemplate.queryForList(SELECT_OTHER_REGISTRATION_TOKENS_SQL, String.class,
                 registeredClientId, AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
                 EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE, keepAuthorizationId);

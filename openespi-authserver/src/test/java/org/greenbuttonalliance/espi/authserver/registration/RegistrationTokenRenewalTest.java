@@ -230,7 +230,7 @@ class RegistrationTokenRenewalTest {
 	}
 
 	private OAuth2AuthenticationException failureOf(OAuth2Authorization renewed) {
-		return catchThrowableOfType(OAuth2AuthenticationException.class, 
+		return catchThrowableOfType(OAuth2AuthenticationException.class,
 				() -> renewal.renew(CLIENT_ID, renewed));
 	}
 
