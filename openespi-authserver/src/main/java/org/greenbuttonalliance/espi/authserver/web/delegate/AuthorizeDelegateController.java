@@ -186,8 +186,10 @@ public class AuthorizeDelegateController {
 				.build()
 				.toUriString();
 
-		log.info("AS delegation: client_id={}, scope='{}', correlation_id={}, redirect_uri={}, redirecting to DC",
-				clientId, scope, correlationId, resolvedRedirectUri);
+		log.info("AS delegation: client_id={}, scope='{}', redirect_uri={}, redirecting to DC",
+				clientId, scope, resolvedRedirectUri);
+		// #438: it becomes the grant's key at the Data Custodian, so never above DEBUG.
+		log.debug("AS delegation of client_id={}: correlation_id={}", clientId, correlationId);
 
 		return "redirect:" + url;
 	}

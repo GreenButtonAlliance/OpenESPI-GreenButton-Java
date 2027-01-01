@@ -356,20 +356,22 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 		if (ctx == null) {
 			return authorization;
 		}
+		// #438: the correlation id at DEBUG only; the lines above DEBUG name the authorization id this one joins to it.
+		log.debug("Grant context of correlation_id={} for OAuth2Authorization id={}", ctx.correlationId(),
+				authorization.getId());
 		if (!ctx.registeredClientId().equals(authorization.getRegisteredClientId())
 				|| !ctx.principal().equals(authorization.getPrincipalName())) {
 			// Never mint a code without its delegation's grant context. The authorization endpoint's error response
 			// handler (ours, and Spring's default alike) answers an OAuth2AuthorizationCodeRequestAuthenticationException
 			// without an authorization request with 400 server_error, as Spring's own provider does; it cannot redirect
 			// to the Third Party without that request. Not a bare 500.
-			log.warn("Code refused: grant context of correlation_id={} is another client's or customer's",
-					ctx.correlationId());
+			log.warn("Code refused: the grant context is another client's or customer's, authorization id={}",
+					authorization.getId());
 			throw new OAuth2AuthorizationCodeRequestAuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR), null);
 		}
 
-		log.info("Stamping grant context on OAuth2Authorization id={}, correlation_id={}",
-				authorization.getId(), ctx.correlationId());
+		log.info("Stamping grant context on OAuth2Authorization id={}", authorization.getId());
 
 		// #415: the customer's term starts when the customer consented, the same conversion the continue
 		// controller validated. An end that has passed by code issue (an "until" the customer outwaited) never
@@ -382,7 +384,7 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 			}
 		}
 		catch (InvalidHandoffException e) {
-			log.warn("Code refused: the term of correlation_id={} cannot be applied", ctx.correlationId());
+			log.warn("Code refused: the grant's term cannot be applied, authorization id={}", authorization.getId());
 			throw new OAuth2AuthorizationCodeRequestAuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR), null);
 		}

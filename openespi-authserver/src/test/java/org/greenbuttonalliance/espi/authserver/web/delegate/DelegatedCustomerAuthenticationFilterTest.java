@@ -10,12 +10,14 @@
 
 package org.greenbuttonalliance.espi.authserver.web.delegate;
 
+import org.greenbuttonalliance.espi.authserver.AuthserverLogs;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContext;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextSessionStore;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContexts;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -37,6 +39,9 @@ class DelegatedCustomerAuthenticationFilterTest {
 
 	private static final String SCOPE = "FB=4_5_15;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
 	private static final String CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+	@RegisterExtension
+	final AuthserverLogs logs = new AuthserverLogs();
 
 	private final GrantContextSessionStore grantContexts = new GrantContextSessionStore();
 	private final DelegatedCustomerAuthenticationFilter filter = new DelegatedCustomerAuthenticationFilter(grantContexts);
@@ -125,6 +130,22 @@ class DelegatedCustomerAuthenticationFilterTest {
 		request.setParameter(parameter, value);
 
 		assertThat(during(request)).isEqualTo(new Seen(null, null));
+	}
+
+	@Test
+	@DisplayName("#438: a refused replay is logged with its client and the reason; the correlation id is DEBUG only")
+	void refusedReplayLogsTheCorrelationIdAtDebugOnly() throws Exception {
+		String correlationId = "0c6f2a14-7d3b-4e88-b1f5-92e0d47a6c35";
+		grantContexts.put(session, GrantContexts.of(correlationId, SCOPE, List.of()));
+		MockHttpServletRequest request = replay();
+		request.setParameter(GrantContextSessionStore.DELEGATION_PARAMETER, correlationId);
+		request.setParameter("state", "another-state");
+
+		during(request);
+
+		assertThat(logs.aboveDebug()).singleElement().asString()
+				.startsWith("Replay refused for client_id=tp: ").doesNotContain(correlationId);
+		assertThat(logs.debug()).anyMatch(line -> line.contains(correlationId));
 	}
 
 	@Test

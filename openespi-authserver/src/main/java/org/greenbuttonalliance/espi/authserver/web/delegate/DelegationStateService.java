@@ -92,7 +92,7 @@ public class DelegationStateService {
 		Entry previous = states.putIfAbsent(correlationId, new Entry(clientId, redirectUri, tpState, requestedScope,
 				pendingAuthorizationId, proofKey, redirectUriSent, Instant.now().plus(TTL)));
 		if (previous != null) {
-			throw new IllegalStateException("delegation state already exists for correlation_id " + correlationId);
+			throw new IllegalStateException("delegation state already exists for this correlation id");
 		}
 		// Lazy reaping: drop expired entries on each save call.
 		Instant now = Instant.now();

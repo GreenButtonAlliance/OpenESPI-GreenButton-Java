@@ -10,6 +10,7 @@
 
 package org.greenbuttonalliance.espi.authserver.web.delegate;
 
+import org.greenbuttonalliance.espi.authserver.AuthserverLogs;
 import org.greenbuttonalliance.espi.authserver.config.DataCustodianIntegrationConfig;
 import org.greenbuttonalliance.espi.authserver.service.ClientStatusService;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -75,6 +77,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AuthorizeDelegateController")
 class AuthorizeDelegateControllerTest {
+
+	@RegisterExtension
+	final AuthserverLogs logs = new AuthserverLogs();
 
 	@Mock
 	private OutboundHandoffBuilder handoffBuilder;
@@ -154,6 +159,11 @@ class AuthorizeDelegateControllerTest {
 				.satisfies(cid -> assertThat(UUID.fromString(cid)).isNotNull())
 				.isNotEqualTo("tp-state-abc");
 		assertThat(delegationStateService.consume("tp-state-abc")).isNull();
+		// #438: the correlation id, which becomes the grant's, is logged at DEBUG only.
+		String correlationId = correlationIds().get(0);
+		assertThat(logs.aboveDebug()).singleElement().asString()
+				.startsWith("AS delegation: client_id=tp-1").doesNotContain(correlationId);
+		assertThat(logs.debug()).anyMatch(line -> line.contains(correlationId));
 		assertThat(savedState()).isNotNull()
 				.extracting(DelegationStateService.Entry::clientId,
 						DelegationStateService.Entry::redirectUri,

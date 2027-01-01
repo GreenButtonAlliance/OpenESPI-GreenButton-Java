@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -120,8 +121,8 @@ public class DataCustodianBackchannelClient {
 	 */
 	public BackchannelResponse provision(BackchannelRequest request) {
 		BackchannelResponse response = post(SUBSCRIPTIONS_PATH, request, BackchannelResponse.class);
-		log.info("DC back-channel ok: client={}, authorization_id={}, resource_uri={}",
-				request.clientId(), response.authorizationId(), response.resourceUri());
+		// No URIs and no grant key at INFO: the authorization id is enough to find the record at the DC.
+		log.info("DC back-channel ok: client={}, authorization_id={}", request.clientId(), response.authorizationId());
 		return response;
 	}
 
@@ -256,8 +257,9 @@ public class DataCustodianBackchannelClient {
 					String statusLabel = (status != null) ? status.toString() : String.valueOf(code);
 					String body = readBodySafely(resp);
 					// #429: only the DC's own fixed 404 body ends the grant; a bare 404 (proxy, wrong path) does not.
+					// #436: the body never goes into the message, which callers log.
 					throw new DataCustodianBackchannelException(
-							"DC back-channel " + statusLabel + ": " + body,
+							"DC back-channel " + statusLabel,
 							notFoundMeansGrantEnded && code == HttpStatus.NOT_FOUND.value() && isDcNotFoundBody(body),
 							code);
 				});
@@ -281,8 +283,10 @@ public class DataCustodianBackchannelClient {
 		} catch (DataCustodianBackchannelException e) {
 			throw e;
 		} catch (RestClientException e) {
-			throw new DataCustodianBackchannelException(
-					"DC back-channel call failed: " + e.getMessage(), e);
+			// #436: what is left is an answer that cannot be parsed, and the parser's message quotes it. So only the
+			// exception's class is kept, and not the cause, whose stack trace would bring the message back.
+			throw new DataCustodianBackchannelException("DC back-channel answer could not be read ("
+					+ NestedExceptionUtils.getMostSpecificCause(e).getClass().getSimpleName() + ")");
 		}
 	}
 

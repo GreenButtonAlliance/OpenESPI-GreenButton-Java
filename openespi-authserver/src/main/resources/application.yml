@@ -76,12 +76,13 @@ spring:
     deserialization:
       fail_on_unknown_properties: false
 # Logging Configuration
+# Nothing below INFO here (#462): the AS writes failure details and grant keys at DEBUG, and a level in this file
+# also applies to every profile that does not repeat the same logger name. The dev profiles choose DEBUG themselves.
 logging:
   level:
     org.springframework.security: INFO
     org.springframework.security.oauth2: INFO
-    org.springframework.security.oauth2.server.authorization: DEBUG
-    org.greenbuttonalliance.espi: DEBUG
+    org.greenbuttonalliance.espi: INFO
     org.hibernate.SQL: INFO
     org.hibernate.orm.jdbc.bind: INFO
   pattern:

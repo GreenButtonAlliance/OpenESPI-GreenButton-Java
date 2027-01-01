@@ -10,6 +10,7 @@
 
 package org.greenbuttonalliance.espi.authserver.grant;
 
+import org.greenbuttonalliance.espi.authserver.AuthserverLogs;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -69,6 +71,9 @@ class GrantContextEnrichingAuthorizationServiceTest {
 	private static final UUID UP_1 = UUID.fromString("00000000-0000-5000-8000-000000000001");
 	private static final UUID UP_2 = UUID.fromString("00000000-0000-5000-8000-000000000002");
 	private static final String REGISTERED_CLIENT_ID = "registered-client-id";
+
+	@RegisterExtension
+	final AuthserverLogs logs = new AuthserverLogs();
 
 	@Mock
 	private OAuth2AuthorizationService delegate;
@@ -248,6 +253,27 @@ class GrantContextEnrichingAuthorizationServiceTest {
 								.OAuth2AuthorizationCodeRequestAuthenticationException.class,
 						e -> assertThat(e.getError().getErrorCode()).isEqualTo("server_error"));
 		verifyNoInteractions(delegate);
+	}
+
+	@Test
+	@DisplayName("#438: a stamped and a refused code are logged with the authorization id; the correlation id is DEBUG only")
+	void logsTheCorrelationIdAtDebugOnly() {
+		replayOf(context("corr-438-ok", GrantContexts.CUSTOMER, "FB_1", List.of()));
+		service.save(codeAuthorization("auth-stamped"));
+		replayOf(context("corr-438-other", "77", "FB_1", List.of()));
+		assertThatThrownBy(() -> service.save(codeAuthorization("auth-other-customer")));
+		replayOf(withTerm(context("corr-438-term", GrantContexts.CUSTOMER, "FB_1", List.of()), "until:1"));
+		assertThatThrownBy(() -> service.save(codeAuthorization("auth-bad-term")));
+
+		assertThat(logs.aboveDebug()).noneMatch(line -> line.contains("corr-438"))
+				.anyMatch(line -> line.startsWith("Stamping") && line.contains("auth-stamped"))
+				.anyMatch(line -> line.startsWith("Code refused") && line.contains("auth-other-customer"))
+				.anyMatch(line -> line.startsWith("Code refused") && line.contains("auth-bad-term"));
+		// DEBUG still joins the two ids, so a grant can be followed from the AS to the DC.
+		assertThat(logs.debug())
+				.anyMatch(line -> line.contains("auth-stamped") && line.contains("corr-438-ok"))
+				.anyMatch(line -> line.contains("auth-other-customer") && line.contains("corr-438-other"))
+				.anyMatch(line -> line.contains("auth-bad-term") && line.contains("corr-438-term"));
 	}
 
 	@Test

@@ -1013,9 +1013,12 @@ logging:
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-},%X{spanId:-}] %logger{36} - %msg%n"
   level:
-    org.greenbuttonalliance: INFO
-    org.springframework.security: DEBUG
+    org.greenbuttonalliance.espi: INFO
+    org.springframework.security: INFO
 ```
+
+Keep a deployed server at `INFO` (the default). At `DEBUG` it writes failure details and grant keys to the log, and a
+database error among them can quote a row that holds a token.
 
 2. **ELK Stack integration:**
 ```yaml
@@ -1103,12 +1106,12 @@ server:
 
 ### Debugging
 
-1. **Enable debug logging:**
+1. **Enable debug logging** (on a development machine only: see Logging Configuration above):
 ```yaml
 logging:
   level:
-    org.greenbuttonalliance: DEBUG
-    org.springframework.security: DEBUG
+    org.greenbuttonalliance.espi: DEBUG
+    org.springframework.security.oauth2: DEBUG
     org.springframework.web: DEBUG
 ```
 
