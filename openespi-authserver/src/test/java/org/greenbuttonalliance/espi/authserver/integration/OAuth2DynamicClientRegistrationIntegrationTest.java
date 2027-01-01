@@ -35,7 +35,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -104,22 +103,9 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
     @MockitoBean
     private DataCustodianBackchannelClient backchannelClient;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
     @Override
-    public MockMvc mvc() {
-        return mockMvc;
-    }
-
-    @Override
-    public JdbcTemplate jdbc() {
-        return jdbcTemplate;
-    }
-
-    @Override
-    public DataCustodianBackchannelClient dataCustodian() {
-        return backchannelClient;
+    public ApplicationContext context() {
+        return applicationContext;
     }
 
     @Override

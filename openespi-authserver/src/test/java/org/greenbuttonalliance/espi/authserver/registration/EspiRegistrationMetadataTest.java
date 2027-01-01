@@ -119,7 +119,8 @@ class EspiRegistrationMetadataTest {
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("urlFields")
-	@DisplayName("a URL is accepted at 500 characters and refused one above")
+	@ValueSource(strings = "jwks_uri")
+	@DisplayName("a URL, jwks_uri included, is accepted at 500 characters and refused one above")
 	void urlLimit(String field) {
 		String prefix = "https://tp.example/";
 		assertThatCode(() -> EspiRegistrationMetadata.from(with(field, prefix + "a".repeat(500 - prefix.length())), false))

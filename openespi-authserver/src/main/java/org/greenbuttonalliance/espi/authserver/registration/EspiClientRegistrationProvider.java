@@ -34,6 +34,7 @@ import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -41,6 +42,9 @@ import java.util.UUID;
  * token, then this one stores the ESPI metadata, issues the registration access token (unless withheld) and has the
  * Data Custodian record the client. Any failure rolls all of it back, so the Third Party can try again with the same
  * initial token.
+ *
+ * <p>The transaction begins by locking the initial token's stored authorization, so that a second registration with
+ * the same token is refused at any AS instance, not only at the one whose registry holds the claim.</p>
  *
  * <p>Accepted: a DC that recorded the client although its answer was lost, or the commit failed, keeps a record of a
  * client that does not exist.</p>
@@ -52,6 +56,7 @@ public class EspiClientRegistrationProvider implements AuthenticationProvider {
 
 	private final AuthenticationProvider spring;
 	private final OAuth2TokenSingleUseRegistry singleUseRegistry;
+	private final InitialTokenLock initialTokens;
 	private final TransactionOperations transaction;
 	private final RegisteredClientRepository clients;
 	private final RegistrationMetadataDao metadataDao;
@@ -67,12 +72,13 @@ public class EspiClientRegistrationProvider implements AuthenticationProvider {
 	 * @param returnToken       whether a registration returns a registration access token
 	 */
 	public EspiClientRegistrationProvider(AuthenticationProvider spring,
-			OAuth2TokenSingleUseRegistry singleUseRegistry, TransactionOperations transaction,
-			RegisteredClientRepository clients, RegistrationMetadataDao metadataDao,
+			OAuth2TokenSingleUseRegistry singleUseRegistry, InitialTokenLock initialTokens,
+			TransactionOperations transaction, RegisteredClientRepository clients, RegistrationMetadataDao metadataDao,
 			RegistrationAccessTokenIssuer tokenIssuer, DataCustodianBackchannelClient dataCustodian, String issuer,
 			boolean returnToken) {
 		this.spring = spring;
 		this.singleUseRegistry = singleUseRegistry;
+		this.initialTokens = initialTokens;
 		this.transaction = transaction;
 		this.clients = clients;
 		this.metadataDao = metadataDao;
@@ -88,23 +94,29 @@ public class EspiClientRegistrationProvider implements AuthenticationProvider {
 		OAuth2Token initial = initialToken(request);
 		boolean[] claimed = {false};
 		try {
+			String authorizationId = Optional.ofNullable(initial).map(OAuth2Token::getTokenValue)
+					.flatMap(initialTokens::authorizationId)
+					.orElseThrow(EspiClientRegistrationProvider::invalidToken);
 			return transaction.execute(status -> {
-				var registered = (OAuth2ClientRegistrationAuthenticationToken) spring.authenticate(request);
-				// Only now is the claim ours: if Spring refused, another request may hold it, and releasing that
-				// claim would let the initial token be used twice.
-				claimed[0] = true;
-				return recordAndRespond(request.getClientRegistration(), registered);
+				try {
+					if (!initialTokens.tryLock(authorizationId)) {
+						throw invalidToken(); // another registration is using it, at this AS instance or another
+					}
+					var registered = (OAuth2ClientRegistrationAuthenticationToken) spring.authenticate(request);
+					// Only now is the claim ours: if Spring refused, another request may hold it, and releasing
+					// that claim would let the initial token be used twice.
+					claimed[0] = true;
+					return recordAndRespond(request.getClientRegistration(), registered);
+				} catch (RuntimeException e) {
+					// Here too, not only outside: if the rollback fails, Spring logs what caused it at ERROR
+					throw withoutDetail(e);
+				}
 			});
 		} catch (RuntimeException e) { // a failed commit included
 			if (claimed[0]) {
 				singleUseRegistry.release(initial); // after the rollback, which makes the token active again
 			}
-			if (e instanceof OAuth2AuthenticationException oauth) {
-				throw oauth;
-			}
-			log.debug("Client registration failure detail", e);
-			log.error("Client registration failed ({})", e.getClass().getSimpleName());
-			throw serverError();
+			throw withoutDetail(e);
 		}
 	}
 
@@ -146,7 +158,6 @@ public class EspiClientRegistrationProvider implements AuthenticationProvider {
 					e.getMessage());
 			log.error("DC back-channel failed at registration of client={} ({})", client.getClientId(),
 					e.getClass().getSimpleName());
-			// No cause: Spring logs this exception at ERROR if the rollback fails too
 			throw serverError();
 		}
 	}
@@ -175,7 +186,11 @@ public class EspiClientRegistrationProvider implements AuthenticationProvider {
 	private static OAuth2ClientRegistration registration(Map<String, Object> members, RegisteredClient client) {
 		members.put(OAuth2ClientMetadataClaimNames.CLIENT_ID_ISSUED_AT, client.getClientIdIssuedAt());
 		members.put(OAuth2ClientMetadataClaimNames.SCOPE, List.copyOf(client.getScopes()));
-		members.remove(OAuth2ClientMetadataClaimNames.CLIENT_SECRET_EXPIRES_AT); // never expires: written as 0
+		if (client.getClientSecretExpiresAt() != null) {
+			members.put(OAuth2ClientMetadataClaimNames.CLIENT_SECRET_EXPIRES_AT, client.getClientSecretExpiresAt());
+		} else {
+			members.remove(OAuth2ClientMetadataClaimNames.CLIENT_SECRET_EXPIRES_AT); // written as 0
+		}
 		return OAuth2ClientRegistration.withClaims(members).build();
 	}
 
@@ -185,6 +200,25 @@ public class EspiClientRegistrationProvider implements AuthenticationProvider {
 				? bearer.getToken() : null;
 	}
 
+	/**
+	 * An OAuth2 error as it is; any other failure, whose text can quote a database row, as {@link #serverError()} with
+	 * the detail at DEBUG only.
+	 */
+	private static OAuth2AuthenticationException withoutDetail(RuntimeException failure) {
+		if (failure instanceof OAuth2AuthenticationException oauth) {
+			return oauth;
+		}
+		log.debug("Client registration failure detail", failure);
+		log.error("Client registration failed ({})", failure.getClass().getSimpleName());
+		return serverError();
+	}
+
+	/** As Spring's provider refuses an initial token that is spent or claimed. */
+	private static OAuth2AuthenticationException invalidToken() {
+		return new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_TOKEN);
+	}
+
+	/** Without a cause, which Spring would log at ERROR if the rollback failed. */
 	private static OAuth2AuthenticationException serverError() {
 		return new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, NOT_REGISTERED, null));
 	}

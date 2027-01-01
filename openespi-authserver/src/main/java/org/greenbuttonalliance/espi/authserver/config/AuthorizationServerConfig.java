@@ -57,6 +57,7 @@ import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchan
 import org.greenbuttonalliance.espi.authserver.registration.ClientInformation;
 import org.greenbuttonalliance.espi.authserver.registration.EspiClientRegistrationProvider;
 import org.greenbuttonalliance.espi.authserver.registration.EspiRegistrationMetadata;
+import org.greenbuttonalliance.espi.authserver.registration.InitialTokenLock;
 import org.greenbuttonalliance.espi.authserver.registration.RegistrationAccessTokenIssuer;
 import org.greenbuttonalliance.espi.authserver.registration.RegistrationFailureHandler;
 import org.greenbuttonalliance.espi.authserver.repository.RegistrationMetadataDao;
@@ -293,29 +294,14 @@ public class AuthorizationServerConfig {
             ClientMetadataValidator clientMetadataValidator,
             RegistrationMetadataDao registrationMetadataDao,
             DataCustodianBackchannelClient dataCustodian,
+            JdbcTemplate jdbcTemplate,
             PlatformTransactionManager transactionManager,
             AuthorizationServerSettings settings) throws Exception {
 
-        OAuth2TokenSingleUseRegistry singleUseRegistry = new OAuth2TokenSingleUseRegistry();
-        OAuth2ClientRegistrationAuthenticationProvider springProvider =
-                new OAuth2ClientRegistrationAuthenticationProvider(registeredClientRepository, authorizationService);
-        springProvider.setPasswordEncoder(passwordEncoder); // stored as {bcrypt}..., returned once in clear
-        springProvider.setAuthenticationValidator(espiRegistrationValidator(clientMetadataValidator));
-        springProvider.setRegisteredClientConverter(espiRegisteredClientConverter());
-        springProvider.setTokenSingleUseRegistry(singleUseRegistry);
-
-        // A generator of its own, not an OAuth2TokenGenerator bean: the token endpoint would take the bean instead
-        // of Spring's default generator, and lose its DPoP binding (owner ruling, #415). No customizer: for FB=36_40
-        // GrantBackchannelTokenCustomizer does nothing.
-        RegistrationAccessTokenIssuer tokenIssuer = new RegistrationAccessTokenIssuer(
-                new OAuth2AccessTokenGenerator(), authorizationService, settings);
-        EspiClientRegistrationProvider registrationProvider = new EspiClientRegistrationProvider(springProvider,
-                singleUseRegistry, new TransactionTemplate(transactionManager), registeredClientRepository,
-                registrationMetadataDao, tokenIssuer, dataCustodian, settings.getIssuer(),
-                returnRegistrationAccessToken);
-
         OAuth2ClientRegistrationEndpointFilter registrationFilter =
-                new OAuth2ClientRegistrationEndpointFilter(new ProviderManager(registrationProvider));
+                new OAuth2ClientRegistrationEndpointFilter(new ProviderManager(clientRegistrationProvider(
+                        registeredClientRepository, authorizationService, passwordEncoder, clientMetadataValidator,
+                        registrationMetadataDao, dataCustodian, jdbcTemplate, transactionManager, settings)));
         registrationFilter.setAuthenticationFailureHandler(new RegistrationFailureHandler());
 
         http
@@ -332,6 +318,36 @@ public class AuthorizationServerConfig {
                                 clientStatus))))
                 .addFilterAfter(registrationFilter, AuthorizationFilter.class);
         return http.build();
+    }
+
+    /** The registration endpoint's provider, with a single-use registry of its own, as every AS instance has. */
+    EspiClientRegistrationProvider clientRegistrationProvider(
+            RegisteredClientRepository registeredClientRepository,
+            OAuth2AuthorizationService authorizationService,
+            PasswordEncoder passwordEncoder,
+            ClientMetadataValidator clientMetadataValidator,
+            RegistrationMetadataDao registrationMetadataDao,
+            DataCustodianBackchannelClient dataCustodian,
+            JdbcTemplate jdbcTemplate,
+            PlatformTransactionManager transactionManager,
+            AuthorizationServerSettings settings) {
+        OAuth2TokenSingleUseRegistry singleUseRegistry = new OAuth2TokenSingleUseRegistry();
+        OAuth2ClientRegistrationAuthenticationProvider springProvider =
+                new OAuth2ClientRegistrationAuthenticationProvider(registeredClientRepository, authorizationService);
+        springProvider.setPasswordEncoder(passwordEncoder); // stored as {bcrypt}..., returned once in clear
+        springProvider.setAuthenticationValidator(espiRegistrationValidator(clientMetadataValidator));
+        springProvider.setRegisteredClientConverter(espiRegisteredClientConverter());
+        springProvider.setTokenSingleUseRegistry(singleUseRegistry);
+
+        // A generator of its own, not an OAuth2TokenGenerator bean: the token endpoint would take the bean instead
+        // of Spring's default generator, and lose its DPoP binding (owner ruling, #415). No customizer: for FB=36_40
+        // GrantBackchannelTokenCustomizer does nothing.
+        RegistrationAccessTokenIssuer tokenIssuer = new RegistrationAccessTokenIssuer(
+                new OAuth2AccessTokenGenerator(), authorizationService, settings);
+        return new EspiClientRegistrationProvider(springProvider, singleUseRegistry,
+                new InitialTokenLock(authorizationService, jdbcTemplate), new TransactionTemplate(transactionManager),
+                registeredClientRepository, registrationMetadataDao, tokenIssuer, dataCustodian, settings.getIssuer(),
+                returnRegistrationAccessToken);
     }
 
     /**

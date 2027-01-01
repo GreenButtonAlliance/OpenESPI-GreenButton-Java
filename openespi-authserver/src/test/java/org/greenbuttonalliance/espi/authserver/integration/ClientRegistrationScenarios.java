@@ -15,14 +15,25 @@ import org.greenbuttonalliance.espi.authserver.backchannel.ApplicationInformatio
 import org.greenbuttonalliance.espi.authserver.backchannel.ApplicationInformationBackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
+import org.greenbuttonalliance.espi.authserver.config.RegistrationProviders;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegistration;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.http.converter.OAuth2ClientRegistrationHttpMessageConverter;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthentication;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.io.IOException;
@@ -37,6 +48,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -52,8 +64,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * #251: {@code POST /oauth2/register} end to end with the Data Custodian's back-channel mocked: the response, and one
- * transaction with the DC call. One set of scenarios for H2 ({@code ClientRegistrationH2Test}) and MySQL
- * ({@code OAuth2DynamicClientRegistrationIntegrationTest}).
+ * transaction with the DC call. One set of scenarios for H2 ({@code ClientRegistrationH2Test}), MySQL
+ * ({@code OAuth2DynamicClientRegistrationIntegrationTest}) and PostgreSQL
+ * ({@code ClientRegistrationPostgreSqlIntegrationTest}), whose errors for a refused row lock differ.
  */
 interface ClientRegistrationScenarios {
 
@@ -65,13 +78,22 @@ interface ClientRegistrationScenarios {
 			APPLICATION_INFORMATION_URI,
 			"https://dc.example/DataCustodian/espi/1_1/resource/Authorization/11111111-1111-5111-8111-111111111111");
 
-	MockMvc mvc();
-
-	JdbcTemplate jdbc();
-
-	DataCustodianBackchannelClient dataCustodian();
+	/** The AS, with {@link DataCustodianBackchannelClient} mocked. */
+	ApplicationContext context();
 
 	String registrarSecret();
+
+	private MockMvc mvc() {
+		return context().getBean(MockMvc.class);
+	}
+
+	private JdbcTemplate jdbc() {
+		return context().getBean(JdbcTemplate.class);
+	}
+
+	private DataCustodianBackchannelClient dataCustodian() {
+		return context().getBean(DataCustodianBackchannelClient.class);
+	}
 
 	@BeforeEach
 	default void theDataCustodianAnswers() {
@@ -236,6 +258,93 @@ interface ClientRegistrationScenarios {
 		}
 		assertThat(clientsNamed(name)).isEqualTo(1);
 		assertThat(postRegistration(initial, registration(name)).getStatus()).isEqualTo(401);
+	}
+
+	@Test
+	@DisplayName("#251: while one AS instance registers with an initial token, another instance refuses it")
+	default void oneInitialTokenRegistersOneClientAcrossInstances() throws Exception {
+		AuthenticationProvider first = RegistrationProviders.ofAnotherInstance(context());
+		AuthenticationProvider second = RegistrationProviders.ofAnotherInstance(context());
+		String initial = initialToken();
+		String name = "Two instances " + UUID.randomUUID();
+
+		assertThat(overlap(first, second, initial, name, () -> DC_ANSWER)).containsExactly("registered", "invalid_token");
+
+		assertThat(clientsNamed(name)).isEqualTo(1);
+		assertThat(outcome(second, initial, name)).as("after the first has committed").isEqualTo("invalid_token");
+		assertThat(clientsNamed(name)).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("#251: after a Data Custodian failure at one instance, either instance registers with the initial token")
+	default void aFailureAtOneInstanceLeavesTheTokenToEither() throws Exception {
+		AuthenticationProvider first = RegistrationProviders.ofAnotherInstance(context());
+		AuthenticationProvider second = RegistrationProviders.ofAnotherInstance(context());
+		for (AuthenticationProvider next : List.of(first, second)) {
+			String initial = initialToken();
+			String name = "Failed at one " + UUID.randomUUID();
+
+			assertThat(overlap(first, second, initial, name, () -> {
+				throw new DataCustodianBackchannelException("DC back-channel transport failure");
+			})).containsExactly("server_error", "invalid_token");
+			assertThat(clientsNamed(name)).isZero();
+
+			theDataCustodianAnswers();
+			assertThat(outcome(next, initial, name)).isEqualTo("registered");
+			assertThat(clientsNamed(name)).isEqualTo(1);
+		}
+	}
+
+	@Test
+	@DisplayName("#251: a jwks_uri too long to store is refused by name")
+	default void aLongJwksUriIsRefused() throws Exception {
+		MockHttpServletResponse refused = postRegistration(initialToken(), registration("Long JWKS")
+				.replace("https://dcr-tp.example/jwks", "https://dcr-tp.example/" + "j".repeat(2000)));
+
+		assertThat(refused.getStatus()).isEqualTo(400);
+		assertThat(body(refused)).containsEntry("error", "invalid_client_metadata")
+				.containsEntry("error_description", "jwks_uri must be at most 500 characters");
+	}
+
+	/** The outcomes of two registrations with one initial token, the second made while the first waits for the DC. */
+	private List<String> overlap(AuthenticationProvider first, AuthenticationProvider second, String initial,
+			String name, Supplier<ApplicationInformationBackchannelResponse> dcAnswer) throws Exception {
+		CountDownLatch firstAtTheDc = new CountDownLatch(1);
+		CountDownLatch secondAnswered = new CountDownLatch(1);
+		doAnswer(call -> {
+			firstAtTheDc.countDown();
+			assertThat(secondAnswered.await(30, TimeUnit.SECONDS)).isTrue();
+			return dcAnswer.get();
+		}).when(dataCustodian()).registerApplication(any());
+		try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			Future<String> firstOutcome = executor.submit(() -> outcome(first, initial, name));
+			String secondOutcome;
+			try {
+				assertThat(firstAtTheDc.await(30, TimeUnit.SECONDS)).isTrue();
+				secondOutcome = outcome(second, initial, name);
+			}
+			finally {
+				secondAnswered.countDown();
+			}
+			return List.of(firstOutcome.get(30, TimeUnit.SECONDS), secondOutcome);
+		}
+	}
+
+	/** {@code registered}, or the error code, of a registration made straight at a provider. */
+	private static String outcome(AuthenticationProvider provider, String initial, String name) throws IOException {
+		OAuth2AccessToken token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, initial, null, null);
+		BearerTokenAuthentication bearer = new BearerTokenAuthentication(new DefaultOAuth2AuthenticatedPrincipal(
+				"espi_registrar", Map.of("sub", "espi_registrar"), List.of()), token, List.of());
+		OAuth2ClientRegistration request = new OAuth2ClientRegistrationHttpMessageConverter().read(
+				OAuth2ClientRegistration.class,
+				new MockHttpInputMessage(registration(name).getBytes(StandardCharsets.UTF_8)));
+		try {
+			provider.authenticate(new OAuth2ClientRegistrationAuthenticationToken(bearer, request));
+			return "registered";
+		}
+		catch (OAuth2AuthenticationException e) {
+			return e.getError().getErrorCode();
+		}
 	}
 
 	@Test

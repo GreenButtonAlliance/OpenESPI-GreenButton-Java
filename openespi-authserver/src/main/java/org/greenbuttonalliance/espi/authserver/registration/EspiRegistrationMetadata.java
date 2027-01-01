@@ -22,6 +22,7 @@ package org.greenbuttonalliance.espi.authserver.registration;
 
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator;
 import org.greenbuttonalliance.espi.authserver.service.ClientMetadataValidator.InvalidClientMetadataException;
+import org.springframework.security.oauth2.server.authorization.OAuth2ClientMetadataClaimNames;
 import org.springframework.util.StringUtils;
 
 import java.net.URI;
@@ -66,6 +67,11 @@ public record EspiRegistrationMetadata(String clientName, String softwareId, Str
 	public static EspiRegistrationMetadata from(Map<String, Object> claims, boolean requireHttps) {
 		String notifyUri = url(claims, "thirdPartyNotifyUri", requireHttps, true);
 		requireNoUserinfo("thirdPartyNotifyUri", notifyUri);
+		// Spring checks and keeps jwks_uri, in client_settings, whose column would not hold a longer one
+		Object jwksUri = claims.get(OAuth2ClientMetadataClaimNames.JWKS_URI);
+		if (jwksUri != null && jwksUri.toString().length() > MAX_URL) {
+			throw error("jwks_uri must be at most " + MAX_URL + " characters");
+		}
 		return new EspiRegistrationMetadata(
 				text(claims, "client_name", 200, true),
 				text(claims, "software_id", 256, true),

@@ -15,6 +15,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
+import org.greenbuttonalliance.espi.authserver.backchannel.ApplicationInformationBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.backchannel.ApplicationInformationBackchannelResponse;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
@@ -23,6 +24,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -53,12 +56,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -70,10 +75,12 @@ class EspiClientRegistrationProviderTest {
 
 	private static final String DC_TEXT = "dc-body-marker";
 	private static final String CLIENT_ID = "163310ec-44e2-54ed-b035-ae16a66f2607";
+	private static final String AUTHORIZATION_ID = "6cec41a1-6ff3-590e-bed6-83277497c33c";
 
 	private final OAuth2AccessToken initial = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
 			"initial-token-value", Instant.now(), Instant.now().plusSeconds(300));
 	private final OAuth2TokenSingleUseRegistry registry = new OAuth2TokenSingleUseRegistry();
+	private final InitialTokenLock initialTokens = mock(InitialTokenLock.class);
 	private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
 	private final RegistrationMetadataDao metadata = mock(RegistrationMetadataDao.class);
 	private final DataCustodianBackchannelClient dataCustodian = mock(DataCustodianBackchannelClient.class);
@@ -94,6 +101,8 @@ class EspiClientRegistrationProviderTest {
 	@BeforeEach
 	void setUp() {
 		when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+		when(initialTokens.authorizationId("initial-token-value")).thenReturn(Optional.of(AUTHORIZATION_ID));
+		when(initialTokens.tryLock(AUTHORIZATION_ID)).thenReturn(true);
 		providerLogger.setLevel(Level.DEBUG);
 		logs.start();
 		root.addAppender(logs);
@@ -171,21 +180,87 @@ class EspiClientRegistrationProviderTest {
 	}
 
 	@Test
+	@DisplayName("when another registration holds the initial token's row, it is invalid_token and no claim is released")
+	void aRefusedLockIsInvalidToken() {
+		registry.claim(initial, null); // the other request's, at this same instance
+		when(initialTokens.tryLock(AUTHORIZATION_ID)).thenReturn(false);
+		AuthenticationProvider neverCalled = mock(AuthenticationProvider.class);
+
+		assertThat(failureOf(neverCalled).getError().getErrorCode()).isEqualTo("invalid_token");
+
+		verifyNoInteractions(neverCalled, metadata, dataCustodian);
+		assertThat(registry.claim(initial, null)).isFalse();
+	}
+
+	@Test
+	@DisplayName("the row is found before the transaction and locked as its first statement, before Spring reads it")
+	void locksBeforeSpringReads() {
+		dataCustodianFails();
+		AuthenticationProvider springMock = mock(AuthenticationProvider.class);
+		when(springMock.authenticate(any())).thenAnswer(call -> spring.authenticate(call.getArgument(0)));
+
+		failureOf(springMock);
+
+		InOrder order = inOrder(initialTokens, transactions, springMock);
+		order.verify(initialTokens).authorizationId("initial-token-value");
+		order.verify(transactions).getTransaction(any());
+		order.verify(initialTokens).tryLock(AUTHORIZATION_ID);
+		order.verify(springMock).authenticate(any());
+	}
+
+	@Test
+	@DisplayName("a client secret that expires is returned with its expiry")
+	void returnsTheSecretsExpiry() {
+		Instant expiry = Instant.parse("2030-01-01T00:00:00Z");
+		when(dataCustodian.registerApplication(any()))
+				.thenReturn(new ApplicationInformationBackchannelResponse("https://dc.example/ai", null));
+
+		var registered = (OAuth2ClientRegistrationAuthenticationToken) provider(spring,
+				RegisteredClient.from(client()).clientSecretExpiresAt(expiry).build()).authenticate(request());
+
+		assertThat(registered.getClientRegistration().getClientSecretExpiresAt()).isEqualTo(expiry);
+	}
+
+	@Test
 	@DisplayName("the Data Custodian's text is in no error and in no log line above DEBUG, even if the rollback fails")
 	void theDataCustodiansTextIsAtDebugOnly() {
 		dataCustodianFails();
-		// Spring then logs the exception that caused the rollback at ERROR, with its causes
-		doThrow(new TransactionSystemException("rollback text")).when(transactions).rollback(any());
+		rollbackFails();
 
 		assertServerError(failureOf(spring));
 
-		List<String> aboveDebug = logs.list.stream().filter(line -> line.getLevel().isGreaterOrEqual(Level.INFO))
-				.map(EspiClientRegistrationProviderTest::text).toList();
-		assertThat(aboveDebug)
+		ArgumentCaptor<ApplicationInformationBackchannelRequest> sent =
+				ArgumentCaptor.forClass(ApplicationInformationBackchannelRequest.class);
+		verify(dataCustodian).registerApplication(sent.capture());
+		assertThat(linesFrom(Level.INFO))
 				.anySatisfy(line -> assertThat(line).contains(CLIENT_ID, "DataCustodianBackchannelException"))
-				.noneSatisfy(line -> assertThat(line).containsAnyOf(DC_TEXT, "readable-secret", "initial-token-value"));
-		assertThat(logs.list).filteredOn(line -> line.getLevel() == Level.DEBUG)
-				.anySatisfy(line -> assertThat(text(line)).contains(DC_TEXT));
+				.noneSatisfy(line -> assertThat(line).containsAnyOf(DC_TEXT, "readable-secret", "initial-token-value",
+						sent.getValue().registration().accessToken(), sent.getValue().registration().grantKey()));
+		assertThat(linesFrom(Level.DEBUG)).anySatisfy(line -> assertThat(line).contains(DC_TEXT));
+	}
+
+	@Test
+	@DisplayName("a database error's text, which can quote a row, is in no log line above DEBUG, even if the rollback fails")
+	void aDatabaseErrorsTextIsAtDebugOnly() {
+		doThrow(new DataIntegrityViolationException("failing row contains (token)")).when(metadata).insert(any(), any());
+		rollbackFails();
+
+		assertServerError(failureOf(spring));
+
+		assertThat(linesFrom(Level.INFO))
+				.anySatisfy(line -> assertThat(line).contains("DataIntegrityViolationException"))
+				.noneSatisfy(line -> assertThat(line).contains("failing row"));
+		assertThat(linesFrom(Level.DEBUG)).anySatisfy(line -> assertThat(line).contains("failing row"));
+	}
+
+	/** Spring then logs the exception that caused the rollback at ERROR, with its causes. */
+	private void rollbackFails() {
+		doThrow(new TransactionSystemException("rollback text")).when(transactions).rollback(any());
+	}
+
+	private List<String> linesFrom(Level level) {
+		return logs.list.stream().filter(line -> line.getLevel().isGreaterOrEqual(level))
+				.map(EspiClientRegistrationProviderTest::text).toList();
 	}
 
 	private void dataCustodianFails() {
@@ -201,20 +276,27 @@ class EspiClientRegistrationProviderTest {
 	}
 
 	private OAuth2AuthenticationException failureOf(AuthenticationProvider springProvider) {
-		RegisteredClient client = RegisteredClient.withId("0dd6e6f6-c7c1-5816-9fb8-0dfd52c4c10c")
+		EspiClientRegistrationProvider provider = provider(springProvider, client());
+		return catchThrowableOfType(OAuth2AuthenticationException.class, () -> provider.authenticate(request()));
+	}
+
+	private static RegisteredClient client() {
+		return RegisteredClient.withId("0dd6e6f6-c7c1-5816-9fb8-0dfd52c4c10c")
 				.clientId(CLIENT_ID).clientSecret("{noop}hashed").clientIdIssuedAt(Instant.now())
 				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
 				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
 				.redirectUri("https://tp.example/cb").scope("FB=34_35").scope("FB=36_40")
 				.tokenSettings(TokenSettings.builder().accessTokenFormat(OAuth2TokenFormat.REFERENCE).build())
 				.build();
-		EspiClientRegistrationProvider provider = new EspiClientRegistrationProvider(springProvider, registry,
+	}
+
+	private EspiClientRegistrationProvider provider(AuthenticationProvider springProvider, RegisteredClient client) {
+		return new EspiClientRegistrationProvider(springProvider, registry, initialTokens,
 				new TransactionTemplate(transactions), new InMemoryRegisteredClientRepository(client), metadata,
 				new RegistrationAccessTokenIssuer(new OAuth2AccessTokenGenerator(),
 						new InMemoryOAuth2AuthorizationService(),
 						AuthorizationServerSettings.builder().issuer("https://as.example").build()),
 				dataCustodian, "https://as.example", true);
-		return catchThrowableOfType(OAuth2AuthenticationException.class, () -> provider.authenticate(request()));
 	}
 
 	private OAuth2ClientRegistrationAuthenticationToken request() {
