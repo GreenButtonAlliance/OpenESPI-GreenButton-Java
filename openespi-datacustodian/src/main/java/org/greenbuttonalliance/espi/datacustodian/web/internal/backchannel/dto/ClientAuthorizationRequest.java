@@ -33,7 +33,7 @@ import java.time.Instant;
  * @param grantKey  the AS's key of this token issuance; the Authorization id is derived from it
  * @param clientId  OAuth2 {@code client_id} of the Third Party (a registered {@code ApplicationInformation})
  * @param scope     the client access token scope: {@code FB=34_35}, {@code FB=66_67} or {@code FB=34_35_66_67}
- * @param expiresAt when the access token expires (ISO-8601 instant)
+ * @param expiresAt when the access token expires (ISO-8601 instant, not after year 9999)
  */
 public record ClientAuthorizationRequest(
 		@JsonProperty("grant_key")
@@ -46,5 +46,5 @@ public record ClientAuthorizationRequest(
 		@NotBlank String scope,
 
 		@JsonProperty("expires_at")
-		@NotNull Instant expiresAt
+		@NotNull @NotAfterYear9999 Instant expiresAt
 ) {}

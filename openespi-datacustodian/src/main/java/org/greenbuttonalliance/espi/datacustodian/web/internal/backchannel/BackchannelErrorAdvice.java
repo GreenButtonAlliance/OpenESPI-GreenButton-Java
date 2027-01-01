@@ -76,11 +76,22 @@ public class BackchannelErrorAdvice {
 	@ExceptionHandler({DataAccessException.class, TransactionException.class})
 	public ResponseEntity<Map<String, String>> databaseFailure(Exception e, HandlerMethod endpoint) {
 		log.error("Back-channel {} failed: database error ({})", name(endpoint), e.getClass().getSimpleName());
-		return error(HttpStatus.INTERNAL_SERVER_ERROR, "server_error", "The request could not be recorded");
+		return notRecorded();
+	}
+
+	/** Anything else, so that no failure of an endpoint is left to {@code /error}. */
+	@ExceptionHandler
+	public ResponseEntity<Map<String, String>> otherFailure(Exception e, HandlerMethod endpoint) {
+		log.error("Back-channel {} failed: {} at {}", name(endpoint), e.getClass().getSimpleName(), origin(e));
+		return notRecorded();
 	}
 
 	private static ResponseEntity<Map<String, String>> notValid() {
 		return error(HttpStatus.BAD_REQUEST, "invalid_request", "The request is not valid");
+	}
+
+	private static ResponseEntity<Map<String, String>> notRecorded() {
+		return error(HttpStatus.INTERNAL_SERVER_ERROR, "server_error", "The request could not be recorded");
 	}
 
 	static ResponseEntity<Map<String, String>> error(HttpStatus status, String code, String description) {

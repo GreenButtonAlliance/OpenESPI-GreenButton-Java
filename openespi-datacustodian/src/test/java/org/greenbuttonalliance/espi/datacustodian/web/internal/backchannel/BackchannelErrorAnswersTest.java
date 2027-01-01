@@ -183,6 +183,19 @@ class BackchannelErrorAnswersTest {
 		assertThat(logs.all()).noneMatch(line -> line.contains("db.internal"));
 	}
 
+	@ParameterizedTest
+	@EnumSource
+	@DisplayName("any other failure is the fixed 500; the log names its class and the place, not its message")
+	void anyOtherFailure(Endpoint endpoint) throws Exception {
+		fail(endpoint, new IllegalStateException("no row for " + GRANT_KEY));
+
+		answers(request(endpoint).content(endpoint.body), 500, FAILED);
+
+		assertThat(logs.aboveDebug()).filteredOn(line -> line.contains("IllegalStateException")).singleElement().asString()
+				.containsPattern("IllegalStateException at org\\.greenbuttonalliance\\.\\S+\\(\\w+\\.java:\\d+\\)");
+		assertThat(logs.all()).noneMatch(line -> line.contains(GRANT_KEY));
+	}
+
 	private static MockHttpServletRequestBuilder request(Endpoint endpoint) {
 		return post(endpoint.path)
 				.with(httpBasic("as-backchannel", "dev-only-backchannel-secret-not-for-deployment"))
