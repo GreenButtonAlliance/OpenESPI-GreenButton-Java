@@ -56,9 +56,7 @@ spring:
           fetch_size: 50
         order_inserts: true
         order_updates: true
-        connection:
-          provider_disables_autocommit: true
-        
+
   # Flyway Configuration
   flyway:
     enabled: true

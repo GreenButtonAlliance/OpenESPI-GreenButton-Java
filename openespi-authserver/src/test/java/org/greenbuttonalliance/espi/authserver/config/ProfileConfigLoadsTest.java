@@ -69,6 +69,9 @@ class ProfileConfigLoadsTest {
 	private static final Pattern PROFILE_FILE = Pattern.compile("application-(.+)\\.(ya?ml|properties)");
 	private static final String HANDOFF_KEY = "espi.handoff.signing-key";
 	private static final String BACKCHANNEL_SECRET = "espi.backchannel.client-secret";
+	private static final String POOL_AUTO_COMMIT = "spring.datasource.hikari.auto-commit";
+	private static final String PROVIDER_DISABLES_AUTO_COMMIT =
+			"spring.jpa.properties.hibernate.connection.provider_disables_autocommit";
 	private static final Pattern ENDPOINT_KEY = Pattern.compile("management\\.endpoint\\.([a-z0-9-]+)\\..+");
 
 	static List<String> profiles() throws IOException {
@@ -82,19 +85,27 @@ class ProfileConfigLoadsTest {
 	@MethodSource("profiles")
 	@DisplayName("the profile loads as SPRING_PROFILES_ACTIVE would load it, actuator endpoint access included")
 	void profileLoads(String profile) {
-		StandardEnvironment environment = new StandardEnvironment();
-		// As SpringApplication does: Boot's conversions (e.g. "read-only" -> Access.READ_ONLY).
-		environment.setConversionService(new ApplicationConversionService());
-		environment.getPropertySources().addFirst(new MapPropertySource("profile under test", Map.of(
-				"spring.config.location", "file:src/main/resources/,file:docker/config/",
-				"spring.profiles.active", profile)));
-
-		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
-				new DefaultBootstrapContext());
+		StandardEnvironment environment = load(profile);
 		PropertiesEndpointAccessResolver access = new PropertiesEndpointAccessResolver(environment);
 		configuredEndpoints(environment).forEach(id -> access.accessFor(EndpointId.of(id), Access.UNRESTRICTED));
 
 		assertThat(environment.getActiveProfiles()).containsExactly(profile);
+	}
+
+	/**
+	 * #251: the AS keeps the pool's auto-commit on, because Spring's JDBC repositories write outside a transaction.
+	 * {@code provider_disables_autocommit} tells Hibernate that the pool has already turned it off, so Hibernate would
+	 * not, and a registration or a token renewal could neither lock a row nor roll back.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("profiles")
+	@DisplayName("Hibernate turns auto-commit off for a transaction, because the pool keeps it on")
+	void transactionsAreTransactions(String profile) {
+		StandardEnvironment environment = load(profile);
+
+		assertThat(environment.getProperty(POOL_AUTO_COMMIT, Boolean.class, true)).as(POOL_AUTO_COMMIT).isTrue();
+		assertThat(environment.getProperty(PROVIDER_DISABLES_AUTO_COMMIT, Boolean.class, false))
+				.as(PROVIDER_DISABLES_AUTO_COMMIT).isFalse();
 	}
 
 	/**
@@ -122,6 +133,18 @@ class ProfileConfigLoadsTest {
 				environment.getProperty(BACKCHANNEL_SECRET, ""), environment))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessage(BACKCHANNEL_SECRET + " is required (set ESPI_BACKCHANNEL_CLIENT_SECRET)");
+	}
+
+	private static StandardEnvironment load(String profile) {
+		StandardEnvironment environment = new StandardEnvironment();
+		// As SpringApplication does: Boot's conversions (e.g. "read-only" -> Access.READ_ONLY).
+		environment.setConversionService(new ApplicationConversionService());
+		environment.getPropertySources().addFirst(new MapPropertySource("profile under test", Map.of(
+				"spring.config.location", "file:src/main/resources/,file:docker/config/",
+				"spring.profiles.active", profile)));
+		ConfigDataEnvironmentPostProcessor.applyTo(environment, new DefaultResourceLoader(),
+				new DefaultBootstrapContext());
+		return environment;
 	}
 
 	private static List<String> profilesIn(Path directory) throws IOException {
