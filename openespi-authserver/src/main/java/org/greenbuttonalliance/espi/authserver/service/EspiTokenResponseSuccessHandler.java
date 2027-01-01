@@ -24,7 +24,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.backchannel.TokenIssuedBackchannelRequest;
+import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.registration.RegistrationTokenRenewal;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -49,6 +51,7 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Custom {@link AuthenticationSuccessHandler} for the {@code /oauth2/token} endpoint that surfaces
@@ -74,10 +77,11 @@ import java.util.Map;
  *       1.1/4.0 third parties parse them from here.</li>
  * </ul>
  *
- * <p>Provisioning happened during token customization. This handler makes one back-channel call, for the code
- * exchange of a customer grant only: {@code token-issued} (#415), which makes the grant the customizer provisioned
- * PENDING ACTIVE, because only here is the authorization known to be saved. If it fails, the exchange is refused and
- * the grant revoked (#429).</p>
+ * <p>Provisioning happened during token customization. This handler makes one back-channel call for the code exchange
+ * of a customer grant: {@code token-issued} (#415), which makes the grant the customizer provisioned PENDING ACTIVE,
+ * because only here is the authorization known to be saved. If it fails, the exchange is refused and the grant revoked
+ * (#429). A new registration access token ({@code FB=36_40}, #251) replaces the client's former one here too
+ * ({@link RegistrationTokenRenewal}): the DC needs its value, which does not exist during customization.</p>
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -88,11 +92,15 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 
 	private final GrantContextEnrichingAuthorizationService authorizationService;
 	private final DataCustodianBackchannelClient backchannelClient;
+	private final RegistrationTokenRenewal registrationTokenRenewal;
 	private final OAuth2AccessTokenResponseHttpWriter responseWriter = new OAuth2AccessTokenResponseHttpWriter();
 
 	// ESPI 4.0 (REQ.21) surfaces only the three canonical URIs in the token response; the bare *_id
 	// claims were non-standard and were removed in #160 (consumers parse ids from the URIs).
 	private static final List<String> ESPI_URI_CLAIMS = GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS;
+
+	private static final Set<String> REGISTRATION_ACCESS_TOKEN_SCOPES =
+			Set.of(EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE);
 
 	@Override
 	public void onAuthenticationSuccess(HttpServletRequest request,
@@ -117,6 +125,11 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 				&& AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(
 						request.getParameter(OAuth2ParameterNames.GRANT_TYPE))) {
 			activateCustomerGrant(authorization);
+		}
+		// By the token's own scopes: an overlapping renewal may have removed the authorization already
+		if (REGISTRATION_ACCESS_TOKEN_SCOPES.equals(accessToken.getScopes())) {
+			additional.putAll(registrationTokenRenewal.renew(
+					tokenAuth.getRegisteredClient().getClientId(), authorization));
 		}
 		if (authorization != null) {
 			OAuth2Authorization.Token<OAuth2AccessToken> persistedToken =

@@ -20,10 +20,12 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.jayway.jsonpath.JsonPath;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelClient;
 import org.greenbuttonalliance.espi.authserver.backchannel.DataCustodianBackchannelException;
 import org.greenbuttonalliance.espi.authserver.backchannel.TokenIssuedBackchannelRequest;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.registration.RegistrationTokenRenewal;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +66,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -83,8 +86,9 @@ class EspiTokenResponseSuccessHandlerTest {
 	private final GrantContextEnrichingAuthorizationService authorizationService =
 			mock(GrantContextEnrichingAuthorizationService.class);
 	private final DataCustodianBackchannelClient backchannelClient = mock(DataCustodianBackchannelClient.class);
+	private final RegistrationTokenRenewal renewal = mock(RegistrationTokenRenewal.class);
 	private final EspiTokenResponseSuccessHandler handler =
-			new EspiTokenResponseSuccessHandler(authorizationService, backchannelClient);
+			new EspiTokenResponseSuccessHandler(authorizationService, backchannelClient, renewal);
 
 	private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 	private final Logger logger = (Logger) LoggerFactory.getLogger(EspiTokenResponseSuccessHandler.class);
@@ -181,6 +185,57 @@ class EspiTokenResponseSuccessHandlerTest {
 		respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
 
 		verify(backchannelClient, never()).tokenIssued(any());
+	}
+
+	@Test
+	@DisplayName("#251: an FB=36_40 token is renewed before the response, which carries both URIs")
+	void aRegistrationAccessTokenIsRenewed() throws Exception {
+		accessToken = tokenWithScope("FB=36_40");
+		OAuth2Authorization saved = OAuth2Authorization.withRegisteredClient(client)
+				.principalName("third-party")
+				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+				.authorizedScopes(accessToken.getScopes())
+				.token(accessToken)
+				.build();
+		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(saved);
+		when(renewal.renew("third-party", saved)).thenReturn(Map.of("resourceURI", "https://dc.example/ai",
+				"authorizationURI", "https://dc.example/authorization"));
+
+		MockHttpServletResponse response = respond(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue());
+
+		assertThat(JsonPath.<Map<String, Object>>read(response.getContentAsString(), "$"))
+				.containsEntry("access_token", TOKEN_VALUE)
+				.containsEntry("scope", "FB=36_40")
+				.containsEntry("resourceURI", "https://dc.example/ai")
+				.containsEntry("authorizationURI", "https://dc.example/authorization");
+		verifyNoInteractions(backchannelClient);
+	}
+
+	@Test
+	@DisplayName("#251: an FB=36_40 token that is no longer stored is refused, and never sent")
+	void aRegistrationAccessTokenRemovedMeanwhileIsRefused() {
+		accessToken = tokenWithScope("FB=36_40");
+		OAuth2AuthenticationException refusal = new OAuth2AuthenticationException(OAuth2ErrorCodes.SERVER_ERROR);
+		when(renewal.renew("third-party", null)).thenThrow(refusal);
+
+		assertThatThrownBy(() -> respond(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue())).isSameAs(refusal);
+	}
+
+	@Test
+	@DisplayName("#251: no other token is renewed")
+	void noOtherTokenIsRenewed() throws Exception {
+		for (String scope : Set.of("FB=34_35", "client.create", "FB=36_40;HistoryLength=1")) {
+			accessToken = tokenWithScope(scope);
+			respond(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue());
+		}
+
+		verifyNoInteractions(renewal);
+	}
+
+	private static OAuth2AccessToken tokenWithScope(String scope) {
+		Instant now = Instant.now();
+		return new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, TOKEN_VALUE, now, now.plusSeconds(3600),
+				Set.of(scope));
 	}
 
 	/** Every way {@code token-issued} can fail, each carrying the DC's text in its message. */

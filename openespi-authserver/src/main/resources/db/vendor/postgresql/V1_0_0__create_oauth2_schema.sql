@@ -89,8 +89,9 @@ CREATE TABLE espi_application_info (
     contact_email VARCHAR(200),
     tos_uri VARCHAR(500),
     policy_uri VARCHAR(500),
-    software_id VARCHAR(100),
+    software_id VARCHAR(256),
     software_version VARCHAR(50),
+    contacts TEXT,
     software_statement TEXT,
     registration_access_token VARCHAR(500),
     registration_client_uri VARCHAR(500),
@@ -109,8 +110,10 @@ CREATE TABLE espi_application_info (
     authorization_server_registration_endpoint VARCHAR(500),
     authorization_server_token_endpoint VARCHAR(500),
     data_custodian_id VARCHAR(100),
+    third_party_application_status VARCHAR(50),
     third_party_application_type VARCHAR(50),
     third_party_application_use VARCHAR(50),
+    third_party_phone VARCHAR(100),
     third_party_application_description TEXT,
     client_id_issued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     client_secret_expires_at TIMESTAMP,
@@ -119,7 +122,7 @@ CREATE TABLE espi_application_info (
 );
 
 -- Create indexes for espi_application_info
-CREATE INDEX idx_espi_application_info_client_id ON espi_application_info(client_id);
+CREATE UNIQUE INDEX idx_espi_application_info_client_id ON espi_application_info(client_id);
 CREATE INDEX idx_espi_application_info_uuid ON espi_application_info(uuid);
 
 -- Create foreign key constraints

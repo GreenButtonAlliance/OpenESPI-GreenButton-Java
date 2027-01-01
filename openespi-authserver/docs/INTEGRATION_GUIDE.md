@@ -98,13 +98,51 @@ authenticate with `client_secret_basic` or `client_secret_post`.
 
 A Third Party registers itself through RFC 7591 at `/oauth2/register`, with an initial access token the Data
 Custodian operator gives it (#252). An administrator can also create a client through the admin client API. Both
-apply the same rules (#344): grant types `authorization_code`, `client_credentials` and `refresh_token`, with
-`refresh_token` required next to `authorization_code`, since a customer grant lasts its term only through its refresh
-token (#434); at least
+apply the same rules (#344); self-registration is narrower in three ways. Its grant types: the admin API accepts
+`authorization_code`, `client_credentials` and `refresh_token`, with `refresh_token` required next to
+`authorization_code`, since a customer grant lasts its term only through its refresh token (#434), while RFC 7591
+registration requires exactly the three (see below). Its authentication method: only `client_secret_basic`. Its
+scopes: only the Third Party scopes, with the server-assigned ones added. Both need at least
 one redirect URI for `authorization_code`, an absolute http(s) URI with a host and no fragment, and https where
 `espi.security.require-https-redirect-uris` is set; and only scopes the client could be granted through its own
 grant types. A host name with an underscore is refused, so name a Docker service with `-` (e.g. `third-party`),
-not `_`.
+not `_`. In a self-registration a redirect URI has no comma and no control character or unpaired surrogate, and the
+redirect URIs together (duplicates once, comma-joined) are at most 1000 characters; otherwise the answer is
+`invalid_redirect_uri`.
+
+### Registering through RFC 7591 (#251)
+
+A registration names every one of these, or it is refused with `400 invalid_client_metadata` naming the field:
+`client_name`, `redirect_uris`, `grant_types` (exactly `authorization_code`, `refresh_token` and `client_credentials`),
+`scope` (at least one customer scope; the AS adds `FB=34_35` and `FB=36_40`), `software_id`, `software_version` and
+`thirdPartyNotifyUri`, the URL at which the Data Custodian notifies the Third Party. Optional: `client_uri`, `logo_uri`,
+`tos_uri`, `policy_uri`, `contacts`, `thirdPartyApplicationDescription`, `thirdPartyApplicationStatus`,
+`thirdPartyApplicationType`, `thirdPartyApplicationUse`, `thirdPartyPhone` and `thirdPartyUserPortalScreenURI`.
+
+```json
+{
+  "client_name": "My Energy App",
+  "redirect_uris": ["https://myapp.example.com/oauth/callback"],
+  "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
+  "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
+  "software_id": "6d1f0c3a-84b2-5e97-a3c1-2f7b9e4d8a60",
+  "software_version": "1.0",
+  "thirdPartyNotifyUri": "https://myapp.example.com/notify"
+}
+```
+
+The `201` answer holds the registered values, `client_id`, `client_secret` (shown once), `registration_client_uri`
+(the AS URL of this registration), `resourceURI` and, unless the operator turned it off, `registration_access_token`.
+The Third Party finds its ApplicationInformation at the Data Custodian from `resourceURI`, not from
+`registration_client_uri`.
+
+The registration access token has scope `FB=36_40` and lasts 6 hours.
+
+- `GET {registration_client_uri}` with the token returns the registration as JSON, without `client_secret`.
+- `GET {resourceURI}` with the token returns the ApplicationInformation as Atom XML, with the real secrets.
+- `POST /oauth2/token` with the client's own credentials and `scope=FB=36_40` returns a new token, with `resourceURI`
+  and `authorizationURI`, and ends the old one.
+- `PUT` and `DELETE` on the registration are not supported yet (405).
 
 ### 1. Admin Registration (Development)
 

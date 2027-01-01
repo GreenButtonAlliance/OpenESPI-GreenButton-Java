@@ -20,13 +20,16 @@
 
 package org.greenbuttonalliance.espi.authserver.repository;
 
+import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService;
+import org.greenbuttonalliance.espi.authserver.grant.GrantContextEnrichingAuthorizationService.StoredAuthorizationLock;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocationReason;
 import org.greenbuttonalliance.espi.authserver.revocation.GrantRevocations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,16 +50,18 @@ import java.util.Optional;
  * The admin client API's writes to {@code oauth2_registered_client} and {@code espi_application_info} that are not
  * part of the {@link org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository}
  * interface (#344): the ESPI columns and application info, the status, the row lock, and deleting a client or its
- * authorizations. Used by {@code ClientAdminService} and {@code OAuth2ClientManagementController}.
+ * authorizations. Used by {@code ClientAdminService} and {@code OAuth2ClientManagementController}, and by
+ * {@code RegistrationTokenRenewal} (#251) for the client's lock and its registration access tokens.
  *
  * <p>Kept narrow on purpose: the standard {@code RegisteredClientRepository} (Spring's stock
  * {@code JdbcRegisteredClientRepository}) saves and finds the client itself.
  *
- * <p>{@link #deleteByClientId} and {@link #deleteAuthorizations} delete the client's {@code oauth2_authorization} rows
- * directly in SQL, not through {@code OAuth2AuthorizationService}. That is safe only because the authorizations are
- * kept in those database rows by the JDBC authorization service, with no cache in front of it. A caching service or
- * another authorization store would need the delete to go through it instead (#344 review). Before deleting, both
- * queue the revocation at the Data Custodian of every customer grant they end, in the same transaction (#429).
+ * <p>{@link #deleteByClientId}, {@link #deleteAuthorizations} and {@link #deleteOtherRegistrationTokens} delete the
+ * client's {@code oauth2_authorization} rows directly in SQL, not through {@code OAuth2AuthorizationService}. That is
+ * safe only because the authorizations are kept in those database rows by the JDBC authorization service, with no cache
+ * in front of it. A caching service or another authorization store would need the delete to go through it instead (#344
+ * review). Before deleting, the first two queue the revocation at the Data Custodian of every customer grant they end,
+ * in the same transaction (#429).
  *
  * <p>Every column written here exists on H2, MySQL and PostgreSQL (#351: H2 V13, and PostgreSQL V13 gives
  * {@code espi_application_info.uuid} a default). The columns that are enums on PostgreSQL are written through
@@ -82,6 +87,12 @@ public class RegisteredClientAdminDao {
 
     static final String DELETE_AUTHORIZATIONS_SQL =
             "DELETE FROM oauth2_authorization WHERE registered_client_id = ?";
+
+    static final String SELECT_OTHER_REGISTRATION_TOKENS_SQL =
+            "SELECT id FROM oauth2_authorization WHERE registered_client_id = ? AND authorization_grant_type = ?"
+                    + " AND authorized_scopes = ? AND id <> ? ORDER BY id";
+
+    static final String DELETE_AUTHORIZATION_SQL = "DELETE FROM oauth2_authorization WHERE id = ?";
 
     static final String DELETE_BY_ID_SQL =
             "DELETE FROM oauth2_registered_client WHERE " + ID_COLUMN + " = ?";
@@ -180,6 +191,40 @@ public class RegisteredClientAdminDao {
     public int deleteAuthorizations(String id) {
         revokeCustomerGrants(id, GrantRevocationReason.CLIENT_TOKENS_REVOKED);
         return jdbcTemplate.update(DELETE_AUTHORIZATIONS_SQL, id);
+    }
+
+    /**
+     * Whether the authorization is stored (#251). Its row stays locked until the transaction ends: an administrator
+     * who revokes one token does not lock the client, and a later save would otherwise insert the removed row again.
+     * Must run in the caller's transaction, after {@link #lockByClientId}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean authorizationExists(String id) {
+        return StoredAuthorizationLock.jdbc(jdbcTemplate).lock(id);
+    }
+
+    /**
+     * Deletes the client's registration access tokens but one (#251). None is a customer grant, so no revocation is
+     * queued. Must run in the caller's transaction, after {@link #lockByClientId}.
+     *
+     * @param registeredClientId  the client's primary-key {@code id}
+     * @param keepAuthorizationId the authorization of the token that stays
+     * @return how many authorizations were deleted
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int deleteOtherRegistrationTokens(String registeredClientId, String keepAuthorizationId) {
+        // Not one DELETE: MySQL locks every row a DELETE scans, other clients' tokens too, so two clients' renewals
+        // would deadlock. A plain read locks nothing, and sees every token saved before the client was locked as long
+        // as it is the transaction's first one.
+        // In id order, as the purge job deletes, so that the two cannot deadlock.
+        List<String> others = jdbcTemplate.queryForList(SELECT_OTHER_REGISTRATION_TOKENS_SQL, String.class,
+                registeredClientId, AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
+                EspiGrantScopePolicy.REGISTRATION_RENEWAL_SCOPE, keepAuthorizationId);
+        int deleted = 0;
+        for (String id : others) {
+            deleted += jdbcTemplate.update(DELETE_AUTHORIZATION_SQL, id);
+        }
+        return deleted;
     }
 
     /**

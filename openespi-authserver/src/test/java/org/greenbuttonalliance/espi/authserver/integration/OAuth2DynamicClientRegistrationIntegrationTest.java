@@ -73,7 +73,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link AuthCodeFlowOrchestrationIntegrationTest}).</p>
  */
 @DisplayName("RFC 7591 dynamic client registration with opaque tokens only (#196)")
-class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverIntegrationTest {
+class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverIntegrationTest
+        implements ClientRegistrationScenarios {
 
     private static final String REGISTER = "/oauth2/register";
     private static final String REGISTRAR_ID = "espi_registrar";
@@ -82,6 +83,7 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
     private static final String JWT_PATTERN = "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*$";
     private static final String ESPI_SCOPE = "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000";
     private static final String REDIRECT_URI = "https://dcr-tp.example/cb";
+    private static final String GRANTS = "\"authorization_code\", \"refresh_token\", \"client_credentials\"";
 
     @Autowired
     private MockMvc mockMvc;
@@ -101,6 +103,16 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
     @MockitoBean
     private DataCustodianBackchannelClient backchannelClient;
 
+    @Override
+    public ApplicationContext context() {
+        return applicationContext;
+    }
+
+    @Override
+    public String registrarSecret() {
+        return REGISTRAR_SECRET;
+    }
+
     @Test
     @DisplayName("register -> hashed secret, REFERENCE format; client completes the ESPI auth-code flow with an opaque, introspectable token")
     void registeredClientCompletesAuthCodeFlowWithOpaqueToken() throws Exception {
@@ -118,9 +130,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
         assertThat(registration)
                 .containsKeys("client_id", "client_secret", "client_id_issued_at")
                 .containsEntry("client_name", clientName)
-                .containsEntry("token_endpoint_auth_method", "client_secret_basic")
-                // Spring's RFC 7591 implementation does not issue a registration_access_token (see #203).
-                .doesNotContainKeys("registration_access_token", "registration_client_uri");
+                .containsEntry("token_endpoint_auth_method", "client_secret_basic");
+        assertThat((String) registration.get("registration_access_token")).isNotBlank().doesNotMatch(JWT_PATTERN);
 
         assertThat(registeredClientRepository.findByClientId(clientId))
                 .isNotNull()
@@ -128,10 +139,11 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
                 .satisfies(saved -> assertThat(saved.getTokenSettings().getAccessTokenFormat())
                         .isEqualTo(OAuth2TokenFormat.REFERENCE))
                 .satisfies(saved -> assertThat(saved.getClientSettings().isRequireProofKey()).isFalse())
-                .satisfies(saved -> assertThat(saved.getScopes()).containsExactly(ESPI_SCOPE))
+                .satisfies(saved -> assertThat(saved.getScopes()).containsExactlyInAnyOrder(ESPI_SCOPE, "FB=34_35", "FB=36_40"))
                 .satisfies(saved -> assertThat(saved.getRedirectUris()).containsExactly(REDIRECT_URI))
                 .satisfies(saved -> assertThat(saved.getAuthorizationGrantTypes()).containsExactlyInAnyOrder(
-                        AuthorizationGrantType.AUTHORIZATION_CODE, AuthorizationGrantType.REFRESH_TOKEN))
+                        AuthorizationGrantType.AUTHORIZATION_CODE, AuthorizationGrantType.REFRESH_TOKEN,
+                        AuthorizationGrantType.CLIENT_CREDENTIALS))
                 .satisfies(saved -> assertThat(saved.getClientAuthenticationMethods())
                         .containsExactly(ClientAuthenticationMethod.CLIENT_SECRET_BASIC));
 
@@ -173,8 +185,8 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
     }
 
     @Test
-    @DisplayName("no RFC 7592 read: GET /oauth2/register is not served even with a valid client.create token")
-    void registrationReadIsNotSupported() throws Exception {
+    @DisplayName("GET /oauth2/register with no client id is not served, even with a valid client.create token")
+    void registrationReadNeedsAClientId() throws Exception {
         mockMvc.perform(get(REGISTER).header(HttpHeaders.AUTHORIZATION, "Bearer " + initialAccessToken()))
                 .andExpect(status().isNotFound());
     }
@@ -211,8 +223,13 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
             "client.create scope",
             "admin scope",
             "missing scope",
-            "client_credentials grant",
+            "client_credentials alone",
             "refresh_token without authorization_code",
+            "no client_credentials",
+            "only server-assigned scopes",
+            "no software_id",
+            "blank thirdPartyNotifyUri",
+            "status code 9",
             "authorization_code without refresh_token",
             "grant_types left out",
             "token response_type",
@@ -228,24 +245,30 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
             case "admin scope" -> registrationJson("x", ESPI_SCOPE + " DataCustodian_Admin_Access");
             case "missing scope" -> """
                     {"client_name":"x","redirect_uris":["%s"]}""".formatted(REDIRECT_URI);
-            case "client_credentials grant" -> registrationJson("x", ESPI_SCOPE)
-                    .replace("\"authorization_code\", \"refresh_token\"", "\"client_credentials\"");
+            case "client_credentials alone" -> registrationJson("x", ESPI_SCOPE).replace(GRANTS, "\"client_credentials\"");
             case "refresh_token without authorization_code" -> registrationJson("x", ESPI_SCOPE)
-                    .replace("\"authorization_code\", \"refresh_token\"", "\"refresh_token\"");
+                    .replace(GRANTS, "\"refresh_token\", \"client_credentials\"");
             case "authorization_code without refresh_token" -> registrationJson("x", ESPI_SCOPE)
-                    .replace("\"authorization_code\", \"refresh_token\"", "\"authorization_code\"");
+                    .replace(GRANTS, "\"authorization_code\", \"client_credentials\"");
+            case "no client_credentials" -> registrationJson("x", ESPI_SCOPE)
+                    .replace(GRANTS, "\"authorization_code\", \"refresh_token\"");
+            case "only server-assigned scopes" -> registrationJson("x", "FB=34_35 FB=36_40");
+            case "no software_id" -> registrationJson("x", ESPI_SCOPE).replace("\"software_id\"", "\"software_id_x\"");
+            case "blank thirdPartyNotifyUri" -> registrationJson("x", ESPI_SCOPE)
+                    .replace("\"https://tp.example/notify\"", "\" \"");
+            case "status code 9" -> registrationJson("x", ESPI_SCOPE)
+                    .replace("\"software_version\"", "\"thirdPartyApplicationStatus\": 9, \"software_version\"");
             // RFC 7591's default is authorization_code alone, which #434 refuses: no grant is added silently
             case "grant_types left out" -> registrationJson("x", ESPI_SCOPE)
-                    .replace("  \"grant_types\": [\"authorization_code\", \"refresh_token\"],\n", "");
+                    .replace("  \"grant_types\": [" + GRANTS + "],\n", "");
             case "token response_type" -> registrationJson("x", ESPI_SCOPE)
                     .replace("[\"code\"]", "[\"token\"]");
             case "client_secret_post auth method" -> registrationJson("x", ESPI_SCOPE)
                     .replace("client_secret_basic", "client_secret_post");
             case "public client (none)" -> registrationJson("x", ESPI_SCOPE)
                     .replace("client_secret_basic", "none");
-            case "missing redirect_uris" -> """
-                    {"client_name":"x","grant_types":["authorization_code","refresh_token"],"scope":"%s"}"""
-                    .formatted(ESPI_SCOPE);
+            case "missing redirect_uris" -> registrationJson("x", ESPI_SCOPE)
+                    .replace("  \"redirect_uris\": [\"" + REDIRECT_URI + "\"],\n", "");
             default -> throw new IllegalArgumentException(violation);
         };
 
@@ -336,9 +359,12 @@ class OAuth2DynamicClientRegistrationIntegrationTest extends AbstractAuthserverI
                 {
                   "client_name": "%s",
                   "redirect_uris": ["%s"],
-                  "grant_types": ["authorization_code", "refresh_token"],
+                  "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
                   "response_types": ["code"],
                   "token_endpoint_auth_method": "client_secret_basic",
+                  "software_id": "6d1f0c3a-84b2-5e97-a3c1-2f7b9e4d8a60",
+                  "software_version": "1.0",
+                  "thirdPartyNotifyUri": "https://tp.example/notify",
                   "scope": "%s"
                 }
                 """.formatted(clientName, REDIRECT_URI, scope);

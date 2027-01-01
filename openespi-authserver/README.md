@@ -301,6 +301,7 @@ scope=DataCustodian_Admin_Access
 ### Client Registration
 
 - `POST /oauth2/register` - OAuth 2.0 Dynamic Client Registration (RFC 7591), bearer `client.create` initial access token
+- `GET /oauth2/register/{client_id}` - Read a client's registration (RFC 7592), bearer registration access token
 
 ### ESPI Custom Endpoints
 
@@ -326,9 +327,11 @@ The client API is one controller since #344 (it was `/api/v1/oauth2/clients`); s
 The Authorization Server supports RFC 7591 (OAuth 2.0 Dynamic Client Registration) at
 `POST /oauth2/register`, with opaque tokens only (no OIDC/JWK/JWT). A registrant needs a single-use
 `client.create` initial access token from the `espi_registrar` client (enabled by setting
-`ESPI_REGISTRAR_CLIENT_SECRET`) and may register only a confidential ESPI Third Party
-`authorization_code` client with `client_secret_basic` and ESPI Function Block scopes.
-RFC 7592 read/update and `registration_access_token` are not supported (see #203).
+`ESPI_REGISTRAR_CLIENT_SECRET`) and may register only a confidential ESPI
+Third Party client with `client_secret_basic` and ESPI Function Block scopes, and must name the software and a
+notify URI (`thirdPartyNotifyUri`). The response carries a `registration_access_token` (scope `FB=36_40`, 6 hours),
+unless `espi.authserver.registration.return-registration-access-token` is `false`. With it, the client reads its
+registration at `GET /oauth2/register/{client_id}` (RFC 7592). `PUT` and `DELETE` are not supported yet.
 
 See [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md#dynamic-client-registration-rfc-7591) for the full
 procedure and registration policy.

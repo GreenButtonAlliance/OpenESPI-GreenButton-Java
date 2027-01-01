@@ -163,6 +163,10 @@ espi:
     # stored bcrypt-encoded; leave unset to keep dynamic registration disabled (registrar not seeded).
     registrar:
       client-secret: ${ESPI_REGISTRAR_CLIENT_SECRET:}
+    registration:
+      # Whether a registration returns a registration access token (#251). If not, the Third Party gets one at
+      # /oauth2/token with scope FB=36_40.
+      return-registration-access-token: true
     # Demo OAuth clients (data_custodian_admin, third_party, third_party_admin, datacustodian) have
     # well-known secrets written in the public source. OFF by default; only local/dev/test profiles
     # turn it on. A production AS starts with no Third Party clients (they register via RFC 7591).

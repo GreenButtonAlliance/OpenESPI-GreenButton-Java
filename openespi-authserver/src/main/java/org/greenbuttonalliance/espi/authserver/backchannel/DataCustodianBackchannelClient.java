@@ -27,6 +27,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -42,7 +43,10 @@ import tools.jackson.databind.json.JsonMapper;
  * Data Custodian with the grant context the AS gathered from the customer's Authorization Screen
  * choices; receives the canonical resource URIs the AS surfaces in the OAuth2 token response. For a
  * Third Party client access token ({@code client_credentials}, #202) it calls
- * {@code POST /internal/backchannel/v1/client-authorizations} instead ({@link #provisionClient}). Each refresh of a
+ * {@code POST /internal/backchannel/v1/client-authorizations} instead ({@link #provisionClient}). A Third Party's
+ * registration is recorded with {@code POST /internal/backchannel/v1/application-information}
+ * ({@link #registerApplication}, #251), and its later registration access tokens with
+ * {@code POST /internal/backchannel/v1/registration-tokens} ({@link #replaceRegistrationToken}). Each refresh of a
  * customer grant posts the new access token's expiry to
  * {@code POST /internal/backchannel/v1/authorizations/token-refreshed} ({@link #tokenRefreshed}, #415), and once the
  * AS has saved a customer grant's first token it posts {@code POST /internal/backchannel/v1/authorizations/token-issued}
@@ -74,6 +78,8 @@ public class DataCustodianBackchannelClient {
 	private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 	private static final String SUBSCRIPTIONS_PATH = "/internal/backchannel/v1/subscriptions";
 	private static final String CLIENT_AUTHORIZATIONS_PATH = "/internal/backchannel/v1/client-authorizations";
+	private static final String APPLICATION_INFORMATION_PATH = "/internal/backchannel/v1/application-information";
+	private static final String REGISTRATION_TOKENS_PATH = "/internal/backchannel/v1/registration-tokens";
 	private static final String TOKEN_REFRESHED_PATH = "/internal/backchannel/v1/authorizations/token-refreshed";
 	private static final String TOKEN_ISSUED_PATH = "/internal/backchannel/v1/authorizations/token-issued";
 
@@ -133,6 +139,46 @@ public class DataCustodianBackchannelClient {
 		// No URIs and no grant key at INFO: the authorization id is enough to find the record at the DC.
 		log.info("DC back-channel client authorization ok: client={}, scope={}, authorization_id={}",
 				request.clientId(), request.scope(), response.authorizationId());
+		return response;
+	}
+
+	/**
+	 * Record a Third Party the AS has just registered at the DC (#251): its ApplicationInformation and, when the
+	 * request carries a registration access token, that token's Authorization. Same authentication, timeouts and error
+	 * mapping as {@link #provision}.
+	 *
+	 * @throws DataCustodianBackchannelException on any transport or server failure, any error status (a {@code 409} for
+	 *                                           a client id already recorded included), or an answer without the
+	 *                                           ApplicationInformation URI
+	 */
+	public ApplicationInformationBackchannelResponse registerApplication(
+			ApplicationInformationBackchannelRequest request) {
+		ApplicationInformationBackchannelResponse response =
+				post(APPLICATION_INFORMATION_PATH, request, ApplicationInformationBackchannelResponse.class);
+		if (!StringUtils.hasText(response.applicationInformationUri())) {
+			throw new DataCustodianBackchannelException("DC back-channel returned no application_information_uri");
+		}
+		log.info("DC back-channel application-information ok: client={}", request.clientId());
+		return response;
+	}
+
+	/**
+	 * Record a registered client's new registration access token at the DC (#251), which revokes the former one's
+	 * Authorization. Same authentication, timeouts and error mapping as {@link #provision}.
+	 *
+	 * @throws DataCustodianBackchannelException on any transport or server failure, any error status (a {@code 404} for
+	 *                                           a client the DC does not know included), or an answer without both URIs
+	 */
+	public ApplicationInformationBackchannelResponse replaceRegistrationToken(
+			RegistrationTokenBackchannelRequest request) {
+		ApplicationInformationBackchannelResponse response =
+				post(REGISTRATION_TOKENS_PATH, request, ApplicationInformationBackchannelResponse.class);
+		if (!StringUtils.hasText(response.applicationInformationUri())
+				|| !StringUtils.hasText(response.authorizationUri())) {
+			throw new DataCustodianBackchannelException(
+					"DC back-channel returned no application_information_uri or no authorization_uri");
+		}
+		log.info("DC back-channel registration-tokens ok: client={}", request.clientId());
 		return response;
 	}
 

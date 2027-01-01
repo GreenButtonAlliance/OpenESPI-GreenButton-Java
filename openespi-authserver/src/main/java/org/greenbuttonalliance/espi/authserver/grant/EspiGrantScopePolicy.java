@@ -57,7 +57,8 @@ import java.util.function.Consumer;
  * In ESPI practice {@code FB=34_35}, {@code FB=66_67} and {@code FB=34_35_66_67} are the unique Function Block
  * combinations that mean "client access token" and {@code FB=36_40} means "registration access token"; every other
  * {@code FB=} scope is a customer scope. None of the four can pass the customer rule, because FB 34, 36 and 66 are
- * not customer data Function Blocks. A client_credentials request carries at most one {@code FB=} term.
+ * not customer data Function Blocks. A client_credentials request carries at most one {@code FB=} term,
+ * and {@code FB=36_40} only alone.
  * Refresh tokens can only narrow the scopes of the grant they came from, so they need no rule here.
  */
 public final class EspiGrantScopePolicy {
@@ -298,6 +299,12 @@ public final class EspiGrantScopePolicy {
         if (fbTerms > 1) {
             throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE,
                     "client_credentials accepts at most one FB= scope per request", null));
+        }
+        // #251: the DC takes a registration access token only with this one scope, and the token response handler
+        // replaces the former token only for it.
+        if (request.getScopes().size() > 1 && request.getScopes().contains(REGISTRATION_RENEWAL_SCOPE)) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE,
+                    REGISTRATION_RENEWAL_SCOPE + " must be the only scope of its request", null));
         }
     }
 

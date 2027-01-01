@@ -19,9 +19,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -37,10 +40,16 @@ class ClientMetadataValidatorTest {
 	private final ClientMetadataValidator anyScheme = new ClientMetadataValidator(false);
 	private final ClientMetadataValidator httpsOnly = new ClientMetadataValidator(true);
 
-	/** A Third Party's authorization_code client, as it registers itself. */
+	private static final List<String> THREE_GRANTS = List.of("authorization_code", "refresh_token", "client_credentials");
+
+	/** A Third Party's client, as it registers itself. */
 	private static ClientMetadata thirdParty(List<String> redirectUris, List<String> scopes) {
-		return new ClientMetadata(List.of("authorization_code", "refresh_token"), List.of("client_secret_basic"),
-				redirectUris, List.of(), scopes, List.of("code"));
+		return thirdParty(THREE_GRANTS, redirectUris, scopes);
+	}
+
+	private static ClientMetadata thirdParty(List<String> grantTypes, List<String> redirectUris, List<String> scopes) {
+		return new ClientMetadata(grantTypes, List.of("client_secret_basic"), redirectUris, List.of(), scopes,
+				List.of("code"));
 	}
 
 	private static ClientMetadata clientCredentials(String... scopes) {
@@ -105,7 +114,7 @@ class ClientMetadataValidatorTest {
 			+ " accepts is refused as having no valid host, by both policies")
 	void aRedirectUriWithoutAHostSaysSo(String uri) {
 		String noHost = "(no valid host: check the host name and the port)";
-		ClientMetadata postLogout = new ClientMetadata(List.of("authorization_code", "refresh_token"),
+		ClientMetadata postLogout = new ClientMetadata(THREE_GRANTS,
 				List.of("client_secret_basic"), List.of(REDIRECT_URI), List.of(uri), List.of(CUSTOMER_SCOPE),
 				List.of("code"));
 		for (Policy policy : Policy.values()) {
@@ -237,7 +246,8 @@ class ClientMetadataValidatorTest {
 	@ValueSource(strings = {"DataCustodian_Admin_Access", "FB=34_35", "FB=36_40", "email", "FB=4_34"})
 	@DisplayName("an authorization_code client cannot have a scope a customer could never grant")
 	void authorizationCodeScopeMustBeACustomerScope(String scope) {
-		refused(() -> anyScheme.validate(thirdParty(List.of(REDIRECT_URI), List.of(scope)), Policy.ADMINISTRATOR),
+		refused(() -> anyScheme.validate(thirdParty(List.of("authorization_code", "refresh_token"),
+				List.of(REDIRECT_URI), List.of(scope)), Policy.ADMINISTRATOR),
 				ClientMetadataValidator.INVALID_CLIENT_METADATA, "cannot be granted");
 	}
 
@@ -304,6 +314,82 @@ class ClientMetadataValidatorTest {
 			refused(() -> anyScheme.validate(metadata, Policy.SELF_REGISTRATION),
 					ClientMetadataValidator.INVALID_CLIENT_METADATA, "");
 		}
+	}
+
+	@Test
+	@DisplayName("#251: a self-registration has exactly the three grant types, in any order")
+	void selfRegistrationNeedsAllThreeGrantTypes() {
+		for (List<String> grants : List.of(THREE_GRANTS, List.of("client_credentials", "refresh_token", "authorization_code"),
+				List.of("refresh_token", "client_credentials", "authorization_code"))) {
+			assertThatCode(() -> anyScheme.validate(thirdParty(grants, List.of(REDIRECT_URI), List.of(CUSTOMER_SCOPE)),
+					Policy.SELF_REGISTRATION)).doesNotThrowAnyException();
+		}
+		List<List<String>> refusedSets = List.of(List.of(), List.of("authorization_code"), List.of("refresh_token"),
+				List.of("client_credentials"), List.of("authorization_code", "refresh_token"),
+				List.of("authorization_code", "client_credentials"), List.of("refresh_token", "client_credentials"),
+				List.of("authorization_code", "refresh_token", "client_credentials", "implicit"),
+				List.of("authorization_code", "refresh_token", "client_credentials", "password"));
+		for (List<String> grants : refusedSets) {
+			refused(() -> anyScheme.validate(thirdParty(grants, List.of(REDIRECT_URI), List.of(CUSTOMER_SCOPE)),
+					Policy.SELF_REGISTRATION), ClientMetadataValidator.INVALID_CLIENT_METADATA, "grant_types");
+		}
+	}
+
+	@Test
+	@DisplayName("#251: a self-registration needs a Third Party scope; the server-assigned scopes may also be named")
+	void selfRegistrationScopes() {
+		String other = ClientMetadataValidator.THIRD_PARTY_SCOPES.getLast();
+		for (List<String> scopes : List.of(List.of(CUSTOMER_SCOPE), List.of(CUSTOMER_SCOPE, other),
+				List.of(CUSTOMER_SCOPE, "FB=34_35"), List.of(CUSTOMER_SCOPE, "FB=36_40"),
+				List.of("FB=36_40", CUSTOMER_SCOPE, "FB=34_35"))) {
+			assertThatCode(() -> anyScheme.validate(thirdParty(List.of(REDIRECT_URI), scopes), Policy.SELF_REGISTRATION))
+					.doesNotThrowAnyException();
+		}
+		for (List<String> scopes : List.<List<String>>of(List.of(), List.of("FB=34_35", "FB=36_40"), List.of("FB=34_35"),
+				List.of("FB=66_67"), List.of("ThirdParty_Admin_Access"), List.of(CUSTOMER_SCOPE, "FB=66_67"),
+				List.of(CUSTOMER_SCOPE, "ThirdParty_Admin_Access"))) {
+			refused(() -> anyScheme.validate(thirdParty(List.of(REDIRECT_URI), scopes), Policy.SELF_REGISTRATION),
+					ClientMetadataValidator.INVALID_CLIENT_METADATA, "scope");
+		}
+		assertThat(ClientMetadataValidator.SERVER_ASSIGNED_SCOPES).containsExactlyInAnyOrder("FB=34_35", "FB=36_40");
+	}
+
+	@Test
+	@DisplayName("#251: a self-registration's redirect URI has no comma, and the URIs fit Spring's column of 1000")
+	void selfRegistrationRedirectUriStorage() {
+		refused(() -> anyScheme.validate(thirdParty(List.of("https://tp.example/cb?a=1,2"), List.of(CUSTOMER_SCOPE)),
+				Policy.SELF_REGISTRATION), ClientMetadataValidator.INVALID_REDIRECT_URI, "comma");
+		// the Data Custodian cannot write an unpaired surrogate or U+FFFE as XML
+		for (String unwritable : List.of("\uFFFE", "\uD800", "\u0001")) {
+			refused(() -> anyScheme.validate(thirdParty(List.of("https://tp.example/cb" + unwritable),
+					List.of(CUSTOMER_SCOPE)), Policy.SELF_REGISTRATION),
+					ClientMetadataValidator.INVALID_REDIRECT_URI, "redirect_uri");
+		}
+		// each URI is 100 characters; 10 of them comma-joined are 1009
+		List<String> ten = IntStream.range(0, 10)
+				.mapToObj(i -> "https://tp.example/" + "a".repeat(80) + i).toList();
+		refused(() -> anyScheme.validate(thirdParty(ten, List.of(CUSTOMER_SCOPE)), Policy.SELF_REGISTRATION),
+				ClientMetadataValidator.INVALID_REDIRECT_URI, "redirect_uris");
+		assertThatCode(() -> anyScheme.validate(thirdParty(ten.subList(0, 9), List.of(CUSTOMER_SCOPE)),
+				Policy.SELF_REGISTRATION)).doesNotThrowAnyException();
+		// a duplicate is stored once, so it does not count twice
+		List<String> duplicated = new ArrayList<>(ten.subList(0, 9));
+		duplicated.addAll(ten.subList(0, 9));
+		assertThatCode(() -> anyScheme.validate(thirdParty(duplicated, List.of(CUSTOMER_SCOPE)),
+				Policy.SELF_REGISTRATION)).doesNotThrowAnyException();
+		// the administrator's client is not stored this way
+		assertThatCode(() -> anyScheme.validate(thirdParty(List.of("https://tp.example/cb?a=1,2"),
+				List.of(CUSTOMER_SCOPE)), Policy.ADMINISTRATOR)).doesNotThrowAnyException();
+	}
+
+	@Test
+	@DisplayName("#251: the URL rule is shared: a field's name, https where required, and the error asked for")
+	void theUrlRuleIsShared() {
+		assertThatCode(() -> ClientMetadataValidator.requireValidUri("client_uri", "https://tp.example/",
+				true, ClientMetadataValidator.INVALID_CLIENT_METADATA)).doesNotThrowAnyException();
+		refused(() -> ClientMetadataValidator.requireValidUri("client_uri", "http://tp.example/", true,
+				ClientMetadataValidator.INVALID_CLIENT_METADATA), ClientMetadataValidator.INVALID_CLIENT_METADATA,
+				"client_uri");
 	}
 
 	@Test

@@ -125,8 +125,9 @@ standard.
   not in the future; `409` for a `client_id` already recorded (nothing is changed) or a `grant_key` bound by
   a concurrent request; `404` (`not_found`) for the token of a client the DC does not know.
 - **Provider** (DC `ApplicationRegistrationController`) — `BackchannelWireContractTest`.
-- **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`, added with
-  the AS side of #251.
+- **Consumer** (AS `DataCustodianBackchannelClient`) — `DataCustodianBackchannelClientTest`. The AS sends
+  both messages (#251): `application-information` from `POST /oauth2/register`, and `registration-tokens`
+  when `FB=36_40` issues a new token.
 
 ### AS → DC back-channel token refreshed (JSON)
 
