@@ -333,6 +333,18 @@ interface ClientRegistrationScenarios extends RegistrationRequests {
 		verify(dataCustodian(), never()).registerApplication(any());
 	}
 
+	@Test
+	@DisplayName("#251: a redirect URI named twice is returned once and sent to the Data Custodian once")
+	default void aDuplicateRedirectUriIsKeptOnce() throws Exception {
+		MockHttpServletResponse created = postRegistration(initialToken(), registration("Duplicate redirect")
+				.replace("[\"https://dcr-tp.example/cb\"]",
+						"[\"https://dcr-tp.example/cb\", \"https://dcr-tp.example/cb\"]"));
+
+		assertThat(created.getStatus()).isEqualTo(201);
+		assertThat(body(created)).containsEntry("redirect_uris", List.of("https://dcr-tp.example/cb"));
+		assertThat(lastRequest().redirectUris()).containsExactly("https://dcr-tp.example/cb");
+	}
+
 	/** A registration request with every member the AS keeps, and one it does not know. */
 	static String registration(String clientName) {
 		return """

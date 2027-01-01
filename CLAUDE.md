@@ -204,7 +204,7 @@ Known rule violations / defects to be aware of:
 
 ### Third Party registration (#251)
 - `POST /oauth2/register` (RFC 7591, initial access token `client.create`) records the client at the DC in the same AS transaction, and returns `client_secret`, `registration_client_uri` (the AS URL), `resourceURI` (the DC's ApplicationInformation URL) and, unless `espi.authserver.registration.return-registration-access-token` is `false`, a `registration_access_token`. A registration must name `client_name`, `redirect_uris`, `grant_types` (exactly `authorization_code`, `refresh_token`, `client_credentials`), `scope`, `software_id`, `software_version` and `thirdPartyNotifyUri`.
-- The registration access token has scope `FB=36_40`, lasts 6 hours, and opens two URLs, one format each: `GET /oauth2/register/{client_id}` at the AS (JSON, no `client_secret`; `ClientConfigurationController`) and the ApplicationInformation at the DC (Atom XML, the real secrets). Any other token kind or client id gets one fixed 403; `PUT` and `DELETE` are 405 until step 2.
+- The registration access token has scope `FB=36_40`, lasts 6 hours, and opens two URLs, one format each: `GET /oauth2/register/{client_id}` at the AS (JSON, no `client_secret`; `ClientConfigurationController`) and the ApplicationInformation at the DC (Atom XML, the real secrets). Any other token kind or client id gets one fixed 403 at the AS and a 404 at the DC; `PUT` and `DELETE` are 405 until #451.
 - `client_credentials` with `FB=36_40` issues a new token and replaces the old one at the AS and at the DC (`RegistrationTokenRenewal`). The AS never returns a client secret after registration: it keeps only a hash.
 
 ### Configured secrets (GHSA-4h4v-hh24-64hj)

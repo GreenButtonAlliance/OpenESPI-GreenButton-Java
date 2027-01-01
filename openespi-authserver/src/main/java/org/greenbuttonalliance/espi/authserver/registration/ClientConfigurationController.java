@@ -41,7 +41,7 @@ import java.util.Set;
 
 /**
  * {@code GET /oauth2/register/{client_id}} (RFC 7592 section 2.1, #251): a client reads its own registration with its
- * registration access token. {@code PUT} and {@code DELETE} are step 2, so every other method is 405.
+ * registration access token. {@code PUT} and {@code DELETE} are issue #451, so every other method is 405.
  *
  * <p>The answer omits {@code client_secret}, of which the AS keeps only a hash. A refusal for another client's id,
  * an unknown id or a token of another kind is one fixed answer, which tells nothing about which ids exist.</p>

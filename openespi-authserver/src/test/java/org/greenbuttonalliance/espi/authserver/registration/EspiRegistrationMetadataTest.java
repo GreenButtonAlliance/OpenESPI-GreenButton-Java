@@ -103,13 +103,17 @@ class EspiRegistrationMetadataTest {
 	}
 
 	@Test
-	@DisplayName("the limit counts characters, not UTF-16 units")
-	void limitCountsCharacters() {
+	@DisplayName("the limit counts UTF-16 units, as the Data Custodian's @Size does, not code points")
+	void limitCountsUtf16Units() {
 		String emoji = "\uD83D\uDE00";
 
-		assertThatCode(() -> EspiRegistrationMetadata.from(with("thirdPartyPhone", emoji.repeat(32)), false))
+		assertThatCode(() -> EspiRegistrationMetadata.from(with("software_version", emoji.repeat(16)), false))
 				.doesNotThrowAnyException();
-		refused(with("thirdPartyPhone", emoji.repeat(33)), "thirdPartyPhone");
+		assertThatCode(() -> EspiRegistrationMetadata.from(with("software_version", "v".repeat(30) + emoji), false))
+				.doesNotThrowAnyException();
+		refused(with("software_version", "v".repeat(31) + emoji), "software_version");
+		refused(with("software_version", emoji.repeat(17)), "software_version");
+		refused(with("contacts", List.of("c".repeat(255) + emoji)), "contacts");
 	}
 
 	static Stream<String> urlFields() {

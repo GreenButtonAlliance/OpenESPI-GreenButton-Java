@@ -132,7 +132,8 @@ public record EspiRegistrationMetadata(String clientName, String softwareId, Str
 			throw error(name + " must not be blank");
 		}
 		requireWritable(name, string);
-		if (string.codePointCount(0, string.length()) > max) {
+		// UTF-16 units, not code points: the Data Custodian's @Size counts units, and what it refuses here would be a 503
+		if (string.length() > max) {
 			throw error(name + " must be at most " + max + " characters");
 		}
 		return string;
@@ -183,7 +184,7 @@ public record EspiRegistrationMetadata(String clientName, String softwareId, Str
 				throw error("contacts must hold only non-blank strings");
 			}
 			requireWritable("contacts", contact);
-			if (contact.codePointCount(0, contact.length()) > MAX_CONTACT) {
+			if (contact.length() > MAX_CONTACT) { // UTF-16 units, as above
 				throw error("each of contacts must be at most " + MAX_CONTACT + " characters");
 			}
 			contacts.add(contact);
@@ -194,15 +195,8 @@ public record EspiRegistrationMetadata(String clientName, String softwareId, Str
 		return new ArrayList<>(contacts);
 	}
 
-	/**
-	 * What the DC's {@code ExportableText} accepts (XML 1.0 characters), less DEL and the C1 controls, which it
-	 * accepts but are control characters: no control character but tab and line breaks, no lone surrogate.
-	 */
 	private static void requireWritable(String name, String text) {
-		boolean writable = text.codePoints().allMatch(c -> c == '\t' || c == '\n' || c == '\r'
-				|| c >= 0x20 && c <= 0x7E || c >= 0xA0 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD
-				|| c >= 0x10000 && c <= 0x10FFFF);
-		if (!writable) {
+		if (!ClientMetadataValidator.isWritableText(text)) {
 			throw error(name + " must not contain a control character or an unpaired surrogate");
 		}
 	}

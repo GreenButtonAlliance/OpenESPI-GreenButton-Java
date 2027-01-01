@@ -116,7 +116,7 @@ status and body go to DEBUG only.
   secret in its ApplicationInformation.
 - 401 with a Bearer challenge for a missing, expired or revoked token, or a client that no longer exists or is not
   active. 403 for another client's id, whether or not it exists, and for a token of any other kind.
-- `PUT` and `DELETE` answer 405 until step 2.
+- `PUT` and `DELETE` answer 405 until #451.
 
 ### 5.3 `FB=36_40` at the token endpoint
 

@@ -359,6 +359,12 @@ class ClientMetadataValidatorTest {
 	void selfRegistrationRedirectUriStorage() {
 		refused(() -> anyScheme.validate(thirdParty(List.of("https://tp.example/cb?a=1,2"), List.of(CUSTOMER_SCOPE)),
 				Policy.SELF_REGISTRATION), ClientMetadataValidator.INVALID_REDIRECT_URI, "comma");
+		// the Data Custodian cannot write an unpaired surrogate or U+FFFE as XML
+		for (String unwritable : List.of("\uFFFE", "\uD800", "\u0001")) {
+			refused(() -> anyScheme.validate(thirdParty(List.of("https://tp.example/cb" + unwritable),
+					List.of(CUSTOMER_SCOPE)), Policy.SELF_REGISTRATION),
+					ClientMetadataValidator.INVALID_REDIRECT_URI, "redirect_uri");
+		}
 		// each URI is 100 characters; 10 of them comma-joined are 1009
 		List<String> ten = IntStream.range(0, 10)
 				.mapToObj(i -> "https://tp.example/" + "a".repeat(80) + i).toList();

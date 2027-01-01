@@ -289,11 +289,27 @@ public class ClientMetadataValidator {
 			if (uri != null && uri.contains(",")) {
 				throw redirectError("Invalid redirect_uri: " + printable(uri) + " (it must not contain a comma)");
 			}
+			// the Data Custodian stores the URI as XML text
+			if (uri != null && !isWritableText(uri)) {
+				throw redirectError("Invalid redirect_uri: " + printable(uri)
+						+ " (it must not contain a control character or an unpaired surrogate)");
+			}
 		}
 		if (String.join(",", uris).length() > MAX_JOINED_REDIRECT_URIS) {
 			throw redirectError("redirect_uris are too long: at most " + MAX_JOINED_REDIRECT_URIS
 					+ " characters, comma-joined");
 		}
+	}
+
+	/**
+	 * Whether the Data Custodian can write the text as XML 1.0: what its {@code ExportableText} accepts, less DEL and
+	 * the C1 controls, which it accepts but are control characters. No control character but tab and line breaks,
+	 * no unpaired surrogate.
+	 */
+	public static boolean isWritableText(String text) {
+		return text.codePoints().allMatch(c -> c == '\t' || c == '\n' || c == '\r'
+				|| c >= 0x20 && c <= 0x7E || c >= 0xA0 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD
+				|| c >= 0x10000 && c <= 0x10FFFF);
 	}
 
 	private void requireValidRedirectUri(String name, String uri) {

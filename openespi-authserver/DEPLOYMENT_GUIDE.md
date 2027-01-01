@@ -352,14 +352,14 @@ Requests outside this policy are rejected with `400 invalid_client_metadata`:
 | `client_name`, `software_id`, `software_version`, `thirdPartyNotifyUri` | Required. A missing one is refused, naming it |
 | `response_types` | `code` |
 | `token_endpoint_auth_method` | `client_secret_basic` |
-| `redirect_uris` | Required, at least one; `https` only when `espi.security.require-https-redirect-uris=true` (set in the `prod` and `espi40` profiles; otherwise rejected with `invalid_redirect_uri`) |
+| `redirect_uris` | Required, at least one; `https` only when `espi.security.require-https-redirect-uris=true` (set in the `prod` and `espi40` profiles; otherwise rejected with `invalid_redirect_uri`). No URI may contain a comma or a control character, and together (duplicates once, comma-joined) they are at most 1000 characters, or `invalid_redirect_uri` |
 
 Registered clients receive opaque (REFERENCE) access tokens and do not require PKCE.
 
 ### RFC 7592 (client configuration)
 
 RFC 7592 `GET /oauth2/register/{client_id}` is supported (#251). `PUT` and `DELETE` are not: they answer `405`.
-They are a later step of #251. Spring Security implements RFC 7592 only for OpenID Connect registration, which this
+They are issue #451. Spring Security implements RFC 7592 only for OpenID Connect registration, which this
 server does not enable, so the read is this server's own.
 
 ## Docker Deployment
