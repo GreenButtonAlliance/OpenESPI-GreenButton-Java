@@ -453,7 +453,8 @@ spring:
 
 ### Logging
 
-Configure logging for OAuth2 events:
+The server logs at `INFO` by default; keep a deployed server there. At `DEBUG` it writes failure details and grant keys
+to the log. To see OAuth2 events on a development machine only:
 
 ```yaml
 logging:
