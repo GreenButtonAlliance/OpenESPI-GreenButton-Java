@@ -183,6 +183,9 @@ discards the new token while the DC already stores it and has revoked the old Au
 both URLs, because the DC decides access from introspection and the `client_id`, not from the Authorization's status.
 Until the next successful renewal, the XML shows a token that does not work. No compensation is built for this.
 
+**Cost accepted.** A renewal waits for the client's row while an earlier renewal of the same client calls the DC, and
+holds a database connection meanwhile.
+
 ### 6.3 Storage and settings
 
 - The extra metadata goes in the existing `espi_application_info` table, which already has most of the columns. The
@@ -312,8 +315,8 @@ Also update #252 and #400: the Third Party finds its ApplicationInformation from
 
 **Known gaps, ruled by the owner on 2026-12-31 while Part A was built; not part of #251:**
 
-- Known gap, owned by #456 (before Part B is merged): the DC checks the form of `thirdPartyNotifyUri`, not whether it
-  leads to an internal address or redirects to one.
+- Closed: #456 (PR #461) stops the DC from sending a notification to an internal address, or one that redirects to
+  one. It was a known gap: the DC checked only the form of `thirdPartyNotifyUri`.
 - Known gap, owned by #455 (before any deployment): a stored secret that cannot be decrypted is returned as ciphertext.
 
 ## 12. Left to the builder

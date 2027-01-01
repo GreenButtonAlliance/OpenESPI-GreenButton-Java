@@ -106,6 +106,40 @@ one redirect URI for `authorization_code`, an absolute http(s) URI with a host a
 grant types. A host name with an underscore is refused, so name a Docker service with `-` (e.g. `third-party`),
 not `_`.
 
+### Registering through RFC 7591 (#251)
+
+A registration names every one of these, or it is refused with `400 invalid_client_metadata` naming the field:
+`client_name`, `redirect_uris`, `grant_types` (exactly `authorization_code`, `refresh_token` and `client_credentials`),
+`scope` (at least one customer scope; the AS adds `FB=34_35` and `FB=36_40`), `software_id`, `software_version` and
+`thirdPartyNotifyUri`, the URL at which the Data Custodian notifies the Third Party. Optional: `client_uri`, `logo_uri`,
+`tos_uri`, `policy_uri`, `contacts`, `thirdPartyApplicationDescription`, `thirdPartyApplicationStatus`,
+`thirdPartyApplicationType`, `thirdPartyApplicationUse`, `thirdPartyPhone` and `thirdPartyUserPortalScreenURI`.
+
+```json
+{
+  "client_name": "My Energy App",
+  "redirect_uris": ["https://myapp.example.com/oauth/callback"],
+  "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
+  "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
+  "software_id": "6d1f0c3a-84b2-5e97-a3c1-2f7b9e4d8a60",
+  "software_version": "1.0",
+  "thirdPartyNotifyUri": "https://myapp.example.com/notify"
+}
+```
+
+The `201` answer holds the registered values, `client_id`, `client_secret` (shown once), `registration_client_uri`
+(the AS URL of this registration), `resourceURI` and, unless the operator turned it off, `registration_access_token`.
+The Third Party finds its ApplicationInformation at the Data Custodian from `resourceURI`, not from
+`registration_client_uri`.
+
+The registration access token has scope `FB=36_40` and lasts 6 hours.
+
+- `GET {registration_client_uri}` with the token returns the registration as JSON, without `client_secret`.
+- `GET {resourceURI}` with the token returns the ApplicationInformation as Atom XML, with the real secrets.
+- `POST /oauth2/token` with the client's own credentials and `scope=FB=36_40` returns a new token, with `resourceURI`
+  and `authorizationURI`, and ends the old one.
+- `PUT` and `DELETE` on the registration are not supported yet (405).
+
 ### 1. Admin Registration (Development)
 
 Create the client with `POST /admin/oauth2/clients` and a body like this:

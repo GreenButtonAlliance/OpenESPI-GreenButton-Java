@@ -176,6 +176,53 @@ token=eyJhbGciOiJSUzI1NiIs...&token_type_hint=access_token
 
 **Response**: `200 OK` (empty body)
 
+### Client Registration (RFC 7591 and 7592, #251)
+
+```http
+POST /oauth2/register
+Authorization: Bearer {initial access token, scope client.create}
+Content-Type: application/json
+
+{
+  "client_name": "My Energy App",
+  "redirect_uris": ["https://myapp.example.com/oauth/callback"],
+  "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
+  "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
+  "software_id": "6d1f0c3a-84b2-5e97-a3c1-2f7b9e4d8a60",
+  "software_version": "1.0",
+  "thirdPartyNotifyUri": "https://myapp.example.com/notify"
+}
+```
+
+Required: `client_name`, `redirect_uris`, `grant_types` (exactly the three shown), `scope`, `software_id`,
+`software_version` and `thirdPartyNotifyUri`. The optional members are listed in the
+[integration guide](INTEGRATION_GUIDE.md#registering-through-rfc-7591-251). Unknown members are ignored.
+
+**Response**: `201 Created`, JSON: the registered values, `client_id`, `client_secret` (shown once),
+`client_id_issued_at`, `client_secret_expires_at` (`0`), `registration_client_uri`
+(`{issuer}/oauth2/register/{client_id}`), `resourceURI` (the ApplicationInformation URL at the Data Custodian) and
+`registration_access_token` (scope `FB=36_40`, 6 hours) unless the operator withholds it. `503` with
+`{"error":"server_error"}` when the Data Custodian cannot record the client: nothing was registered, and the initial
+access token can be used again.
+
+```http
+GET /oauth2/register/{client_id}
+Authorization: Bearer {registration access token}
+```
+
+**Response**: `200 OK` with `Cache-Control: no-store`: the same members, without `client_secret`, and
+`registration_access_token` equal to the token presented.
+
+| Status | When |
+|--------|------|
+| `401` with a `Bearer` challenge | No token, an unknown, expired or replaced token, or a client that is not active |
+| `403` `access_denied` | Another client's id (whether or not it exists), or a token that is not a registration access token. One answer for all of these |
+| `405` with `Allow: GET` | Any other method with a valid token. `PUT` and `DELETE` are not supported yet |
+
+A new registration access token comes from the token endpoint: `grant_type=client_credentials`, `scope=FB=36_40`,
+with the client's own credentials. The answer adds `resourceURI` and `authorizationURI`, and the old token stops
+working.
+
 ## Error Handling
 
 ### Error Response Formats
@@ -223,7 +270,8 @@ with no body.
 | Error Code | HTTP Status | Description |
 |------------|-------------|-------------|
 | `invalid_redirect_uri` | 400 | A redirect URI is not an absolute http(s) URI with a host and no fragment, or not https where required. A host name with an underscore is refused: name a Docker service with `-`, not `_` |
-| `invalid_client_metadata` | 400 | Any other metadata outside the ESPI registration rules |
+| `invalid_client_metadata` | 400 | A required member is missing, or any other metadata is outside the ESPI registration rules; the message names the member |
+| `server_error` | 503 | The Data Custodian could not record the client; nothing was registered |
 | `invalid_token` | 401 | No or an unknown initial access token |
 | `insufficient_scope` | 403 | The initial access token lacks `client.create` |
 

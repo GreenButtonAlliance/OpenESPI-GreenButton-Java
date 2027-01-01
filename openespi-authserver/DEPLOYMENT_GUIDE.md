@@ -304,15 +304,42 @@ rotates it. When it is unset, the registrar is not seeded and dynamic registrati
      -d '{
            "client_name": "My Third Party",
            "redirect_uris": ["https://tp.example.com/callback"],
-           "grant_types": ["authorization_code", "refresh_token"],
+           "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
            "response_types": ["code"],
            "token_endpoint_auth_method": "client_secret_basic",
-           "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000"
+           "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
+           "software_id": "6d1f0c3a-84b2-5e97-a3c1-2f7b9e4d8a60",
+           "software_version": "1.0",
+           "thirdPartyNotifyUri": "https://tp.example.com/notify"
          }'
    ```
 
-   The `201 Created` response contains `client_id` and `client_secret`. The secret is shown only
-   once; it is stored hashed.
+   The `201 Created` response contains `client_id`, `client_secret`, `registration_client_uri`, `resourceURI` and
+   `registration_access_token`. The secret is shown only once; the AS stores it hashed. The Data Custodian
+   stores it encrypted, in the client's ApplicationInformation, which only the client's own registration access
+   token reads.
+
+3. Read the registration back, with the registration access token (it lasts 6 hours):
+
+   ```bash
+   curl -s -H "Authorization: Bearer $REGISTRATION_ACCESS_TOKEN" \
+     https://auth.yourdomain.com/oauth2/register/$CLIENT_ID
+   ```
+
+   A new token comes from `POST /oauth2/token` with the client's credentials and `scope=FB=36_40`.
+
+### Withholding the registration access token
+
+| Property | Environment variable | Default |
+|---|---|---|
+| `espi.authserver.registration.return-registration-access-token` | `ESPI_AUTHSERVER_REGISTRATION_RETURN_REGISTRATION_ACCESS_TOKEN` | `true` |
+
+When `true`, a registration returns a registration access token. When `false`, it returns none, and the
+Third Party asks the token endpoint for its first one with `scope=FB=36_40`. RFC 7592 requires the member, so
+`false` departs from it.
+
+Registration needs the Data Custodian: the AS records every new client there in the same transaction, and
+answers `503` when it cannot.
 
 ### Registration policy
 
@@ -321,19 +348,19 @@ Requests outside this policy are rejected with `400 invalid_client_metadata`:
 | Metadata | Allowed |
 |---|---|
 | `scope` | One or more ESPI Third Party scopes (`FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000`, `FB=4_5_15_17;IntervalDuration=900;BlockDuration=monthly;HistoryLength=34128000`). `HistoryLength` is in seconds (REQ.21.6.1.2.1): 34128000 is 395 days |
-| `grant_types` | `authorization_code` and `refresh_token`, both required and stated explicitly: left out, `grant_types` means `authorization_code` alone (RFC 7591), which is refused (#434) |
+| `grant_types` | Exactly `authorization_code`, `refresh_token` and `client_credentials`, stated explicitly: left out, `grant_types` means `authorization_code` alone (RFC 7591), which is refused (#434, #251) |
+| `client_name`, `software_id`, `software_version`, `thirdPartyNotifyUri` | Required. A missing one is refused, naming it |
 | `response_types` | `code` |
 | `token_endpoint_auth_method` | `client_secret_basic` |
 | `redirect_uris` | Required, at least one; `https` only when `espi.security.require-https-redirect-uris=true` (set in the `prod` and `espi40` profiles; otherwise rejected with `invalid_redirect_uri`) |
 
 Registered clients receive opaque (REFERENCE) access tokens and do not require PKCE.
 
-### Not supported
+### RFC 7592 (client configuration)
 
-RFC 7592 client read/update/delete and the `registration_access_token` are **not** supported: Spring
-Security implements them only for OpenID Connect registration, which this server does not enable.
-Registration responses therefore carry no `registration_access_token` or `registration_client_uri`.
-That work is tracked, conditional on certification requirements, in issue #203.
+RFC 7592 `GET /oauth2/register/{client_id}` is supported (#251). `PUT` and `DELETE` are not: they answer `405`.
+They are a later step of #251. Spring Security implements RFC 7592 only for OpenID Connect registration, which this
+server does not enable, so the read is this server's own.
 
 ## Docker Deployment
 

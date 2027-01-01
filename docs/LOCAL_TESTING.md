@@ -74,18 +74,66 @@ curl -s -H "Authorization: Bearer $TP_CLIENT" $DC/espi/1_1/resource/Authorizatio
 curl -s -H "Authorization: Bearer $DC_ADMIN" $DC/actuator/info
 curl -s -H "Authorization: Bearer $TP_CLIENT" $TP/actuator/info
 
-# RFC 7591 registration: initial access token, then register
-IAT=$(curl -s -u espi_registrar:local-registrar-secret -d grant_type=client_credentials \
-  -d scope=client.create $AS/oauth2/token | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-curl -s -H "Authorization: Bearer $IAT" -H 'Content-Type: application/json' $AS/oauth2/register -d '{
-  "client_name": "My Third Party", "grant_types": ["authorization_code", "refresh_token"],
-  "redirect_uris": ["https://tp.example/callback"],
-  "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000" }'
-# HistoryLength is in seconds (REQ.21.6.1.2.1): 34128000 = 395 days. A month count such as 13 means 13 seconds.
+# Registering a Third Party: see "Register a Third Party" below
 
 # Start the customer flow as the TP does (follow the redirects in a browser)
 open "$TP/oauth2/authorization/datacustodian-monthly"
 ```
+
+## Register a Third Party (RFC 7591 and 7592, #251)
+
+A Third Party registers at the AS, reads its registration at the AS (JSON) and at the DC (Atom XML), and renews its registration access token. Run the commands in order, in one shell. The AS and the DC must be running.
+
+```bash
+AS=http://localhost:9999; DC=http://localhost:8081/DataCustodian
+token() { sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'; }
+member() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
+
+# 1. The initial access token: single use, valid 10 minutes, scope client.create
+IAT=$(curl -s -u espi_registrar:local-registrar-secret -d grant_type=client_credentials \
+  -d scope=client.create $AS/oauth2/token | token)
+
+# 2. Register. Expect 201 and a JSON body.
+# HistoryLength is in seconds (REQ.21.6.1.2.1): 34128000 = 395 days. A month count such as 13 means 13 seconds.
+REG=$(curl -s -w '\nHTTP %{http_code}\n' -H "Authorization: Bearer $IAT" -H 'Content-Type: application/json' \
+  $AS/oauth2/register -d '{
+  "client_name": "My Third Party",
+  "redirect_uris": ["https://tp.example.com/callback"],
+  "grant_types": ["authorization_code", "refresh_token", "client_credentials"],
+  "scope": "FB=4_5_15_17;IntervalDuration=3600;BlockDuration=monthly;HistoryLength=34128000",
+  "software_id": "6d1f0c3a-84b2-5e97-a3c1-2f7b9e4d8a60",
+  "software_version": "1.0",
+  "thirdPartyNotifyUri": "https://tp.example.com/notify" }')
+echo "$REG"
+CLIENT_ID=$(echo "$REG" | member client_id)
+CLIENT_SECRET=$(echo "$REG" | member client_secret)
+RAT=$(echo "$REG" | member registration_access_token)
+RESOURCE_URI=$(echo "$REG" | member resourceURI)
+
+# 3. Read the registration at the AS (JSON, no client_secret) and at the DC (XML, the real secrets)
+curl -s -w '\nHTTP %{http_code}\n' -H "Authorization: Bearer $RAT" $AS/oauth2/register/$CLIENT_ID
+curl -s -w '\nHTTP %{http_code}\n' -H "Authorization: Bearer $RAT" "$RESOURCE_URI"
+
+# 4. Renew: a new registration access token replaces the old one
+RAT2=$(curl -s -u $CLIENT_ID:$CLIENT_SECRET -d grant_type=client_credentials -d scope=FB=36_40 \
+  $AS/oauth2/token | token)
+
+# 5. Read again with the new token: 200 at both URLs
+curl -s -w '\nHTTP %{http_code}\n' -H "Authorization: Bearer $RAT2" $AS/oauth2/register/$CLIENT_ID
+curl -s -w '\nHTTP %{http_code}\n' -H "Authorization: Bearer $RAT2" "$RESOURCE_URI"
+
+# 6. The old token is refused at both URLs: 401
+curl -s -o /dev/null -w 'AS %{http_code}\n' -H "Authorization: Bearer $RAT" $AS/oauth2/register/$CLIENT_ID
+curl -s -o /dev/null -w 'DC %{http_code}\n' -H "Authorization: Bearer $RAT" "$RESOURCE_URI"
+```
+
+What to expect:
+
+- Registration needs `client_name`, `redirect_uris`, `grant_types` (exactly the three shown), `scope`, `software_id`, `software_version` and `thirdPartyNotifyUri`. A missing one is `400 invalid_client_metadata` naming it. The AS adds the scopes `FB=34_35` and `FB=36_40`.
+- The AS answers JSON, the DC Atom XML. `registration_client_uri` is the AS URL in the JSON and the DC URL in the XML. `resourceURI` is the ApplicationInformation URL at the DC, where the Third Party finds its record.
+- The AS keeps only a hash of the client secret, so its JSON never repeats it. The DC's XML holds the real `client_secret` and `registration_access_token`, readable only with the client's own registration access token. The DC admin token sees `[PROTECTED]` instead.
+- The registration access token lasts 6 hours. Another client's id, or a token of another kind, is `403`; `PUT` and `DELETE` at the AS are `405` until step 2 of #251 is built.
+- To register without receiving a token, start the AS with `ESPI_AUTHSERVER_REGISTRATION_RETURN_REGISTRATION_ACCESS_TOKEN=false`; the client then gets its first token with step 4.
 
 ## Captured ESPI XML
 
