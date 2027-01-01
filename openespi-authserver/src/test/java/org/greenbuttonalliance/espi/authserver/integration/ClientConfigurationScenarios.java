@@ -11,9 +11,17 @@
 package org.greenbuttonalliance.espi.authserver.integration;
 
 import org.greenbuttonalliance.espi.authserver.backchannel.ClientAuthorizationBackchannelResponse;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.greenbuttonalliance.espi.authserver.registration.ClientConfigurationController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -24,6 +32,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -43,7 +52,10 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * #251: {@code GET /oauth2/register/{client_id}} (RFC 7592 section 2.1) with the Data Custodian's back-channel mocked.
@@ -124,6 +136,8 @@ interface ClientConfigurationScenarios extends RegistrationRequests {
 		assertThat(refused).extracting(MockHttpServletResponse::getContentType).containsOnly(refused.get(0).getContentType());
 		assertThat(refused).extracting(r -> r.getHeader(HttpHeaders.WWW_AUTHENTICATE))
 				.containsOnly(refused.get(0).getHeader(HttpHeaders.WWW_AUTHENTICATE));
+		assertThat(refused).extracting(r -> r.getHeader(HttpHeaders.CACHE_CONTROL))
+				.allSatisfy(cacheControl -> assertThat(cacheControl).contains("no-store"));
 		assertThat(text(refused.get(0))).doesNotContain(client.clientId(), another.clientId());
 	}
 
@@ -134,6 +148,9 @@ interface ClientConfigurationScenarios extends RegistrationRequests {
 		Registered expired = register();
 		Registered replaced = register();
 		Registered suspended = register();
+		Registered revoked = register();
+		mvc().perform(post("/oauth2/revoke").with(httpBasic(revoked.clientId(), revoked.clientSecret()))
+				.param("token", revoked.token())).andExpect(status().isOk());
 		jdbc().update("UPDATE oauth2_authorization SET access_token_issued_at = ?, access_token_expires_at = ?"
 				+ " WHERE principal_name = ? AND authorized_scopes = 'FB=36_40'",
 				Timestamp.from(Instant.now().minus(Duration.ofHours(7))),
@@ -147,12 +164,59 @@ interface ClientConfigurationScenarios extends RegistrationRequests {
 				read(client.clientId(), "not-a-token-" + UUID.randomUUID()),
 				read(expired.clientId(), expired.token()),
 				read(replaced.clientId(), replaced.token()),
-				read(suspended.clientId(), suspended.token()));
+				read(suspended.clientId(), suspended.token()),
+				read(revoked.clientId(), revoked.token()));
 
 		assertThat(refused).extracting(MockHttpServletResponse::getStatus).containsOnly(401);
 		assertThat(refused).extracting(r -> r.getHeader(HttpHeaders.WWW_AUTHENTICATE))
 				.allSatisfy(challenge -> assertThat(challenge).startsWith("Bearer"));
 		assertThat(read(client.clientId(), client.token()).getStatus()).isEqualTo(200);
+	}
+
+	@Test
+	@DisplayName("#251: a client whose stored registration is gone gets 401, and one WARN naming only its id")
+	default void aClientWithoutAStoredRegistrationGets401() throws Exception {
+		Registered client = register();
+		jdbc().update("DELETE FROM espi_application_info WHERE client_id = ?", client.clientId());
+		Logger logger = (Logger) LoggerFactory.getLogger(ClientConfigurationController.class);
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+		try {
+			MockHttpServletResponse response = read(client.clientId(), client.token());
+
+			assertThat(response.getStatus()).isEqualTo(401);
+			assertThat(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).startsWith("Bearer");
+		}
+		finally {
+			logger.detachAppender(appender);
+		}
+		assertThat(appender.list).singleElement()
+				.returns(Level.WARN, ILoggingEvent::getLevel)
+				.satisfies(event -> assertThat(event.getFormattedMessage()).contains(client.clientId())
+						.doesNotContain(client.token(), client.clientSecret()));
+	}
+
+	/**
+	 * {@code {id}} is the client's own id. Below the endpoint only one segment belongs to the registration chain: the
+	 * others fall to the session-login chain (302 to the login page), and the firewall refuses an encoded slash.
+	 */
+	@ParameterizedTest(name = "{0} -> {1}")
+	@CsvSource(delimiter = '|', textBlock = """
+			/oauth2/register/        | 404
+			/oauth2/register/{id}/   | 302
+			/oauth2/register/{id}/x  | 302
+			/oauth2/register/{id}%2F | 400
+			""")
+	@DisplayName("#251: other shapes of the path, with a valid token, never answer with the registration")
+	default void otherPathShapesDoNotAnswerWithTheRegistration(String pattern, int expected) throws Exception {
+		Registered client = register();
+
+		MockHttpServletResponse response = mvc().perform(get(URI.create(pattern.replace("{id}", client.clientId())))
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + client.token())).andReturn().getResponse();
+
+		assertThat(response.getStatus()).isEqualTo(expected);
+		assertThat(text(response)).doesNotContain(client.token(), "registration_client_uri");
 	}
 
 	@Test

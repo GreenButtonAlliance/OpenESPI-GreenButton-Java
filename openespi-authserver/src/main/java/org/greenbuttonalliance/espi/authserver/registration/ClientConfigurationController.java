@@ -11,6 +11,7 @@
 package org.greenbuttonalliance.espi.authserver.registration;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.greenbuttonalliance.espi.authserver.grant.EspiGrantScopePolicy;
 import org.greenbuttonalliance.espi.authserver.repository.RegistrationMetadataDao;
 import org.greenbuttonalliance.espi.authserver.service.GrantBackchannelTokenCustomizer;
@@ -45,6 +46,7 @@ import java.util.Set;
  * <p>The answer omits {@code client_secret}, of which the AS keeps only a hash. A refusal for another client's id,
  * an unknown id or a token of another kind is one fixed answer, which tells nothing about which ids exist.</p>
  */
+@Slf4j
 @RestController
 @RequestMapping(ClientInformation.REGISTRATION_ENDPOINT + "/{clientId}")
 public class ClientConfigurationController {
@@ -90,6 +92,8 @@ public class ClientConfigurationController {
 				: authorization.getAccessToken().getClaims().get(GrantBackchannelTokenCustomizer.CLAIM_RESOURCE_URI);
 		Optional<EspiRegistrationMetadata> stored = metadata.find(tokenClient.getClientId());
 		if (stored.isEmpty() || resourceUri == null) {
+			log.warn("Registration read refused: client {} has no stored registration or its token has no resourceURI",
+					tokenClient.getClientId());
 			return invalidToken();
 		}
 		Map<String, Object> information = new LinkedHashMap<>(

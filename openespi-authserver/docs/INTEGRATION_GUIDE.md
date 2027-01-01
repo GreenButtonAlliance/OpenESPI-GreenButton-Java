@@ -98,9 +98,10 @@ authenticate with `client_secret_basic` or `client_secret_post`.
 
 A Third Party registers itself through RFC 7591 at `/oauth2/register`, with an initial access token the Data
 Custodian operator gives it (#252). An administrator can also create a client through the admin client API. Both
-apply the same rules (#344): grant types `authorization_code`, `client_credentials` and `refresh_token`, with
-`refresh_token` required next to `authorization_code`, since a customer grant lasts its term only through its refresh
-token (#434); at least
+apply the same rules (#344), except for the grant types. The admin API accepts `authorization_code`,
+`client_credentials` and `refresh_token`, with `refresh_token` required next to `authorization_code`, since a customer
+grant lasts its term only through its refresh token (#434). RFC 7591 registration requires exactly the three (see
+below). Both need at least
 one redirect URI for `authorization_code`, an absolute http(s) URI with a host and no fragment, and https where
 `espi.security.require-https-redirect-uris` is set; and only scopes the client could be granted through its own
 grant types. A host name with an underscore is refused, so name a Docker service with `-` (e.g. `third-party`),

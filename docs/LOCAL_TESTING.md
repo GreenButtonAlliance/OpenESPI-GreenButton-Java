@@ -85,7 +85,7 @@ open "$TP/oauth2/authorization/datacustodian-monthly"
 A Third Party registers at the AS, reads its registration at the AS (JSON) and at the DC (Atom XML), and renews its registration access token. Run the commands in order, in one shell. The AS and the DC must be running.
 
 ```bash
-AS=http://localhost:9999; DC=http://localhost:8081/DataCustodian
+AS=http://localhost:9999
 token() { sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'; }
 member() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 
