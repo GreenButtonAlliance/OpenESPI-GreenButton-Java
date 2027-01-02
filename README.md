@@ -259,11 +259,17 @@ resource id is a UUID v5 built from them and a business key (#368, #372). **Both
 are published:** changing either changes every id, so a Third Party would see every resource as new. Keep
 the secret in a secrets store and never rotate it.
 
-The Data Custodian also refuses to start without `ESPI_FIELD_ENCRYPTION_KEY` (32 random bytes in Base64, for
-example `openssl rand -base64 32`), which encrypts a Third Party's client secret and registration access token in
-its database, and without `ESPI_DATACUSTODIAN_ID`, the `dataCustodianId` it publishes (2 to 64 characters, not a
-secret). The Third Party needs neither. Keep the key in a secrets store: values stored under a lost or changed
-key cannot be read back, and the Data Custodian does not start with a key that reads none of its stored secrets.
+### Field encryption key (required setting)
+The Data Custodian and the Third Party also refuse to start without `ESPI_FIELD_ENCRYPTION_KEY` (32 random bytes in
+Base64, for example `openssl rand -base64 32`). Give each its own key. It encrypts what the application stores in its
+own database: at the Data Custodian a Third Party's client secret and registration access token, and the tokens of an
+Authorization; at the Third Party the access and refresh tokens it received (#453), so that a copy of its database or a
+backup does not hand out working tokens. The tokens themselves stay opaque and are sent unchanged. Keep the key in a
+secrets store: values stored under a lost or changed key cannot be read back, and the Data Custodian does not start
+with a key that reads none of its stored secrets.
+
+The Data Custodian also requires `ESPI_DATACUSTODIAN_ID`, the `dataCustodianId` it publishes (2 to 64 characters, not a
+secret).
 
 ### Where notifications may be sent
 A Third Party chooses the address the Data Custodian notifies, so the Data Custodian sends a notification only to an

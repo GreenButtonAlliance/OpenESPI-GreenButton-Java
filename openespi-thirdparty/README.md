@@ -48,6 +48,11 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev-postgresql # PostgreSQL on lo
 A packaged jar has no default profile (#368): start it with `SPRING_PROFILES_ACTIVE` (or `--spring.profiles.active`),
 or it refuses to start rather than run a dev profile with the committed dev id secret.
 
+Outside the dev profiles it also refuses to start without `ESPI_FIELD_ENCRYPTION_KEY` (`openssl rand -base64 32`), the
+Third Party's own key for the access and refresh tokens in its database (#453); see "Field encryption key" in the root
+README. In a `dev-mysql` or `dev-postgresql` database from before #453 those tokens are stored readable and can no
+longer be read: drop and recreate the database as shown below.
+
 In every profile Flyway creates the schema from the openespi-common scripts (`db/migration` plus
 `db/vendor/{h2,mysql,postgres}`), and Hibernate only validates it (`ddl-auto: validate`).
 
