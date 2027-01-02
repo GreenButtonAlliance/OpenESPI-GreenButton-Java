@@ -40,6 +40,7 @@ class FieldEncryptionConverterTest {
 
 	/** A throwaway key made for this test; not a deployment value. */
 	private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
+	private static final String OTHER_KEY = Base64.getEncoder().encodeToString("another-key-made-for-this-test-!".getBytes());
 	private static final String SECRET = "a-third-party-client-secret";
 
 	private static FieldEncryptionConverter converter(String key) {
@@ -98,6 +99,42 @@ class FieldEncryptionConverterTest {
 	}
 
 	@Test
+	@DisplayName("a value stored under another key is refused, and neither the message nor the log holds it (#455)")
+	void aValueOfAnotherKeyIsRefused(CapturedOutput output) {
+		String stored = converter(OTHER_KEY).convertToDatabaseColumn(SECRET);
+
+		assertRefused(converter(KEY), stored, output);
+		assertThat(output.getAll()).contains("javax.crypto.AEADBadTagException");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {SECRET, "not base64 !!", "c2hvcnQ=", "AAAAAAAAAAAAAAAA",
+			"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+	@DisplayName("with a key, a value stored as plaintext, cut short or damaged is refused (#455)")
+	void aValueThatIsNotCiphertextIsRefused(String stored, CapturedOutput output) {
+		assertRefused(converter(KEY), stored, output);
+	}
+
+	@Test
+	@DisplayName("a key that is set but unusable refuses the read too (#455)")
+	void anUnusableKeyRefusesTheRead() {
+		String stored = converter(KEY).convertToDatabaseColumn(SECRET);
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> converter("c2hvcnQ=").convertToEntityAttribute(stored))
+				.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
+				.withMessageNotContaining(stored);
+	}
+
+	private static void assertRefused(FieldEncryptionConverter converter, String stored, CapturedOutput output) {
+		assertThatIllegalStateException()
+				.isThrownBy(() -> converter.convertToEntityAttribute(stored))
+				.withMessage("A stored field could not be decrypted with espi.field.encryption.key")
+				.withNoCause();
+		assertThat(output.getAll()).contains("A stored field could not be decrypted").doesNotContain(stored);
+	}
+
+	@Test
 	@DisplayName("with no key at all the value is stored and read as it is (the Third Party relies on it)")
 	void noKeyKeepsTodaysBehaviour() {
 		FieldEncryptionConverter converter = converter("");
@@ -113,5 +150,7 @@ class FieldEncryptionConverterTest {
 
 		assertThat(converter.convertToDatabaseColumn(null)).isNull();
 		assertThat(converter.convertToDatabaseColumn("")).isEmpty();
+		assertThat(converter.convertToEntityAttribute(null)).isNull();
+		assertThat(converter.convertToEntityAttribute("")).isEmpty();
 	}
 }

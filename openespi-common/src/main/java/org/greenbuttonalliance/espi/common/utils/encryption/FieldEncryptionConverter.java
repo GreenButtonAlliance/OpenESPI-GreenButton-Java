@@ -46,7 +46,9 @@ import java.util.Base64;
  * SecretKey key = keyGen.generateKey();
  * String encodedKey = Base64.getEncoder().encodeToString(key.getEncoded());
  *
- * A value that cannot be decrypted is returned as stored; failing the read instead is owned by #455.
+ * A stored value the key cannot decrypt makes the read fail (#455): it is never returned as if it were the secret.
+ * With a key set there is no exception for a value stored as plaintext. Without a key, which only the Third Party
+ * allows (#453), values are stored and read as they are.
  */
 @Component
 @Converter
@@ -63,7 +65,7 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
     private String encryptionKeyBase64;
     
     private SecretKey secretKey;
-    /** A key is configured but cannot be used: writing then fails instead of storing plaintext. */
+    /** A key is configured but cannot be used: writing and reading then fail. */
     private boolean keyUnusable;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -97,6 +99,13 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         }
     }
 
+    private void refuseUnusableKey() {
+        if (keyUnusable) {
+            throw new IllegalStateException("espi.field.encryption.key is set but is not a Base64-encoded 256-bit key"
+                    + " (set ESPI_FIELD_ENCRYPTION_KEY to 32 random bytes in Base64)");
+        }
+    }
+
     @Override
     public String convertToDatabaseColumn(String attribute) {
         if (attribute == null || attribute.isEmpty()) {
@@ -104,10 +113,7 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         }
         
         initializeKey();
-        if (keyUnusable) {
-            throw new IllegalStateException("espi.field.encryption.key is set but is not a Base64-encoded 256-bit key"
-                    + " (set ESPI_FIELD_ENCRYPTION_KEY to 32 random bytes in Base64)");
-        }
+        refuseUnusableKey();
         if (secretKey == null) {
             logger.warn("Encryption key not available. Storing field value in plaintext (SECURITY RISK)");
             return attribute;
@@ -146,6 +152,7 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         }
         
         initializeKey();
+        refuseUnusableKey();
         if (secretKey == null) {
             logger.warn("Encryption key not available. Reading field value as plaintext");
             return dbData;
@@ -169,9 +176,9 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
             return new String(decryptedData, "UTF-8");
             
         } catch (Exception e) {
-            logger.error("Failed to decrypt field: {}", e.getMessage());
-            // In production, this might indicate data corruption or wrong key
-            return dbData; // Fallback to returning encrypted data as-is
+            // A wrong key, damaged data or plaintext. The cause is not carried: its text can echo the stored value
+            logger.error("A stored field could not be decrypted ({})", e.getClass().getName());
+            throw new IllegalStateException("A stored field could not be decrypted with espi.field.encryption.key");
         }
     }
 }

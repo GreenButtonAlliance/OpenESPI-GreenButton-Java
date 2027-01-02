@@ -263,7 +263,7 @@ The Data Custodian also refuses to start without `ESPI_FIELD_ENCRYPTION_KEY` (32
 example `openssl rand -base64 32`), which encrypts a Third Party's client secret and registration access token in
 its database, and without `ESPI_DATACUSTODIAN_ID`, the `dataCustodianId` it publishes (2 to 64 characters, not a
 secret). The Third Party needs neither. Keep the key in a secrets store: values stored under a lost or changed
-key cannot be read back.
+key cannot be read back, and the Data Custodian does not start with a key that reads none of its stored secrets.
 
 ### Where notifications may be sent
 A Third Party chooses the address the Data Custodian notifies, so the Data Custodian sends a notification only to an
