@@ -92,8 +92,8 @@ import java.util.UUID;
  *
  * <h2>Failure handling</h2>
  * Any {@link DataCustodianBackchannelException}, and any other exception of a back-channel call (#439), is rethrown as
- * an {@link OAuth2AuthenticationException} with error code {@code server_error}. Spring AS's token endpoint converts that into a standard
- * OAuth2 error response, so the TP receives a clean failure and no token is issued.
+ * an {@link OAuth2AuthenticationException} with error code {@code server_error}. Spring AS's token endpoint converts
+ * that into a standard OAuth2 error response, so the TP receives a clean failure and no token is issued.
  *
  * <h2>No half-issued customer grants (#415)</h2>
  * The DC stores the customer grant this customizer provisions as PENDING, never live: after this call the token can
@@ -134,7 +134,7 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 
 	private static final String CLIENT_NOT_PROVISIONED = "Client access token provisioning failed at the Data Custodian";
 
-	private static final String REFRESH_NOT_RECORDED ="The Data Custodian could not record the refreshed access token";
+	private static final String REFRESH_NOT_RECORDED = "The Data Custodian could not record the refreshed access token";
 
 	private static final String INCOMPLETE_CLIENT_AUTHORIZATION =
 			"The Data Custodian returned an incomplete client access token Authorization";
