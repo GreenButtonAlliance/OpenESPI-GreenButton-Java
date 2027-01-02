@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -169,6 +170,9 @@ class DataCustodianAuthorizationTest {
 	@Autowired
 	private ClientRegistrationRepository clientRegistrationRepository;
 
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
 	@BeforeEach
 	void createAccounts() {
 		cleanUp();
@@ -289,6 +293,30 @@ class DataCustodianAuthorizationTest {
 				.contains("The Data Custodian authorized this Third Party", "Your authorizations",
 						"Data Custodian (Monthly)", RESOURCE_URI, AUTHORIZATION_URI, CUSTOMER_RESOURCE_URI)
 				.doesNotContain("customer-token-1234", "customer-refresh");
+	}
+
+	@Test
+	@DisplayName("the customer's tokens and the client access token are stored encrypted and read back equal (#453)")
+	void tokens_are_encrypted_at_rest() throws Exception {
+		MockHttpSession session = signedInSession(CUSTOMER, RetailCustomerEntity.ROLE_USER);
+		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
+						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
+				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
+		mockMvc.perform(post("/custodian/home/client-token").with(csrf())
+						.session(signedInSession(ADMIN, RetailCustomerEntity.ROLE_CUSTODIAN)))
+				.andExpect(redirectedUrl("/custodian/home?client_token"));
+
+		String select = "SELECT access_token, refresh_token FROM authorizations WHERE client_registration_id = ?";
+		assertThat(jdbcTemplate.queryForMap(select, DataCustodianRegistrations.MONTHLY).values())
+				.hasSize(2).doesNotContainNull()
+				.allSatisfy(stored -> assertThat(stored.toString()).isNotBlank().doesNotContain("customer"));
+		assertThat(jdbcTemplate.queryForMap(select, DataCustodianRegistrations.CLIENT_ACCESS).get("access_token"))
+				.asString().isNotBlank().doesNotContain("cc-token");
+
+		assertThat(authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(
+						DataCustodianRegistrations.MONTHLY, CUSTOMER))
+				.returns("customer-token-1234", client -> client.getAccessToken().getTokenValue())
+				.returns("customer-refresh", client -> client.getRefreshToken().getTokenValue());
 	}
 
 	@Test

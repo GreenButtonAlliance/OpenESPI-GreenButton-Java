@@ -238,6 +238,13 @@ espi:
     client-secret: ${AUTHORIZATION_SERVER_CLIENT_SECRET:}
     introspection-endpoint: ${AUTHORIZATION_SERVER_INTROSPECTION_ENDPOINT:http://localhost:9999/oauth2/introspect}
 
+  # Field encryption key (#453): 32 random bytes in Base64, the Third Party's own, never the Data Custodian's. It
+  # encrypts the access and refresh tokens in this application's database. Required; the dev key is only in the dev
+  # and test profile files, and ConfiguredSecretsCheck refuses a missing or published key.
+  field:
+    encryption:
+      key: ${ESPI_FIELD_ENCRYPTION_KEY:}
+
   # Admin-only actuator endpoints (everything except health): bearer tokens are introspected at
   # the Authorization Server with the client credentials above and must carry this scope.
   actuator:

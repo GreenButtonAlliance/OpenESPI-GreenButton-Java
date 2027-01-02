@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 @ExtendWith(OutputCaptureExtension.class)
-@DisplayName("FieldEncryptionConverter: AES-256-GCM with a configured key, today's behaviour without one")
+@DisplayName("FieldEncryptionConverter: AES-256-GCM with a configured key, and nothing without one")
 class FieldEncryptionConverterTest {
 
 	/** A throwaway key made for this test; not a deployment value. */
@@ -69,7 +70,9 @@ class FieldEncryptionConverterTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"not base64 !!", "c2hvcnQ=", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+	// Not Base64; 5 bytes; 33 bytes; 32 bytes without the padding (not canonical)
+	@ValueSource(strings = {"not base64 !!", "c2hvcnQ=", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+			"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
 	@DisplayName("a key that is set but unusable throws and never returns the plaintext")
 	void anUnusableKeyIsRefused(String key) {
 		FieldEncryptionConverter converter = converter(key);
@@ -134,20 +137,37 @@ class FieldEncryptionConverterTest {
 		assertThat(output.getAll()).contains("A stored field could not be decrypted").doesNotContain(stored);
 	}
 
-	@Test
-	@DisplayName("with no key at all the value is stored and read as it is (the Third Party relies on it)")
-	void noKeyKeepsTodaysBehaviour() {
-		FieldEncryptionConverter converter = converter("");
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {"   "})
+	@DisplayName("with no key nothing is stored or read, in any application (#453)")
+	void noKeyIsRefused(String key) {
+		FieldEncryptionConverter converter = converter(key);
 
-		assertThat(converter.convertToDatabaseColumn(SECRET)).isEqualTo(SECRET)
-				.satisfies(text -> assertThat(converter.convertToEntityAttribute(text)).isEqualTo(SECRET));
+		assertThatIllegalStateException()
+				.isThrownBy(() -> converter.convertToDatabaseColumn(SECRET))
+				.withMessage("espi.field.encryption.key is required (set ESPI_FIELD_ENCRYPTION_KEY)");
+		assertThatIllegalStateException()
+				.isThrownBy(() -> converter.convertToEntityAttribute(SECRET))
+				.withMessage("espi.field.encryption.key is required (set ESPI_FIELD_ENCRYPTION_KEY)");
 	}
 
 	@Test
-	@DisplayName("null and empty values pass through")
-	void nullAndEmptyPassThrough() {
-		FieldEncryptionConverter converter = converter(KEY);
+	@DisplayName("a key read from a secret file with a trailing newline is the same key")
+	void aKeyWithATrailingNewlineIsTheSameKey() {
+		String stored = converter(KEY + "\n").convertToDatabaseColumn(SECRET);
 
+		assertThat(converter(KEY).convertToEntityAttribute(stored)).isEqualTo(SECRET);
+	}
+
+	@Test
+	@DisplayName("null and empty values pass through, with or without a key")
+	void nullAndEmptyPassThrough() {
+		assertNullAndEmptyPassThrough(converter(KEY));
+		assertNullAndEmptyPassThrough(converter(""));
+	}
+
+	private static void assertNullAndEmptyPassThrough(FieldEncryptionConverter converter) {
 		assertThat(converter.convertToDatabaseColumn(null)).isNull();
 		assertThat(converter.convertToDatabaseColumn("")).isEmpty();
 		assertThat(converter.convertToEntityAttribute(null)).isNull();

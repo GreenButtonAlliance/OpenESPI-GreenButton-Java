@@ -17,6 +17,7 @@
 package org.greenbuttonalliance.espi.datacustodian.config;
 
 import org.greenbuttonalliance.espi.common.utils.encryption.FieldEncryptionConverter;
+import org.greenbuttonalliance.espi.common.utils.encryption.FieldEncryptionKey;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -54,9 +55,9 @@ public class StoredSecretsCheck implements SmartInitializingSingleton {
 				samples("SELECT registration_access_token FROM application_information"
 						+ " WHERE registration_access_token <> ''")).toList();
 		if (!stored.isEmpty() && stored.stream().noneMatch(this::isReadable)) {
-			throw new IllegalStateException(ApplicationInformationSettings.KEY_PROPERTY + " cannot decrypt the secrets"
+			throw new IllegalStateException(FieldEncryptionKey.PROPERTY + " cannot decrypt the secrets"
 					+ " stored in the database: it is not the key they were encrypted with (set "
-					+ ApplicationInformationSettings.KEY_ENV_VAR + " to that key)");
+					+ FieldEncryptionKey.ENV_VAR + " to that key)");
 		}
 	}
 

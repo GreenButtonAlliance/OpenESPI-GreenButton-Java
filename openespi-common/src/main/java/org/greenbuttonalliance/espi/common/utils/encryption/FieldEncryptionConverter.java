@@ -26,10 +26,8 @@ import org.springframework.stereotype.Component;
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
 import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 import java.security.SecureRandom;
 import java.util.Base64;
 
@@ -47,8 +45,8 @@ import java.util.Base64;
  * String encodedKey = Base64.getEncoder().encodeToString(key.getEncoded());
  *
  * A stored value the key cannot decrypt makes the read fail (#455): it is never returned as if it were the secret.
- * With a key set there is no exception for a value stored as plaintext. Without a key, which only the Third Party
- * allows (#453), values are stored and read as they are.
+ * There is no exception for a value stored as plaintext. Without a usable key nothing is stored or read, in any
+ * application (#453).
  */
 @Component
 @Converter
@@ -56,53 +54,25 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
 
     private static final Logger logger = LoggerFactory.getLogger(FieldEncryptionConverter.class);
     
-    private static final String ALGORITHM = "AES";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_LENGTH = 16;
-    
-    @Value("${espi.field.encryption.key:}")
+
+    @Value("${" + FieldEncryptionKey.PROPERTY + ":}")
     private String encryptionKeyBase64;
-    
+
     private SecretKey secretKey;
-    /** A key is configured but cannot be used: writing and reading then fail. */
-    private boolean keyUnusable;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
-     * Initializes the encryption key from environment variable.
-     * Called during Spring bean initialization.
+     * Reads the key on first use.
+     *
+     * @throws IllegalStateException when it is missing or malformed: nothing is then stored or read
      */
     private void initializeKey() {
-        if (secretKey != null) {
-            return; // Already initialized
-        }
-        
-        if (encryptionKeyBase64 == null || encryptionKeyBase64.trim().isEmpty()) {
-            logger.error("ESPI_FIELD_ENCRYPTION_KEY environment variable not set. Field encryption disabled.");
-            return;
-        }
-
-        try {
-            byte[] decodedKey = Base64.getDecoder().decode(encryptionKeyBase64.trim());
-            if (decodedKey.length != 32) { // 256 bits
-                logger.error("Invalid encryption key length: {} bytes. Expected 32 bytes for AES-256.", decodedKey.length);
-                keyUnusable = true;
-                return;
-            }
-            secretKey = new SecretKeySpec(decodedKey, ALGORITHM);
+        if (secretKey == null) {
+            secretKey = FieldEncryptionKey.parse(encryptionKeyBase64);
             logger.info("Field encryption initialized with AES-256-GCM");
-        } catch (Exception e) {
-            // The exception text is not logged: it can echo the key
-            logger.error("Failed to initialize encryption key: it is not valid Base64");
-            keyUnusable = true;
-        }
-    }
-
-    private void refuseUnusableKey() {
-        if (keyUnusable) {
-            throw new IllegalStateException("espi.field.encryption.key is set but is not a Base64-encoded 256-bit key"
-                    + " (set ESPI_FIELD_ENCRYPTION_KEY to 32 random bytes in Base64)");
         }
     }
 
@@ -111,14 +81,9 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         if (attribute == null || attribute.isEmpty()) {
             return attribute;
         }
-        
+
         initializeKey();
-        refuseUnusableKey();
-        if (secretKey == null) {
-            logger.warn("Encryption key not available. Storing field value in plaintext (SECURITY RISK)");
-            return attribute;
-        }
-        
+
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             
@@ -152,12 +117,7 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         }
         
         initializeKey();
-        refuseUnusableKey();
-        if (secretKey == null) {
-            logger.warn("Encryption key not available. Reading field value as plaintext");
-            return dbData;
-        }
-        
+
         try {
             byte[] encryptedWithIv = Base64.getDecoder().decode(dbData);
             

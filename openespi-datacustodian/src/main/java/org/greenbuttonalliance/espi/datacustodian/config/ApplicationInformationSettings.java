@@ -19,12 +19,11 @@
 
 package org.greenbuttonalliance.espi.datacustodian.config;
 
+import org.greenbuttonalliance.espi.common.utils.encryption.FieldEncryptionKey;
 import org.greenbuttonalliance.espi.handoff.ConfiguredSecretGuard;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
-
-import java.util.Base64;
 
 /**
  * The two settings a Third Party's registration needs (#251), both checked at startup.
@@ -39,32 +38,29 @@ import java.util.Base64;
  * value.</li>
  * </ul>
  *
- * <p>The check lives here, not in {@code openespi-common}'s {@code FieldEncryptionConverter}, because common has no
- * dependency on {@code openespi-handoff} and the Third Party uses the converter without a key. Messages name the
- * property and its environment variable, never the value.</p>
+ * <p>{@link FieldEncryptionKey} (openespi-common) checks the key's form. The published-value check lives here, because
+ * common has no dependency on {@code openespi-handoff}; the Third Party's is in its {@code ConfiguredSecretsCheck}
+ * (#453). Messages name the property and its environment variable, never the value.</p>
  */
 @Component
 public class ApplicationInformationSettings {
 
 	static final String ID_PROPERTY = "espi.datacustodian.id";
 	static final String ID_ENV_VAR = "ESPI_DATACUSTODIAN_ID";
-	static final String KEY_PROPERTY = "espi.field.encryption.key";
-	static final String KEY_ENV_VAR = "ESPI_FIELD_ENCRYPTION_KEY";
 
 	private static final int MIN_ID_LENGTH = 2;
 	private static final int MAX_ID_LENGTH = 64;
-	private static final int KEY_BYTES = 32;
 
 	private final String dataCustodianId;
 
 	public ApplicationInformationSettings(
 			@Value("${" + ID_PROPERTY + ":}") String dataCustodianId,
-			@Value("${" + KEY_PROPERTY + ":}") String encryptionKey,
+			@Value("${" + FieldEncryptionKey.PROPERTY + ":}") String encryptionKey,
 			Environment environment) {
 		requireValidId(dataCustodianId);
-		ConfiguredSecretGuard.require(KEY_PROPERTY, KEY_ENV_VAR, encryptionKey,
+		ConfiguredSecretGuard.require(FieldEncryptionKey.PROPERTY, FieldEncryptionKey.ENV_VAR, encryptionKey,
 				ConfiguredSecretGuard.PUBLISHED_FIELD_ENCRYPTION_KEYS, environment.getActiveProfiles());
-		requireValidKey(encryptionKey);
+		FieldEncryptionKey.parse(encryptionKey);
 		this.dataCustodianId = dataCustodianId;
 	}
 
@@ -81,24 +77,5 @@ public class ApplicationInformationSettings {
 			throw new IllegalStateException(ID_PROPERTY + " must be " + MIN_ID_LENGTH + " to " + MAX_ID_LENGTH
 					+ " characters with no surrounding whitespace (set " + ID_ENV_VAR + ")");
 		}
-	}
-
-	private static void requireValidKey(String key) {
-		byte[] decoded;
-		try {
-			decoded = Base64.getDecoder().decode(key.strip());
-		}
-		catch (IllegalArgumentException e) {
-			// The cause is not carried: its text can echo the key
-			throw new IllegalStateException(invalidKeyMessage());
-		}
-		// Canonical Base64 only: the decoder also takes an unpadded key, which would get past the published-value check
-		if (decoded.length != KEY_BYTES || !Base64.getEncoder().encodeToString(decoded).equals(key.strip())) {
-			throw new IllegalStateException(invalidKeyMessage());
-		}
-	}
-
-	private static String invalidKeyMessage() {
-		return KEY_PROPERTY + " must be " + KEY_BYTES + " random bytes in Base64 (set " + KEY_ENV_VAR + ")";
 	}
 }
