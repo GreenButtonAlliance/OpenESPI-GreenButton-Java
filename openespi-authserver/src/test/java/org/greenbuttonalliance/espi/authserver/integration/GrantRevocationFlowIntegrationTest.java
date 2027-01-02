@@ -395,6 +395,18 @@ class GrantRevocationFlowIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("#439: an unexpected failure while provisioning a code exchange is a server_error body, not a bare 500")
+	void unexpectedProvisioningFailureIsServerError() throws Exception {
+		when(backchannelClient.provision(any())).thenThrow(new IllegalStateException("private-detail"));
+
+		String body = redeem(authorizationCode("corr-439-" + UUID.randomUUID()));
+
+		assertThat(body).doesNotContain("private-detail");
+		assertThat(List.<String>of(JsonPath.read(body, "$.error"), JsonPath.read(body, "$.error_description")))
+				.containsExactly("server_error", "Subscription provisioning failed at the Data Custodian");
+	}
+
+	@Test
 	@DisplayName("#440: a code another server redeemed while this one was provisioning is refused with invalid_grant;"
 			+ " the other server's tokens end and exchange_refused is queued")
 	void codeRedeemedOnAnotherServerMeanwhileIsRefused() throws Exception {

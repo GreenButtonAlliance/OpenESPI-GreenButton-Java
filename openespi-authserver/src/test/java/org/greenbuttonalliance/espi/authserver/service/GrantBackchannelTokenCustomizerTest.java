@@ -423,17 +423,50 @@ class GrantBackchannelTokenCustomizerTest {
 		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
 				authorizationWithGrantContext("corr-r-439", CUSTOMER, "FB_1", "")), AuthorizationGrantType.REFRESH_TOKEN);
 
+		assertUnexpectedFailureIsServerError(ctx, "The Data Custodian could not record the refreshed access token",
+				"corr-r-439");
+	}
+
+	@Test
+	@DisplayName("#439 code exchange: a provisioning failure that is not the client's own is server_error, not a bare 500")
+	void exchangeUnexpectedFailureIsServerError() {
+		when(client.provision(any())).thenThrow(new IllegalStateException("unexpected detail of corr-x-439"));
+
+		assertUnexpectedFailureIsServerError(
+				buildContext(authorizationWithGrantContext("corr-x-439", CUSTOMER, "FB_1", UP_1.toString())),
+				"Subscription provisioning failed at the Data Custodian", "corr-x-439");
+	}
+
+	@Test
+	@DisplayName("#439 client access token: a provisioning failure that is not the client's own is server_error, not a"
+			+ " bare 500, and the grant key stays out of the log")
+	void clientAccessTokenUnexpectedFailureIsServerError() {
+		when(client.provisionClient(any())).thenAnswer(call -> {
+			throw new IllegalStateException("unexpected detail of "
+					+ call.<ClientAuthorizationBackchannelRequest>getArgument(0).grantKey());
+		});
+		OAuth2TokenClaimsContext ctx = clientCredentialsContext("FB=34_35");
+
+		assertUnexpectedFailureIsServerError(ctx, "Client access token provisioning failed at the Data Custodian", null);
+
+		ArgumentCaptor<ClientAuthorizationBackchannelRequest> sent =
+				ArgumentCaptor.forClass(ClientAuthorizationBackchannelRequest.class);
+		verify(client).provisionClient(sent.capture());
+		assertThat(authserverLogs.aboveDebug()).noneMatch(line -> line.contains(sent.getValue().grantKey()));
+	}
+
+	/** server_error with the fixed description, no claims, nothing removed, and only the failure's class above DEBUG. */
+	private void assertUnexpectedFailureIsServerError(OAuth2TokenClaimsContext ctx, String description, String secret) {
 		assertThatThrownBy(() -> customizer.customize(ctx))
 				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
 						e -> assertThat(e.getError())
 								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
-								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR,
-										"The Data Custodian could not record the refreshed access token"));
+								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR, description));
 		assertThat(ctx.getClaims().build().getClaims())
 				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
 		verifyNoInteractions(authorizationService);
 		assertThat(authserverLogs.aboveDebug()).anyMatch(line -> line.contains("IllegalStateException"))
-				.noneMatch(line -> line.contains("corr-r-439") || line.contains("unexpected detail"));
+				.noneMatch(line -> line.contains("unexpected detail") || (secret != null && line.contains(secret)));
 	}
 
 	@Test
