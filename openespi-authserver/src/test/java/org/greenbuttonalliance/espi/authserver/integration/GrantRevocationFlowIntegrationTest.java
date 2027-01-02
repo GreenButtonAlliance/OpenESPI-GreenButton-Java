@@ -63,6 +63,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -440,6 +441,67 @@ class GrantRevocationFlowIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("PR #473: a refresh token revoked while its refresh is at the DC stays revoked: the refresh is"
+			+ " invalid_grant and one refresh_token_revoked is queued")
+	void refreshTokenRevokedDuringItsRefreshStaysRevoked() throws Exception {
+		Grant grant = grant();
+		doAnswer(call -> {
+			ExecutorService customer = Executors.newSingleThreadExecutor();
+			try {
+				customer.submit(() -> {
+					revoke(grant.refreshToken(), "refresh_token");
+					return null;
+				}).get(30, TimeUnit.SECONDS);
+			}
+			finally {
+				customer.shutdown();
+			}
+			return null;
+		}).when(backchannelClient).tokenRefreshed(any());
+
+		String body = refusedRefresh(grant.refreshToken());
+
+		assertThat(List.<String>of(JsonPath.read(body, "$.error"), JsonPath.read(body, "$.error_description")))
+				.containsExactly("invalid_grant", "The refresh token is no longer valid");
+		assertThat(authorizationService.findByToken(grant.refreshToken(), OAuth2TokenType.REFRESH_TOKEN))
+				.satisfies(stored -> assertThat(stored.getRefreshToken().isInvalidated()).isTrue())
+				.satisfies(stored -> assertThat(stored.getAccessToken().isInvalidated()).isTrue());
+		assertThat(rows(grant)).containsExactly(Map.of("correlation_id", grant.correlationId(),
+				"reason", "refresh_token_revoked"));
+	}
+
+	@Test
+	@DisplayName("PR #473: a rotating refresh token another server used meanwhile is invalid_grant here; the other"
+			+ " server's tokens stay and nothing is queued")
+	void rotatingRefreshTokenUsedOnAnotherServerMeanwhileIsRefused() throws Exception {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		clientId = "tp-473-rotating-" + suffix;
+		clientSecret = "secret-473-rotating-" + suffix;
+		register(clientId, clientSecret, false);
+		Grant grant = grant();
+		String othersRefreshToken = "other-refresh-" + grant.correlationId();
+		doAnswer(call -> {
+			// The other server's refresh of the same token, saved first; only the database is shared
+			OAuth2Authorization stored = authorizationService.findByToken(grant.refreshToken(),
+					OAuth2TokenType.REFRESH_TOKEN);
+			Instant now = Instant.now();
+			authorizationService.save(OAuth2Authorization.from(stored)
+					.token(new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "other-access-"
+							+ grant.correlationId(), now, now.plusSeconds(3600)))
+					.token(new OAuth2RefreshToken(othersRefreshToken, now, now.plusSeconds(86_400)))
+					.build());
+			return null;
+		}).when(backchannelClient).tokenRefreshed(any());
+
+		assertThat(JsonPath.<String>read(refusedRefresh(grant.refreshToken()), "$.error")).isEqualTo("invalid_grant");
+
+		assertThat(authorizationService.findByToken(othersRefreshToken, OAuth2TokenType.REFRESH_TOKEN))
+				.satisfies(stored -> assertThat(stored.getRefreshToken().isInvalidated()).isFalse())
+				.satisfies(stored -> assertThat(stored.getAccessToken().isInvalidated()).isFalse());
+		assertThat(rows(grant)).isEmpty();
+	}
+
+	@Test
 	@DisplayName("#440: two requests for one code at once on one server: neither gets a token (Spring Security's own"
 			+ " single-use claim, 7.0.9), and the grant ends at the DC")
 	void codeRedeemedTwiceOnOneServerIsRefused() throws Exception {
@@ -555,6 +617,18 @@ class GrantRevocationFlowIntegrationTest {
 						.param("token", token)
 						.param("token_type_hint", hint))
 				.andExpect(status().isOk());
+	}
+
+	/** A refresh that is refused with 400 and no token; its body. */
+	private String refusedRefresh(String refreshToken) throws Exception {
+		String body = mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refreshToken))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(body).doesNotContain("access_token");
+		return body;
 	}
 
 	/** Refreshes and returns the refresh token the response carries. */

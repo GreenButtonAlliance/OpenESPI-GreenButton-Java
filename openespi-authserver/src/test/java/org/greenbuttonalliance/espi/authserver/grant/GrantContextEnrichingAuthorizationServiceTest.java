@@ -712,10 +712,54 @@ class GrantContextEnrichingAuthorizationServiceTest {
 
 		service.save(refreshTokenInvalidated(stored)); // Spring's replay handling, on the exchange's own request
 		request.setParameter("grant_type", "refresh_token");
+		request.setParameter("refresh_token", "refresh-value");
 		service.save(stored);
 
 		verify(delegate, times(2)).save(any());
 		verify(delegate, never()).remove(any());
+	}
+
+	@Test
+	@DisplayName("PR #473: a refresh is not saved over a stored refresh token that was revoked, or replaced by another"
+			+ " refresh, meanwhile: invalid_grant, nothing saved, removed or queued")
+	void refreshOfARevokedOrReplacedTokenIsRefused() {
+		request.setParameter("grant_type", "refresh_token");
+		request.setParameter("refresh_token", "refresh-value");
+		OAuth2Authorization loaded = customerGrant("auth-473-1");
+		java.util.Map<String, OAuth2Authorization> storedMeanwhile = java.util.Map.of(
+				"revoked", refreshTokenInvalidated(loaded),
+				"replaced", withTokens(OAuth2Authorization.from(loaded), "another-refresh-value"));
+
+		assertThat(storedMeanwhile).allSatisfy((name, stored) -> {
+			when(delegate.findById("auth-473-1")).thenReturn(stored);
+			assertThatThrownBy(() -> service.save(withTokens(OAuth2Authorization.from(loaded), "my-new-refresh-value")))
+					.isInstanceOfSatisfying(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class,
+							e -> assertThat(e.getError())
+									.extracting(org.springframework.security.oauth2.core.OAuth2Error::getErrorCode,
+											org.springframework.security.oauth2.core.OAuth2Error::getDescription)
+									.containsExactly("invalid_grant", "The refresh token is no longer valid"));
+		});
+
+		verify(delegate, never()).save(any());
+		verify(delegate, never()).remove(any());
+		verifyNoInteractions(revocations);
+		assertThat(logs.aboveDebug()).anyMatch(line -> line.contains("auth-473-1"))
+				.noneMatch(line -> line.contains(CORRELATION_ID) || line.contains("refresh-value"));
+	}
+
+	@Test
+	@DisplayName("PR #473: a refresh that presents the stored, valid refresh token is saved, kept or rotated")
+	void refreshOfTheStoredTokenIsSaved() {
+		request.setParameter("grant_type", "refresh_token");
+		request.setParameter("refresh_token", "refresh-value");
+		OAuth2Authorization stored = customerGrant("auth-473-2");
+		when(delegate.findById("auth-473-2")).thenReturn(stored);
+
+		service.save(OAuth2Authorization.from(stored).build());
+		service.save(withTokens(OAuth2Authorization.from(stored), "rotated-value"));
+
+		verify(delegate, times(2)).save(any());
+		verifyNoInteractions(revocations);
 	}
 
 	@Test

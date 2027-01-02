@@ -59,8 +59,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -175,6 +177,31 @@ class GrantContextEnrichingSaveVendorTest {
 				.containsExactlyInAnyOrder("saved", "invalid_grant");
 		assertThat(delegate.findById(twice.getId())).isNull();
 		verify(revocations).revoke(twiceCorrelationId, GrantRevocationReason.EXCHANGE_REFUSED);
+
+		// PR #473: one rotating refresh token used on two servers at once: one save wins and keeps its tokens, the
+		// other sees that the token it presented was replaced and is refused; nothing is revoked
+		OAuth2Authorization rotating = codeIssued(client, "corr-473-" + vendor);
+		service.save(rotating);
+		OAuth2Authorization exchanged = exchanged(rotating);
+		service.save(exchanged);
+		request.setParameter("grant_type", "refresh_token");
+		request.setParameter("refresh_token", exchanged.getRefreshToken().getToken().getTokenValue());
+		assertThat(saveAtOnce(service, request, refreshed(exchanged, "a"), refreshed(exchanged, "b")))
+				.containsExactlyInAnyOrder("saved", "invalid_grant");
+		assertThat(delegate.findById(rotating.getId()).getRefreshToken())
+				.satisfies(stored -> assertThat(stored.isInvalidated()).isFalse())
+				.satisfies(stored -> assertThat(stored.getToken().getTokenValue()).isIn("rotated-a", "rotated-b"));
+		verify(revocations, never()).revoke(eq("corr-473-" + vendor), any());
+	}
+
+	/** A rotating client's refresh: a new access token and a new refresh token. */
+	private static OAuth2Authorization refreshed(OAuth2Authorization authorization, String server) {
+		Instant now = Instant.now();
+		return OAuth2Authorization.from(authorization)
+				.token(new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "refreshed-" + server, now,
+						now.plusSeconds(3600)))
+				.token(new OAuth2RefreshToken("rotated-" + server, now, now.plusSeconds(86_400)))
+				.build();
 	}
 
 	/** Saves each on its own thread, started together; "saved" or the OAuth2 error code of each. */
