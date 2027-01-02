@@ -25,6 +25,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.utils.encryption.StoredSecretsCheck;
 import org.greenbuttonalliance.espi.thirdparty.oauth.DataCustodianRegistrations;
 import org.greenbuttonalliance.espi.thirdparty.oauth.EspiAuthorizationOAuth2AuthorizedClientService;
 import org.junit.jupiter.api.AfterAll;
@@ -59,12 +60,15 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -172,6 +176,10 @@ class DataCustodianAuthorizationTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/** The application's own bean, which Spring calls at startup. */
+	@Autowired
+	private StoredSecretsCheck storedSecretsCheck;
 
 	@BeforeEach
 	void createAccounts() {
@@ -313,6 +321,39 @@ class DataCustodianAuthorizationTest {
 		assertThat(jdbcTemplate.queryForMap(select, DataCustodianRegistrations.CLIENT_ACCESS).get("access_token"))
 				.asString().isNotBlank().doesNotContain("cc-token");
 
+		assertThat(authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(
+						DataCustodianRegistrations.MONTHLY, CUSTOMER))
+				.returns("customer-token-1234", client -> client.getAccessToken().getTokenValue())
+				.returns("customer-refresh", client -> client.getRefreshToken().getTokenValue());
+	}
+
+	@Test
+	@DisplayName("tokens stored under another key stop the startup; cleared as the README says, the customer authorizes again (#453)")
+	void tokens_of_another_key_are_refused_at_startup_and_can_be_cleared() throws Exception {
+		MockHttpSession session = signedInSession(CUSTOMER, RetailCustomerEntity.ROLE_USER);
+		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
+						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
+				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
+		assertThatCode(storedSecretsCheck::afterSingletonsInstantiated).doesNotThrowAnyException();
+
+		// What a database encrypted under another key holds for this one: Base64 it cannot decrypt
+		String unreadable = Base64.getEncoder().encodeToString(new byte[60]);
+		jdbcTemplate.update("UPDATE authorizations SET access_token = ?, refresh_token = ?", unreadable, unreadable);
+		try {
+			assertThatIllegalStateException().isThrownBy(storedSecretsCheck::afterSingletonsInstantiated)
+					.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
+					.withMessageNotContaining(unreadable);
+		}
+		finally {
+			// The README's recovery statement
+			jdbcTemplate.update("UPDATE authorizations SET access_token = NULL, refresh_token = NULL, code = NULL");
+		}
+		assertThatCode(storedSecretsCheck::afterSingletonsInstantiated).doesNotThrowAnyException();
+
+		mockMvc.perform(get("/").session(session)).andExpect(status().isOk());
+		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
+						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
+				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
 		assertThat(authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(
 						DataCustodianRegistrations.MONTHLY, CUSTOMER))
 				.returns("customer-token-1234", client -> client.getAccessToken().getTokenValue())

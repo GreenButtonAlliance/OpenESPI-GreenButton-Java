@@ -97,8 +97,10 @@ SELECT client_secret FROM application_information WHERE id = 1;
   with a fixed message, without the stored value or the cause; the log line holds the exception's class name only.
   The causes are another key, damaged data, or a value stored as plaintext. The stored text is never returned.
 - The whole entity cannot be read then, and neither can a list that holds it.
-- At startup the Data Custodian reads a few stored client secrets and registration access tokens
-  (`StoredSecretsCheck`) and does not start when there are some and its key reads none of them.
+- At startup the Data Custodian and the Third Party try the key on the stored values of every encrypted column
+  (`StoredSecretsCheck`) and do not start when there are some and the key reads none of them. One readable value is
+  enough to start. Add a newly encrypted column to that class.
+- What to do then is in the root README, "Field encryption key".
 
 ### Key Rotation
 The converter holds one key, so there is no rotation in the code. Values stored under another key fail to decrypt

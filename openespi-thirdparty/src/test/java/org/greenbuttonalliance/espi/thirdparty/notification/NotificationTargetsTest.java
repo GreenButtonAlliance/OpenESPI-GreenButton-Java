@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationUris;
 import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,30 +62,19 @@ class NotificationTargetsTest {
 	private final ApplicationInformationRepository applications = mock(ApplicationInformationRepository.class);
 	private final NotificationTargets targets = new NotificationTargets(authorizations, applications);
 
-	/** No retail customer set: the kind comes from the grant type alone, and the customer is never loaded. */
-	private static AuthorizationEntity customerAuthorization() {
-		AuthorizationEntity authorization = new AuthorizationEntity();
-		authorization.setId(CUSTOMER_AUTH);
-		authorization.setGrantType(GrantType.AUTHORIZATION_CODE);
-		authorization.setResourceURI(SUBSCRIPTION);
-		authorization.setCustomerResourceURI(RETAIL_CUSTOMER);
-		authorization.setAuthorizationURI(AUTHORIZATION);
-		return authorization;
+	/** The kind comes from the grant type alone: neither the customer nor a token is read. */
+	private static AuthorizationUris customerAuthorization(GrantType grantType) {
+		return new AuthorizationUris(CUSTOMER_AUTH, grantType, AUTHORIZATION, SUBSCRIPTION, RETAIL_CUSTOMER);
 	}
 
-	private static AuthorizationEntity bulkAuthorization() {
-		AuthorizationEntity authorization = new AuthorizationEntity();
-		authorization.setId(BULK_AUTH);
-		authorization.setGrantType(GrantType.CLIENT_CREDENTIALS);
-		authorization.setResourceURI(BULK);
-		authorization.setAuthorizationURI(BULK_AUTHORIZATION);
-		return authorization;
+	private static AuthorizationUris bulkAuthorization() {
+		return new AuthorizationUris(BULK_AUTH, GrantType.CLIENT_CREDENTIALS, BULK_AUTHORIZATION, BULK, null);
 	}
 
 	/** As MySQL would: every row and registration URI comes back whatever the case of the notified URIs. */
 	private void storedRowsMatchAnyCase() {
-		when(authorizations.findAllByStatusAndAnyUriIn(eq(AuthorizationEntity.STATUS_ACTIVE), anyCollection()))
-				.thenReturn(List.of(customerAuthorization(), bulkAuthorization()));
+		when(authorizations.findUrisByStatusAndAnyUriIn(eq(AuthorizationEntity.STATUS_ACTIVE), anyCollection()))
+				.thenReturn(List.of(customerAuthorization(GrantType.AUTHORIZATION_CODE), bulkAuthorization()));
 		when(applications.findRegistrationClientUrisIn(anyCollection())).thenReturn(List.of(REGISTRATION));
 	}
 
@@ -117,9 +107,8 @@ class NotificationTargetsTest {
 	@Test
 	@DisplayName("an Authorization with no grant type is never a customer Subscription")
 	void noGrantTypeIsNoSubscription() {
-		AuthorizationEntity unknown = customerAuthorization();
-		unknown.setGrantType(null);
-		when(authorizations.findAllByStatusAndAnyUriIn(any(), anyCollection())).thenReturn(List.of(unknown));
+		when(authorizations.findUrisByStatusAndAnyUriIn(any(), anyCollection()))
+				.thenReturn(List.of(customerAuthorization(null)));
 
 		assertThat(targets.matchAll(List.of(SUBSCRIPTION, AUTHORIZATION)))
 				.containsExactly(new NotificationTarget.AuthorizationResource(AUTHORIZATION, CUSTOMER_AUTH));
@@ -134,7 +123,7 @@ class NotificationTargetsTest {
 
 		assertThat(targets.matchAll(uris)).isEmpty();
 
-		verify(authorizations, times(3)).findAllByStatusAndAnyUriIn(eq(AuthorizationEntity.STATUS_ACTIVE),
+		verify(authorizations, times(3)).findUrisByStatusAndAnyUriIn(eq(AuthorizationEntity.STATUS_ACTIVE),
 				org.mockito.ArgumentMatchers.<Collection<String>>any());
 		verify(applications, times(3)).findRegistrationClientUrisIn(org.mockito.ArgumentMatchers.<Collection<String>>any());
 	}

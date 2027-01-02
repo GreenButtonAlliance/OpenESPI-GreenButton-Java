@@ -265,8 +265,29 @@ Base64, for example `openssl rand -base64 32`). Give each its own key. It encryp
 own database: at the Data Custodian a Third Party's client secret and registration access token, and the tokens of an
 Authorization; at the Third Party the access and refresh tokens it received (#453), so that a copy of its database or a
 backup does not hand out working tokens. The tokens themselves stay opaque and are sent unchanged. Keep the key in a
-secrets store: values stored under a lost or changed key cannot be read back, and the Data Custodian does not start
-with a key that reads none of its stored secrets.
+secrets store: values stored under a lost or changed key cannot be read back, and neither application starts with a
+key that reads none of its stored secrets.
+
+**If an application refuses to start because the key decrypts none of the stored secrets**, first set the key they were
+encrypted with. If that key is lost, or the stored values are damaged:
+
+- **Third Party:** stop it, back up its database and clear the tokens it can no longer read. Customers then authorize
+  it again, and its administrator gets a new client access token.
+
+  ```sql
+  -- Third Party database only. Every customer has to authorize again.
+  UPDATE authorizations SET access_token = NULL, refresh_token = NULL, code = NULL;
+  ```
+
+  When only one customer's token is damaged, the Third Party starts, but that customer's pages fail. Clear only theirs:
+
+  ```sql
+  UPDATE authorizations SET access_token = NULL, refresh_token = NULL, code = NULL
+   WHERE retail_customer_id = (SELECT id FROM retail_customers WHERE username = '{username}');
+  ```
+
+- **Data Custodian:** do not run these statements there. It keeps the only readable copy of each Third Party's client
+  secret (the Authorization Server has a hash), so restore the key from your secrets store.
 
 The Data Custodian also requires `ESPI_DATACUSTODIAN_ID`, the `dataCustodianId` it publishes (2 to 64 characters, not a
 secret).

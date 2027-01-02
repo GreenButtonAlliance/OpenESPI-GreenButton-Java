@@ -21,7 +21,7 @@ import org.assertj.core.util.Throwables;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.utils.encryption.FieldEncryptionConverter;
-import org.greenbuttonalliance.espi.datacustodian.config.StoredSecretsCheck;
+import org.greenbuttonalliance.espi.common.utils.encryption.StoredSecretsCheck;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ApplicationInformationRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -120,7 +120,7 @@ class UndecryptableSecretTest {
 	}
 
 	@Test
-	@DisplayName("one damaged secret does not stop the Data Custodian from starting")
+	@DisplayName("one damaged secret does not stop the Data Custodian from starting while another is readable")
 	void oneDamagedSecretStillStarts() {
 		store("client_secret", converterWithAnotherKey().convertToDatabaseColumn(CLIENT_SECRET));
 

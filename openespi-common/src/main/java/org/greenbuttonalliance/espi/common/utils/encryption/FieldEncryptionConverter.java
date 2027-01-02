@@ -28,6 +28,8 @@ import jakarta.persistence.Converter;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 
@@ -119,26 +121,37 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         initializeKey();
 
         try {
-            byte[] encryptedWithIv = Base64.getDecoder().decode(dbData);
-            
-            // Extract IV and encrypted data
-            byte[] iv = new byte[GCM_IV_LENGTH];
-            System.arraycopy(encryptedWithIv, 0, iv, 0, iv.length);
-            
-            byte[] encryptedData = new byte[encryptedWithIv.length - GCM_IV_LENGTH];
-            System.arraycopy(encryptedWithIv, GCM_IV_LENGTH, encryptedData, 0, encryptedData.length);
-            
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            GCMParameterSpec gcmSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, gcmSpec);
-            
-            byte[] decryptedData = cipher.doFinal(encryptedData);
-            return new String(decryptedData, "UTF-8");
-            
+            return decrypt(dbData);
         } catch (Exception e) {
             // A wrong key, damaged data or plaintext. The cause is not carried: its text can echo the stored value
             logger.error("A stored field could not be decrypted ({})", e.getClass().getName());
             throw new IllegalStateException("A stored field could not be decrypted with espi.field.encryption.key");
         }
+    }
+
+    /** Whether the key decrypts a stored value. Logs nothing, so that {@link StoredSecretsCheck} can try many. */
+    boolean canDecrypt(String dbData) {
+        initializeKey();
+        try {
+            decrypt(dbData);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String decrypt(String dbData) throws GeneralSecurityException {
+        byte[] encryptedWithIv = Base64.getDecoder().decode(dbData);
+
+        // Extract IV and encrypted data
+        byte[] iv = new byte[GCM_IV_LENGTH];
+        System.arraycopy(encryptedWithIv, 0, iv, 0, iv.length);
+
+        byte[] encryptedData = new byte[encryptedWithIv.length - GCM_IV_LENGTH];
+        System.arraycopy(encryptedWithIv, GCM_IV_LENGTH, encryptedData, 0, encryptedData.length);
+
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv));
+        return new String(cipher.doFinal(encryptedData), StandardCharsets.UTF_8);
     }
 }
