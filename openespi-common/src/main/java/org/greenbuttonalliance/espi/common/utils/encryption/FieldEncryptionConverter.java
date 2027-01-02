@@ -140,6 +140,20 @@ public class FieldEncryptionConverter implements AttributeConverter<String, Stri
         }
     }
 
+    /**
+     * Whether a stored value has the form this converter writes: canonical Base64 of an IV, a tag and at least one
+     * byte. A hint for a message, never a decision: readable text made only of letters and digits can have it too.
+     */
+    static boolean looksEncrypted(String dbData) {
+        try {
+            byte[] decoded = Base64.getDecoder().decode(dbData);
+            return decoded.length > GCM_IV_LENGTH + GCM_TAG_LENGTH
+                    && Base64.getEncoder().encodeToString(decoded).equals(dbData);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     private String decrypt(String dbData) throws GeneralSecurityException {
         byte[] encryptedWithIv = Base64.getDecoder().decode(dbData);
 

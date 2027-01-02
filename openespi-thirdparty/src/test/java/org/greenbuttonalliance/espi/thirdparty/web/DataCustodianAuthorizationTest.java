@@ -34,6 +34,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -327,9 +329,17 @@ class DataCustodianAuthorizationTest {
 				.returns("customer-refresh", client -> client.getRefreshToken().getTokenValue());
 	}
 
-	@Test
-	@DisplayName("tokens stored under another key stop the startup; cleared as the README says, the customer authorizes again (#453)")
-	void tokens_of_another_key_are_refused_at_startup_and_can_be_cleared() throws Exception {
+	/** The two recovery statements of the root README ("Field encryption key"): every token, and one customer's. */
+	private static final String CLEAR_ALL = "UPDATE authorizations"
+			+ " SET status = 'REVOKED', access_token = NULL, refresh_token = NULL, code = NULL"
+			+ " WHERE COALESCE(access_token, refresh_token, code) IS NOT NULL";
+	private static final String CLEAR_ONE_CUSTOMER = CLEAR_ALL
+			+ " AND retail_customer_id = (SELECT id FROM retail_customers WHERE username = '" + CUSTOMER + "')";
+
+	@ParameterizedTest
+	@ValueSource(strings = {CLEAR_ALL, CLEAR_ONE_CUSTOMER})
+	@DisplayName("tokens stored under another key stop the startup; cleared as the README says, the customer is asked to authorize again (#453)")
+	void tokens_of_another_key_are_refused_at_startup_and_can_be_cleared(String recovery) throws Exception {
 		MockHttpSession session = signedInSession(CUSTOMER, RetailCustomerEntity.ROLE_USER);
 		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
 						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
@@ -345,15 +355,15 @@ class DataCustodianAuthorizationTest {
 					.withMessageNotContaining(unreadable);
 		}
 		finally {
-			// The README's recovery statement
-			jdbcTemplate.update("UPDATE authorizations SET access_token = NULL, refresh_token = NULL, code = NULL");
+			jdbcTemplate.update(recovery);
 		}
 		assertThatCode(storedSecretsCheck::afterSingletonsInstantiated).doesNotThrowAnyException();
 
-		mockMvc.perform(get("/").session(session)).andExpect(status().isOk());
+		assertThat(homePage(session)).contains("Authorize again").doesNotContain("View data");
 		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
 						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
 				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
+		assertThat(homePage(session)).contains("View data").doesNotContain("Authorize again");
 		assertThat(authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(
 						DataCustodianRegistrations.MONTHLY, CUSTOMER))
 				.returns("customer-token-1234", client -> client.getAccessToken().getTokenValue())
@@ -495,6 +505,11 @@ class DataCustodianAuthorizationTest {
 		mockMvc.perform(post("/custodian/home/client-token").with(csrf()).with(user(CUSTOMER).roles("USER")))
 				.andExpect(status().isForbidden());
 		assertThat(tokenRequests).isEmpty();
+	}
+
+	private String homePage(MockHttpSession session) throws Exception {
+		return mockMvc.perform(get("/").session(session)).andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
 	}
 
 	/** Starts the monthly authorization in this session and returns the state the TP sent to the AS. */

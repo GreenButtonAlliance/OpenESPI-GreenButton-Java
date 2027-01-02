@@ -20,7 +20,10 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -30,24 +33,25 @@ import java.util.stream.Stream;
  *
  * <p>It looks at every column that {@link FieldEncryptionConverter} encrypts; an application that stores nothing in one
  * has nothing to check there. One readable value is enough to start, so a damaged value does not stop the application
- * while another is readable. A few values are tried first, and the rest only when none of those is readable. When the
- * only stored values are damaged, the key cannot be told from a wrong one, and the application does not start.</p>
+ * while another is readable. A few values are tried first, and all of them only when none of those is readable. When
+ * the only stored values are damaged, the key cannot be told from a wrong one, and the application does not start.</p>
  *
- * <p>Runs once every bean exists, so after Flyway, and before the web server accepts requests. The message names the
- * setting, never a value.</p>
+ * <p>The message says, for each column, how many values are stored and how many look encrypted, and the likely cause.
+ * It holds column names and counts, never a value or the key.</p>
+ *
+ * <p>Runs once every bean exists, so after Flyway, and before the web server accepts requests.</p>
  */
 @Component
 public class StoredSecretsCheck implements SmartInitializingSingleton {
 
 	private static final int FIRST_SAMPLES_PER_COLUMN = 5;
 
-	// Plain SQL: read through JPA, the first undecryptable value would fail the query
-	private static final List<String> STORED_SECRETS = List.of(
-			"SELECT client_secret FROM application_information WHERE client_secret <> ''",
-			"SELECT registration_access_token FROM application_information WHERE registration_access_token <> ''",
-			"SELECT access_token FROM authorizations WHERE access_token <> ''",
-			"SELECT refresh_token FROM authorizations WHERE refresh_token <> ''",
-			"SELECT code FROM authorizations WHERE code <> ''");
+	private static final List<Column> ENCRYPTED_COLUMNS = List.of(
+			new Column("application_information", "client_secret"),
+			new Column("application_information", "registration_access_token"),
+			new Column("authorizations", "access_token"),
+			new Column("authorizations", "refresh_token"),
+			new Column("authorizations", "code"));
 
 	private final JdbcClient jdbcClient;
 	private final FieldEncryptionConverter converter;
@@ -59,25 +63,74 @@ public class StoredSecretsCheck implements SmartInitializingSingleton {
 
 	@Override
 	public void afterSingletonsInstantiated() {
-		List<String> samples = STORED_SECRETS.stream().flatMap(this::firstSamples).toList();
-		if (samples.isEmpty() || samples.stream().anyMatch(converter::canDecrypt)
-				|| STORED_SECRETS.stream().anyMatch(this::holdsAReadableValue)) {
+		List<String> samples = ENCRYPTED_COLUMNS.stream().flatMap(this::firstSamples).toList();
+		if (samples.isEmpty() || samples.stream().anyMatch(converter::canDecrypt)) {
 			return;
 		}
-		throw new IllegalStateException(FieldEncryptionKey.PROPERTY + " decrypts none of the secrets stored in the"
-				+ " database: it is not the key they were encrypted with (set " + FieldEncryptionKey.ENV_VAR
-				+ " to that key), or the stored values are damaged or were stored as readable text (see \"Field"
-				+ " encryption key\" in README.md)");
-	}
-
-	private Stream<String> firstSamples(String sql) {
-		return jdbcClient.sql(sql).withMaxRows(FIRST_SAMPLES_PER_COLUMN).query(String.class).list().stream();
-	}
-
-	private boolean holdsAReadableValue(String sql) {
-		// Holds a connection until closed; stops at the first readable value
-		try (Stream<String> stored = jdbcClient.sql(sql).query(String.class).stream()) {
-			return stored.anyMatch(converter::canDecrypt);
+		List<Tally> tallies = new ArrayList<>();
+		for (Column column : ENCRYPTED_COLUMNS) {
+			Tally tally = tally(column);
+			if (tally.readable()) {
+				return;
+			}
+			if (tally.stored() > 0) {
+				tallies.add(tally);
+			}
 		}
+		throw new IllegalStateException(refusal(tallies));
+	}
+
+	private Stream<String> firstSamples(Column column) {
+		return jdbcClient.sql(column.select()).withMaxRows(FIRST_SAMPLES_PER_COLUMN).query(String.class).list().stream();
+	}
+
+	/** Counts the column's values up to the first readable one. */
+	private Tally tally(Column column) {
+		int stored = 0;
+		int looksEncrypted = 0;
+		// Holds a connection until closed
+		try (Stream<String> values = jdbcClient.sql(column.select()).query(String.class).stream()) {
+			for (Iterator<String> it = values.iterator(); it.hasNext();) {
+				String value = it.next();
+				if (converter.canDecrypt(value)) {
+					return new Tally(column, stored, looksEncrypted, true);
+				}
+				stored++;
+				if (FieldEncryptionConverter.looksEncrypted(value)) {
+					looksEncrypted++;
+				}
+			}
+		}
+		return new Tally(column, stored, looksEncrypted, false);
+	}
+
+	private static String refusal(List<Tally> tallies) {
+		return FieldEncryptionKey.PROPERTY + " decrypts none of the secrets stored in the database:\n"
+				+ tallies.stream().map(tally -> "  " + tally.column().table() + "." + tally.column().name() + ": "
+						+ tally.stored() + " stored, 0 readable, " + tally.looksEncrypted() + " look encrypted\n")
+						.collect(Collectors.joining())
+				+ "Likely cause: " + likelyCause(tallies) + "\nSee \"Field encryption key\" in README.md.";
+	}
+
+	private static String likelyCause(List<Tally> tallies) {
+		if (tallies.stream().allMatch(tally -> tally.looksEncrypted() == tally.stored())) {
+			return "another key. Set " + FieldEncryptionKey.ENV_VAR + " to the key these values were encrypted with."
+					+ " If there are only a few, they may be damaged instead.";
+		}
+		if (tallies.stream().allMatch(tally -> tally.looksEncrypted() == 0)) {
+			return "the values were stored as readable text or are damaged.";
+		}
+		return "damaged or only partly encrypted data, or another key.";
+	}
+
+	private record Column(String table, String name) {
+
+		/** Plain SQL: read through JPA, the first undecryptable value would fail the query. */
+		String select() {
+			return "SELECT " + name + " FROM " + table + " WHERE " + name + " <> ''";
+		}
+	}
+
+	private record Tally(Column column, int stored, int looksEncrypted, boolean readable) {
 	}
 }

@@ -101,11 +101,45 @@ class StoredSecretsCheckTest extends BaseRepositoryTest {
 		assertThatCode(() -> check(key)).doesNotThrowAnyException();
 		assertThatIllegalStateException()
 				.isThrownBy(() -> check(OTHER_KEY))
-				.withMessageContaining("espi.field.encryption.key")
-				.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
-				.withMessageContaining("damaged")
-				.withMessageNotContaining(stored)
-				.withMessageNotContaining(OTHER_KEY);
+				.withMessage("espi.field.encryption.key decrypts none of the secrets stored in the database:\n"
+						+ "  " + table + "." + column + ": 1 stored, 0 readable, 1 look encrypted\n"
+						+ "Likely cause: another key. Set ESPI_FIELD_ENCRYPTION_KEY to the key these values were"
+						+ " encrypted with. If there are only a few, they may be damaged instead.\n"
+						+ "See \"Field encryption key\" in README.md.");
+	}
+
+	@Test
+	@DisplayName("values stored as readable text are counted as such, and the message holds none of them")
+	void readableTextIsNamedAsTheCause() {
+		saveAuthorizations(ROWS);
+		// The second is valid Base64, but too short to be an encrypted value
+		jdbcClient.sql("UPDATE authorizations SET access_token = 'a-readable-token', refresh_token = 'c2hvcnQ='").update();
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> check(key))
+				.withMessageContaining("  authorizations.access_token: " + ROWS + " stored, 0 readable, 0 look encrypted\n"
+						+ "  authorizations.refresh_token: " + ROWS + " stored, 0 readable, 0 look encrypted\n"
+						+ "Likely cause: the values were stored as readable text or are damaged.")
+				.withMessageNotContaining("application_information")
+				.withMessageNotContaining("a-readable-token")
+				.withMessageNotContaining("c2hvcnQ=");
+	}
+
+	@Test
+	@DisplayName("encrypted values beside readable text are named as damaged or partly converted data")
+	void aMixtureIsNamedAsTheCause() {
+		saveAuthorizations(ROWS);
+		String stored = converter(OTHER_KEY).convertToDatabaseColumn("a-stored-token");
+		jdbcClient.sql("UPDATE authorizations SET access_token = ?, refresh_token = 'a-readable-token'")
+				.param(stored).update();
+
+		assertThatIllegalStateException()
+				.isThrownBy(() -> check(key))
+				.withMessageContaining("  authorizations.access_token: " + ROWS + " stored, 0 readable, " + ROWS
+						+ " look encrypted\n"
+						+ "  authorizations.refresh_token: " + ROWS + " stored, 0 readable, 0 look encrypted\n"
+						+ "Likely cause: damaged or only partly encrypted data, or another key.")
+				.withMessageNotContaining(stored);
 	}
 
 	@Test

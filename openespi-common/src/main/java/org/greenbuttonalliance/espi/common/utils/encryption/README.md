@@ -100,7 +100,8 @@ SELECT client_secret FROM application_information WHERE id = 1;
 - At startup the Data Custodian and the Third Party try the key on the stored values of every encrypted column
   (`StoredSecretsCheck`) and do not start when there are some and the key reads none of them. One readable value is
   enough to start. Add a newly encrypted column to that class.
-- What to do then is in the root README, "Field encryption key".
+- The message counts, for each column, the stored values and those that look encrypted, and names the likely cause. What
+  to do then is in the root README, "Field encryption key".
 
 ### Key Rotation
 The converter holds one key, so there is no rotation in the code. Values stored under another key fail to decrypt

@@ -268,22 +268,35 @@ backup does not hand out working tokens. The tokens themselves stay opaque and a
 secrets store: values stored under a lost or changed key cannot be read back, and neither application starts with a
 key that reads none of its stored secrets.
 
-**If an application refuses to start because the key decrypts none of the stored secrets**, first set the key they were
-encrypted with. If that key is lost, or the stored values are damaged:
+**If an application refuses to start because the key decrypts none of the stored secrets**, its log says for each
+column how many values are stored and how many look encrypted (never a value):
 
-- **Third Party:** stop it, back up its database and clear the tokens it can no longer read. Customers then authorize
-  it again, and its administrator gets a new client access token.
+| The log says | Likely cause | What to do |
+|---|---|---|
+| All look encrypted | Another key; with only one or two values, perhaps damage | Set the key they were encrypted with |
+| None look encrypted | Stored as readable text, as in a Third Party database from before #453, or damaged | Recover as below |
+| Some look encrypted | Damaged or only partly encrypted data, or another key | Try the former key, then recover as below |
+
+It is a hint, not proof: readable text made only of letters and digits can look encrypted too. To recover when the key is
+lost, or the stored values are damaged or readable:
+
+- **Third Party:** stop it, back up its database and clear the tokens it cannot read. Each customer's page then offers
+  "Authorize again", and the administrator gets a new client access token.
 
   ```sql
   -- Third Party database only. Every customer has to authorize again.
-  UPDATE authorizations SET access_token = NULL, refresh_token = NULL, code = NULL;
+  UPDATE authorizations
+     SET status = 'REVOKED', access_token = NULL, refresh_token = NULL, code = NULL
+   WHERE COALESCE(access_token, refresh_token, code) IS NOT NULL;
   ```
 
   When only one customer's token is damaged, the Third Party starts, but that customer's pages fail. Clear only theirs:
 
   ```sql
-  UPDATE authorizations SET access_token = NULL, refresh_token = NULL, code = NULL
-   WHERE retail_customer_id = (SELECT id FROM retail_customers WHERE username = '{username}');
+  UPDATE authorizations
+     SET status = 'REVOKED', access_token = NULL, refresh_token = NULL, code = NULL
+   WHERE COALESCE(access_token, refresh_token, code) IS NOT NULL
+     AND retail_customer_id = (SELECT id FROM retail_customers WHERE username = '{username}');
   ```
 
 - **Data Custodian:** do not run these statements there. It keeps the only readable copy of each Third Party's client
