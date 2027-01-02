@@ -71,32 +71,37 @@ SELECT client_secret FROM application_information WHERE id = 1;
 ```
 
 **Migration Steps:**
-1. Deploy application with encryption enabled
-2. Run data migration script to encrypt existing plaintext values
+1. Encrypt the existing plaintext values outside the application: a plaintext value cannot be read (#455). In a
+   development database, drop and recreate the database instead.
+2. Deploy the application with the key
 3. Verify all sensitive data is properly encrypted
 4. Test decryption by reading entities through JPA
 
 ## Error Handling
 
-### Missing Key
-- With no key set, the converter stores and reads every value as plaintext and logs a warning each time. The Third
-  Party relies on this: it has no key by design (#453).
-- The Data Custodian does not start without a valid key: `ApplicationInformationSettings` refuses a missing key, a
-  key that is not canonical Base64 of 32 bytes, and, outside the dev profiles, the published dev key.
-
-### Unusable Key
-- A key that is set but is not Base64 of 32 bytes makes a write throw an `IllegalStateException` that names
-  `espi.field.encryption.key` and `ESPI_FIELD_ENCRYPTION_KEY`, so nothing is stored in plaintext. A read logs a
-  warning and returns the stored value as it is.
+### Missing or Malformed Key
+- The Data Custodian (`ApplicationInformationSettings`) and the Third Party (`ConfiguredSecretsCheck`, #453) do not
+  start without a valid key: each refuses a missing key, a key that is not canonical Base64 of 32 bytes, and, outside
+  the dev profiles, a dev key published in this repository. Each application has a key of its own; they are never
+  shared.
+- The converter itself also refuses: a write or a read throws an `IllegalStateException` that names
+  `espi.field.encryption.key` and `ESPI_FIELD_ENCRYPTION_KEY`, so nothing is stored in plaintext and no stored value
+  is returned. `FieldEncryptionKey` holds the rule for the key's form.
 
 ### Encryption Failure
 - Throws an `IllegalStateException` with a fixed message. Neither the plaintext nor the cause is carried, and the log
   line holds the exception's class name only.
 
 ### Decryption Failure
-- Logs an error with the exception's message and returns the stored value as it is, without throwing. A value
-  stored before encryption was enabled is read this way, so it keeps working; a wrong key or damaged data is read
-  this way too, and shows as ciphertext in the entity. Check the log for it.
+- A stored value that the key cannot decrypt makes the read fail (#455): an `IllegalStateException`
+  with a fixed message, without the stored value or the cause; the log line holds the exception's class name only.
+  The causes are another key, damaged data, or a value stored as plaintext. The stored text is never returned.
+- The whole entity cannot be read then, and neither can a list that holds it.
+- At startup the Data Custodian and the Third Party try the key on the stored values of every encrypted column
+  (`StoredSecretsCheck`) and do not start when there are some and the key reads none of them. One readable value is
+  enough to start. Add a newly encrypted column to that class.
+- The message counts, for each column, the stored values and those that look encrypted, and names the likely cause. What
+  to do then is in the root README, "Field encryption key".
 
 ### Key Rotation
 The converter holds one key, so there is no rotation in the code. Values stored under another key fail to decrypt
@@ -106,13 +111,8 @@ The converter holds one key, so there is no rotation in the code. Values stored 
 
 Watch the application log for these lines from `FieldEncryptionConverter`:
 - `Field encryption initialized with AES-256-GCM` (INFO): the key is in use.
-- `ESPI_FIELD_ENCRYPTION_KEY environment variable not set. Field encryption disabled.` (ERROR): no key.
-- `Invalid encryption key length: ...` or `Failed to initialize encryption key: it is not valid Base64` (ERROR): an
-  unusable key.
-- `Encryption key not available. Storing field value in plaintext (SECURITY RISK)` and
-  `Encryption key not available. Reading field value as plaintext` (WARN): no key, on each use.
 - `A field could not be encrypted (<exception class>)` (ERROR): the write failed.
-- `Failed to decrypt field: ...` (ERROR): a stored value was returned as it is.
+- `A stored field could not be decrypted (<exception class>)` (ERROR): the read failed.
 
 ## Performance Impact
 

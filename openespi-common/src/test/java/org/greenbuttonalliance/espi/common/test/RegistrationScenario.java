@@ -143,10 +143,8 @@ public final class RegistrationScenario {
 	}
 
 	/**
-	 * Encryption at rest (#251): with {@code espi.field.encryption.key} set (the container profiles), the stored
-	 * {@code client_secret}, {@code registration_access_token} and {@code access_token} are neither the plaintext nor
-	 * contain it, and the entities read back equal. Run only where the profile has the key: the H2 repository tests
-	 * have none.
+	 * Encryption at rest (#251): the stored {@code client_secret}, {@code registration_access_token} and
+	 * {@code access_token} are neither the plaintext nor contain it, and the entities read back equal.
 	 */
 	public static void verifyEncryptedAtRest(ApplicationInformationRepository applications,
 											 AuthorizationRepository authorizations, TestEntityManager entityManager) {

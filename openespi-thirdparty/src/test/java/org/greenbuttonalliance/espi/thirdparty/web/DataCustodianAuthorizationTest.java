@@ -25,6 +25,7 @@ import org.greenbuttonalliance.espi.common.domain.usage.RetailCustomerEntity;
 import org.greenbuttonalliance.espi.thirdparty.TestAccounts;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
+import org.greenbuttonalliance.espi.common.utils.encryption.StoredSecretsCheck;
 import org.greenbuttonalliance.espi.thirdparty.oauth.DataCustodianRegistrations;
 import org.greenbuttonalliance.espi.thirdparty.oauth.EspiAuthorizationOAuth2AuthorizedClientService;
 import org.junit.jupiter.api.AfterAll;
@@ -33,9 +34,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -58,12 +62,15 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -168,6 +175,13 @@ class DataCustodianAuthorizationTest {
 
 	@Autowired
 	private ClientRegistrationRepository clientRegistrationRepository;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	/** The application's own bean, which Spring calls at startup. */
+	@Autowired
+	private StoredSecretsCheck storedSecretsCheck;
 
 	@BeforeEach
 	void createAccounts() {
@@ -289,6 +303,71 @@ class DataCustodianAuthorizationTest {
 				.contains("The Data Custodian authorized this Third Party", "Your authorizations",
 						"Data Custodian (Monthly)", RESOURCE_URI, AUTHORIZATION_URI, CUSTOMER_RESOURCE_URI)
 				.doesNotContain("customer-token-1234", "customer-refresh");
+	}
+
+	@Test
+	@DisplayName("the customer's tokens and the client access token are stored encrypted and read back equal (#453)")
+	void tokens_are_encrypted_at_rest() throws Exception {
+		MockHttpSession session = signedInSession(CUSTOMER, RetailCustomerEntity.ROLE_USER);
+		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
+						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
+				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
+		mockMvc.perform(post("/custodian/home/client-token").with(csrf())
+						.session(signedInSession(ADMIN, RetailCustomerEntity.ROLE_CUSTODIAN)))
+				.andExpect(redirectedUrl("/custodian/home?client_token"));
+
+		String select = "SELECT access_token, refresh_token FROM authorizations WHERE client_registration_id = ?";
+		assertThat(jdbcTemplate.queryForMap(select, DataCustodianRegistrations.MONTHLY).values())
+				.hasSize(2).doesNotContainNull()
+				.allSatisfy(stored -> assertThat(stored.toString()).isNotBlank().doesNotContain("customer"));
+		assertThat(jdbcTemplate.queryForMap(select, DataCustodianRegistrations.CLIENT_ACCESS).get("access_token"))
+				.asString().isNotBlank().doesNotContain("cc-token");
+
+		assertThat(authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(
+						DataCustodianRegistrations.MONTHLY, CUSTOMER))
+				.returns("customer-token-1234", client -> client.getAccessToken().getTokenValue())
+				.returns("customer-refresh", client -> client.getRefreshToken().getTokenValue());
+	}
+
+	/** The two recovery statements of the root README ("Field encryption key"): every token, and one customer's. */
+	private static final String CLEAR_ALL = "UPDATE authorizations"
+			+ " SET status = 'REVOKED', access_token = NULL, refresh_token = NULL, code = NULL"
+			+ " WHERE COALESCE(access_token, refresh_token, code) IS NOT NULL";
+	private static final String CLEAR_ONE_CUSTOMER = CLEAR_ALL
+			+ " AND retail_customer_id = (SELECT id FROM retail_customers WHERE username = '" + CUSTOMER + "')";
+
+	@ParameterizedTest
+	@ValueSource(strings = {CLEAR_ALL, CLEAR_ONE_CUSTOMER})
+	@DisplayName("tokens stored under another key stop the startup; cleared as the README says, the customer is asked to authorize again (#453)")
+	void tokens_of_another_key_are_refused_at_startup_and_can_be_cleared(String recovery) throws Exception {
+		MockHttpSession session = signedInSession(CUSTOMER, RetailCustomerEntity.ROLE_USER);
+		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
+						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
+				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
+		assertThatCode(storedSecretsCheck::afterSingletonsInstantiated).doesNotThrowAnyException();
+
+		// What a database encrypted under another key holds for this one: Base64 it cannot decrypt
+		String unreadable = Base64.getEncoder().encodeToString(new byte[60]);
+		jdbcTemplate.update("UPDATE authorizations SET access_token = ?, refresh_token = ?", unreadable, unreadable);
+		try {
+			assertThatIllegalStateException().isThrownBy(storedSecretsCheck::afterSingletonsInstantiated)
+					.withMessageContaining("ESPI_FIELD_ENCRYPTION_KEY")
+					.withMessageNotContaining(unreadable);
+		}
+		finally {
+			jdbcTemplate.update(recovery);
+		}
+		assertThatCode(storedSecretsCheck::afterSingletonsInstantiated).doesNotThrowAnyException();
+
+		assertThat(homePage(session)).contains("Authorize again").doesNotContain("View data");
+		mockMvc.perform(get(TP_BASE + CALLBACK).queryParam("code", "the-code")
+						.queryParam("state", startAuthorization(session)).contextPath("/ThirdParty").session(session))
+				.andExpect(redirectedUrl(TP_BASE + CALLBACK));
+		assertThat(homePage(session)).contains("View data").doesNotContain("Authorize again");
+		assertThat(authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(
+						DataCustodianRegistrations.MONTHLY, CUSTOMER))
+				.returns("customer-token-1234", client -> client.getAccessToken().getTokenValue())
+				.returns("customer-refresh", client -> client.getRefreshToken().getTokenValue());
 	}
 
 	@Test
@@ -426,6 +505,11 @@ class DataCustodianAuthorizationTest {
 		mockMvc.perform(post("/custodian/home/client-token").with(csrf()).with(user(CUSTOMER).roles("USER")))
 				.andExpect(status().isForbidden());
 		assertThat(tokenRequests).isEmpty();
+	}
+
+	private String homePage(MockHttpSession session) throws Exception {
+		return mockMvc.perform(get("/").session(session)).andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
 	}
 
 	/** Starts the monthly authorization in this session and returns the state the TP sent to the AS. */

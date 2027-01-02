@@ -42,6 +42,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -104,6 +105,9 @@ class NotificationControllerTest {
 
 	@Autowired
 	private ApplicationInformationRepository applications;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	@MockitoBean
 	private SubscriptionFetchService fetchService;
@@ -194,6 +198,16 @@ class NotificationControllerTest {
 		assertThat(savedBatchList()).containsExactly(REGISTRATION, AUTHORIZATION, SUBSCRIPTION, RETAIL_CUSTOMER, BULK,
 				BULK_CUSTOMER, BULK_AUTHORIZATION);
 		verifyNoInteractions(fetchService, subscriptionClient);
+	}
+
+	@Test
+	@DisplayName("a stored token that cannot be decrypted loses nobody's notification: the tokens are not read (#453)")
+	void anUnreadableTokenLosesNoNotification() throws Exception {
+		jdbcTemplate.update("UPDATE authorizations SET access_token = 'damaged' WHERE id = ?", BULK_AUTH.toString());
+
+		notify(batchList(SUBSCRIPTION, BULK, RETAIL_CUSTOMER)).andExpect(status().isOk());
+
+		assertThat(savedBatchList()).containsExactly(SUBSCRIPTION, BULK, RETAIL_CUSTOMER);
 	}
 
 	@Test

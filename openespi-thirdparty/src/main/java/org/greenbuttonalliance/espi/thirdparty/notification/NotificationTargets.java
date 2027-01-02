@@ -22,6 +22,7 @@ import org.greenbuttonalliance.espi.common.domain.common.enums.GrantType;
 import org.greenbuttonalliance.espi.common.domain.usage.AuthorizationEntity;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
+import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationUris;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -78,7 +79,7 @@ public class NotificationTargets {
 		List<String> all = new ArrayList<>(uris);
 		for (int from = 0; from < all.size(); from += QUERY_BATCH) {
 			List<String> batch = all.subList(from, Math.min(all.size(), from + QUERY_BATCH));
-			for (AuthorizationEntity authorization : authorizations.findAllByStatusAndAnyUriIn(
+			for (AuthorizationUris authorization : authorizations.findUrisByStatusAndAnyUriIn(
 					AuthorizationEntity.STATUS_ACTIVE, batch)) {
 				for (NotificationTarget target : targets(authorization)) {
 					found.putIfAbsent(target.uri(), target);
@@ -112,23 +113,23 @@ public class NotificationTargets {
 	}
 
 	/** Every stored URI of the Authorization, each as the target it is. */
-	private static List<NotificationTarget> targets(AuthorizationEntity authorization) {
+	private static List<NotificationTarget> targets(AuthorizationUris authorization) {
 		List<NotificationTarget> targets = new ArrayList<>();
-		if (authorization.getAuthorizationURI() != null) {
-			targets.add(new NotificationTarget.AuthorizationResource(authorization.getAuthorizationURI(), authorization.getId()));
+		if (authorization.authorizationURI() != null) {
+			targets.add(new NotificationTarget.AuthorizationResource(authorization.authorizationURI(), authorization.id()));
 		}
-		if (authorization.getGrantType() == GrantType.CLIENT_CREDENTIALS) {
-			for (String uri : new String[]{authorization.getResourceURI(), authorization.getCustomerResourceURI()}) {
+		if (authorization.grantType() == GrantType.CLIENT_CREDENTIALS) {
+			for (String uri : new String[]{authorization.resourceURI(), authorization.customerResourceURI()}) {
 				if (uri != null) {
-					targets.add(new NotificationTarget.Bulk(uri, authorization.getId()));
+					targets.add(new NotificationTarget.Bulk(uri, authorization.id()));
 				}
 			}
-		} else if (authorization.getGrantType() == GrantType.AUTHORIZATION_CODE) {
-			if (authorization.getResourceURI() != null) {
-				targets.add(new NotificationTarget.CustomerSubscription(authorization.getResourceURI(), authorization.getId()));
+		} else if (authorization.grantType() == GrantType.AUTHORIZATION_CODE) {
+			if (authorization.resourceURI() != null) {
+				targets.add(new NotificationTarget.CustomerSubscription(authorization.resourceURI(), authorization.id()));
 			}
-			if (authorization.getCustomerResourceURI() != null) {
-				targets.add(new NotificationTarget.CustomerResource(authorization.getCustomerResourceURI(), authorization.getId()));
+			if (authorization.customerResourceURI() != null) {
+				targets.add(new NotificationTarget.CustomerResource(authorization.customerResourceURI(), authorization.id()));
 			}
 		}
 		return targets;

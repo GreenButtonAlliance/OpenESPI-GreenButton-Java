@@ -63,6 +63,11 @@ espi:
   ids:
     custodian-domain: thirdparty.dev.invalid
     name-secret: dev-only-espi-ids-name-secret-not-for-deployment
+  # Committed dev key (#453, GHSA-4h4v-hh24-64hj): encrypts the tokens the Third Party stores. No default in
+  # application.yml, and outside the dev profiles the Third Party refuses it.
+  field:
+    encryption:
+      key: ${ESPI_FIELD_ENCRYPTION_KEY:gZm4/a+JnrekqV7aFYZAuQdjybeJ1AOcECNOsnmC968=}
   thirdparty:
     base-url: http://localhost:8082/ThirdParty
   datacustodian:
