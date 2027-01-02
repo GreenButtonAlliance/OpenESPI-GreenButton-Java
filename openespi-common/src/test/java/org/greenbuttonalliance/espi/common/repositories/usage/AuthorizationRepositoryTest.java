@@ -338,43 +338,21 @@ class AuthorizationRepositoryTest extends BaseRepositoryTest {
         }
 
         @Test
-        @DisplayName("Should find authorization by access token")
-        void shouldFindAuthorizationByAccessToken() {
-            // Arrange
+        @DisplayName("Stored tokens read back equal but cannot be searched for: each is encrypted with its own IV (#453; lookups go in #458)")
+        void shouldNotFindAnAuthorizationByItsEncryptedTokens() {
             AuthorizationEntity auth = createValidAuthorization();
             String accessToken = "unique-access-token-" + faker.internet().uuid();
-            auth.setAccessToken(accessToken);
-            auth.setDescription("Authorization with Specific Access Token");
-            authorizationRepository.save(auth);
-            flushAndClear();
-
-            // Act
-            Optional<AuthorizationEntity> result = authorizationRepository.findByAccessToken(accessToken);
-
-            // Assert
-            assertThat(result).isPresent();
-            assertThat(result.get().getAccessToken()).isEqualTo(accessToken);
-            assertThat(result.get().getDescription()).isEqualTo("Authorization with Specific Access Token");
-        }
-
-        @Test
-        @DisplayName("Should find authorization by refresh token")
-        void shouldFindAuthorizationByRefreshToken() {
-            // Arrange
-            AuthorizationEntity auth = createValidAuthorization();
             String refreshToken = "unique-refresh-token-" + faker.internet().uuid();
+            auth.setAccessToken(accessToken);
             auth.setRefreshToken(refreshToken);
-            auth.setDescription("Authorization with Specific Refresh Token");
             authorizationRepository.save(auth);
             flushAndClear();
 
-            // Act
-            Optional<AuthorizationEntity> result = authorizationRepository.findByRefreshToken(refreshToken);
-
-            // Assert
-            assertThat(result).isPresent();
-            assertThat(result.get().getRefreshToken()).isEqualTo(refreshToken);
-            assertThat(result.get().getDescription()).isEqualTo("Authorization with Specific Refresh Token");
+            assertThat(authorizationRepository.findById(auth.getId())).hasValueSatisfying(stored -> assertThat(stored)
+                    .returns(accessToken, AuthorizationEntity::getAccessToken)
+                    .returns(refreshToken, AuthorizationEntity::getRefreshToken));
+            assertThat(authorizationRepository.findByAccessToken(accessToken)).isEmpty();
+            assertThat(authorizationRepository.findByRefreshToken(refreshToken)).isEmpty();
         }
 
         @Test
