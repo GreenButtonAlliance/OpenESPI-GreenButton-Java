@@ -91,9 +91,9 @@ import java.util.UUID;
  * {@code *_id} claims were non-standard and were removed in #160.
  *
  * <h2>Failure handling</h2>
- * Any {@link DataCustodianBackchannelException} is rethrown as an {@link OAuth2AuthenticationException}
- * with error code {@code server_error}. Spring AS's token endpoint converts that into a standard
- * OAuth2 error response, so the TP receives a clean failure and no token is issued.
+ * Any {@link DataCustodianBackchannelException}, and any other exception of a back-channel call (#439), is rethrown as
+ * an {@link OAuth2AuthenticationException} with error code {@code server_error}. Spring AS's token endpoint converts
+ * that into a standard OAuth2 error response, so the TP receives a clean failure and no token is issued.
  *
  * <h2>No half-issued customer grants (#415)</h2>
  * The DC stores the customer grant this customizer provisions as PENDING, never live: after this call the token can
@@ -129,6 +129,10 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 
 	/** One fixed {@code invalid_grant} description for every refused refresh: no hint which check failed. */
 	private static final String REFRESH_REFUSED = "The authorization has ended or was revoked";
+
+	private static final String NOT_PROVISIONED = "Subscription provisioning failed at the Data Custodian";
+
+	private static final String CLIENT_NOT_PROVISIONED = "Client access token provisioning failed at the Data Custodian";
 
 	private static final String REFRESH_NOT_RECORDED = "The Data Custodian could not record the refreshed access token";
 
@@ -223,8 +227,9 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 					clientId, correlationId, e.getMessage());
 			log.error("DC back-channel failed at token mint for client={}", clientId);
 			throw new OAuth2AuthenticationException(
-					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
-							"Subscription provisioning failed at the Data Custodian", null), e);
+					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, NOT_PROVISIONED, null), e);
+		} catch (RuntimeException e) {
+			throw unexpectedFailure("subscriptions", NOT_PROVISIONED, clientId, e);
 		}
 
 		if (grantsCustomerResources(grantedScope) && isBlank(response.customerResourceUri())) {
@@ -249,9 +254,9 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 	 * before any claim is written: no term &rarr; {@code invalid_grant}; the term ended at or before now &rarr;
 	 * {@code invalid_grant}; then {@code exp} is capped at the term end and the DC is told the new expiry
 	 * ({@code token-refreshed}); the DC's own {@code 404} (it no longer has the grant) &rarr; {@code invalid_grant},
-	 * and the AS authorization is removed (#429); any other DC failure &rarr; {@code server_error}, the authorization
-	 * kept. Only then are the URI claims copied. A refresh with no customer grant context only copies the claims,
-	 * capped when it has a term.</p>
+	 * and the AS authorization is removed (#429); any other failure of the call, the client's own exception or not
+	 * (#439) &rarr; {@code server_error}, the authorization kept. Only then are the URI claims copied. A refresh with no
+	 * customer grant context only copies the claims, capped when it has a term.</p>
 	 */
 	private void customizeRefresh(OAuth2TokenClaimsContext context, OAuth2Authorization authorization) {
 		String grantedScope = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE);
@@ -296,8 +301,24 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 			log.error("DC back-channel failed at refresh for client={}", clientId);
 			throw new OAuth2AuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, REFRESH_NOT_RECORDED, null), e);
+		} catch (RuntimeException e) {
+			throw unexpectedFailure("token-refreshed", REFRESH_NOT_RECORDED, clientId, e);
 		}
 		copyClaimsFromPreviousAccessToken(context, authorization);
+	}
+
+	/**
+	 * #439: a back-channel call failed with an exception the client did not wrap. The same {@code server_error} as the
+	 * client's own exception, never a bare 500. The failure's message can quote the request (a correlation id or a grant
+	 * key), so above DEBUG only its class is logged.
+	 */
+	private static OAuth2AuthenticationException unexpectedFailure(String call, String description, String clientId,
+			RuntimeException failure) {
+		log.debug("Unexpected DC back-channel {} failure detail for client={}", call, clientId, failure);
+		log.warn("Token request refused: unexpected DC back-channel {} failure ({}), client={}", call,
+				failure.getClass().getSimpleName(), clientId);
+		return new OAuth2AuthenticationException(
+				new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, description, null), failure);
 	}
 
 	/**
@@ -365,8 +386,9 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 			log.error("DC back-channel failed at client access token mint for client={}, scope={}", clientId, scope);
 			log.debug("DC back-channel failure detail for client={}: {}", clientId, e.getMessage());
 			throw new OAuth2AuthenticationException(
-					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR,
-							"Client access token provisioning failed at the Data Custodian", null), e);
+					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, CLIENT_NOT_PROVISIONED, null), e);
+		} catch (RuntimeException e) {
+			throw unexpectedFailure("client-authorizations", CLIENT_NOT_PROVISIONED, clientId, e);
 		}
 
 		boolean energyBulk = EspiGrantScopePolicy.energyBulk(scope);

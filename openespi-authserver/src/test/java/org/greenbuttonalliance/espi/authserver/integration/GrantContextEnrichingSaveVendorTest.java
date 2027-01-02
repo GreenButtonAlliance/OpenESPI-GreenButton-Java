@@ -49,13 +49,20 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -63,7 +70,8 @@ import static org.mockito.Mockito.verify;
  * locks its {@code oauth2_authorization} row ({@code SELECT ... FOR UPDATE}) on MySQL and PostgreSQL, in a
  * {@code DataSourceTransactionManager} transaction on the delegate's {@code DataSource}: a row that is there is saved
  * as before, a row deleted first is never inserted again, queues {@code exchange_refused} inside the transaction and
- * refuses the exchange with {@code invalid_grant}. H2 is covered by {@code GrantRevocationFlowIntegrationTest}.
+ * refuses the exchange with {@code invalid_grant}. #440: of two exchanges of one code saved at once, one is refused and
+ * the grant ends. H2 is covered by {@code GrantRevocationFlowIntegrationTest}.
  */
 @Tag("testcontainers-it")
 @DisplayName("GrantContextEnrichingAuthorizationService locked save (#429) vendor portability")
@@ -159,6 +167,71 @@ class GrantContextEnrichingSaveVendorTest {
 		assertThat(delegate.findById(removed.getId())).isNull();
 		verify(revocations).revoke(removedCorrelationId, GrantRevocationReason.EXCHANGE_REFUSED);
 		assertThat(transactionAtRevoke).containsExactly(true);
+
+		// #440: one code redeemed by two servers at once, sharing only this database: one save wins, the other waits
+		// for its lock, sees the used code, is refused and ends the grant, so neither's tokens stay
+		String twiceCorrelationId = "corr-440-" + vendor;
+		OAuth2Authorization twice = codeIssued(client, twiceCorrelationId);
+		service.save(twice);
+		assertThat(saveAtOnce(service, request, exchanged(twice), exchanged(twice)))
+				.containsExactlyInAnyOrder("saved", "invalid_grant");
+		assertThat(delegate.findById(twice.getId())).isNull();
+		verify(revocations).revoke(twiceCorrelationId, GrantRevocationReason.EXCHANGE_REFUSED);
+
+		// PR #473: one rotating refresh token used on two servers at once: one save wins and keeps its tokens, the
+		// other sees that the token it presented was replaced and is refused; nothing is revoked
+		OAuth2Authorization rotating = codeIssued(client, "corr-473-" + vendor);
+		service.save(rotating);
+		OAuth2Authorization exchanged = exchanged(rotating);
+		service.save(exchanged);
+		request.setParameter("grant_type", "refresh_token");
+		request.setParameter("refresh_token", exchanged.getRefreshToken().getToken().getTokenValue());
+		assertThat(saveAtOnce(service, request, refreshed(exchanged, "a"), refreshed(exchanged, "b")))
+				.containsExactlyInAnyOrder("saved", "invalid_grant");
+		assertThat(delegate.findById(rotating.getId()).getRefreshToken())
+				.satisfies(stored -> assertThat(stored.isInvalidated()).isFalse())
+				.satisfies(stored -> assertThat(stored.getToken().getTokenValue()).isIn("rotated-a", "rotated-b"));
+		verify(revocations, never()).revoke(eq("corr-473-" + vendor), any());
+	}
+
+	/** A rotating client's refresh: a new access token and a new refresh token. */
+	private static OAuth2Authorization refreshed(OAuth2Authorization authorization, String server) {
+		Instant now = Instant.now();
+		return OAuth2Authorization.from(authorization)
+				.token(new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "refreshed-" + server, now,
+						now.plusSeconds(3600)))
+				.token(new OAuth2RefreshToken("rotated-" + server, now, now.plusSeconds(86_400)))
+				.build();
+	}
+
+	/** Saves each on its own thread, started together; "saved" or the OAuth2 error code of each. */
+	private static List<String> saveAtOnce(GrantContextEnrichingAuthorizationService service,
+			MockHttpServletRequest request, OAuth2Authorization... authorizations) {
+		CyclicBarrier start = new CyclicBarrier(authorizations.length);
+		try (ExecutorService servers = Executors.newFixedThreadPool(authorizations.length)) {
+			List<Future<String>> outcomes = new ArrayList<>();
+			for (OAuth2Authorization authorization : authorizations) {
+				outcomes.add(servers.submit(() -> {
+					RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+					start.await(30, TimeUnit.SECONDS);
+					try {
+						service.save(authorization);
+						return "saved";
+					}
+					catch (OAuth2AuthenticationException e) {
+						return e.getError().getErrorCode();
+					}
+				}));
+			}
+			List<String> results = new ArrayList<>();
+			for (Future<String> outcome : outcomes) {
+				results.add(outcome.get(60, TimeUnit.SECONDS));
+			}
+			return results;
+		}
+		catch (Exception e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	private static RegisteredClient client(JdbcRegisteredClientRepository clients) {

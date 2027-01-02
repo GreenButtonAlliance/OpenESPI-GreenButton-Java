@@ -172,16 +172,27 @@ class EspiTokenResponseSuccessHandlerTest {
 	}
 
 	@Test
-	@DisplayName("a code exchange with no customer grant context, or no saved authorization, calls nothing")
+	@DisplayName("#440: a code exchange whose authorization was removed before the answer is invalid_grant: the token no longer works, and is never sent")
+	void codeExchangeOfARemovedAuthorizationIsRefused() {
+		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(null);
+
+		assertThatThrownBy(() -> respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class, e -> assertThat(e.getError())
+						.returns(OAuth2ErrorCodes.INVALID_GRANT, OAuth2Error::getErrorCode)
+						.returns("The authorization was revoked", OAuth2Error::getDescription));
+		verifyNoInteractions(backchannelClient);
+	}
+
+	@Test
+	@DisplayName("a code exchange with no customer grant context calls nothing")
 	void noGrantContextCallsNothing() throws Exception {
 		OAuth2Authorization plain = OAuth2Authorization.withRegisteredClient(client)
 				.principalName("customer")
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 				.token(accessToken)
 				.build();
-		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(plain, (OAuth2Authorization) null);
+		when(authorizationService.findByToken(TOKEN_VALUE, OAuth2TokenType.ACCESS_TOKEN)).thenReturn(plain);
 
-		respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
 		respond(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
 
 		verify(backchannelClient, never()).tokenIssued(any());
