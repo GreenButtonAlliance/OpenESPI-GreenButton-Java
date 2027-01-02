@@ -32,7 +32,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -390,7 +394,90 @@ class GrantRevocationFlowIntegrationTest {
 				Map.of("correlation_id", correlationId, "reason", "exchange_refused"));
 	}
 
+	@Test
+	@DisplayName("#440: a code another server redeemed while this one was provisioning is refused with invalid_grant;"
+			+ " the other server's tokens end and exchange_refused is queued")
+	void codeRedeemedOnAnotherServerMeanwhileIsRefused() throws Exception {
+		String correlationId = "corr-440-" + UUID.randomUUID();
+		String code = authorizationCode(correlationId);
+		BackchannelResponse provisioned = provisioned();
+		when(backchannelClient.provision(any())).thenAnswer(call -> {
+			// The other server's exchange: it loaded the same unused code, and saves its tokens first. Only the
+			// database is shared, so Spring's in-memory claim of the code on this server does not see it.
+			OAuth2Authorization stored = authorizationService.findByToken(code, CODE);
+			Instant now = Instant.now();
+			authorizationService.save(OAuth2Authorization.from(stored)
+					.token(new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "other-access-" + correlationId,
+							now, now.plusSeconds(3600)))
+					.token(new OAuth2RefreshToken("other-refresh-" + correlationId, now, now.plusSeconds(86_400)))
+					.invalidate(stored.getToken(OAuth2AuthorizationCode.class).getToken())
+					.build());
+			return provisioned;
+		});
+
+		String body = redeem(code);
+
+		assertThat(List.<String>of(JsonPath.read(body, "$.error"), JsonPath.read(body, "$.error_description")))
+				.containsExactly("invalid_grant", "The authorization was revoked");
+		verify(backchannelClient, never()).tokenIssued(any());
+		assertThat(authorizationService.findByToken("other-access-" + correlationId, OAuth2TokenType.ACCESS_TOKEN)).isNull();
+		assertThat(authorizationService.findByToken("other-refresh-" + correlationId, OAuth2TokenType.REFRESH_TOKEN)).isNull();
+		assertThat(authorizationService.findByToken(code, CODE)).isNull();
+		assertThat(rows(new Grant(correlationId, code, null, null))).containsExactly(
+				Map.of("correlation_id", correlationId, "reason", "exchange_refused"));
+	}
+
+	@Test
+	@DisplayName("#440: two requests for one code at once on one server: neither gets a token (Spring Security's own"
+			+ " single-use claim, 7.0.9), and the grant ends at the DC")
+	void codeRedeemedTwiceOnOneServerIsRefused() throws Exception {
+		String correlationId = "corr-440-" + UUID.randomUUID();
+		String code = authorizationCode(correlationId);
+		BackchannelResponse provisioned = provisioned();
+		when(backchannelClient.provision(any())).thenAnswer(call -> {
+			ExecutorService second = Executors.newSingleThreadExecutor();
+			try {
+				String body = second.submit(() -> redeem(code)).get(30, TimeUnit.SECONDS);
+				assertThat(JsonPath.<String>read(body, "$.error")).isEqualTo("invalid_grant");
+			}
+			finally {
+				second.shutdown();
+			}
+			return provisioned;
+		});
+
+		assertThat(JsonPath.<String>read(redeem(code), "$.error")).isEqualTo("invalid_grant");
+
+		verify(backchannelClient, times(1)).provision(any());
+		verify(backchannelClient, never()).tokenIssued(any());
+		assertThat(rows(new Grant(correlationId, code, null, null))).containsExactly(
+				Map.of("correlation_id", correlationId, "reason", "refresh_token_revoked"));
+	}
+
 	// --- helpers ---------------------------------------------------------------------------------------------
+
+	private static final OAuth2TokenType CODE = new OAuth2TokenType(OAuth2ParameterNames.CODE);
+
+	private static BackchannelResponse provisioned() {
+		UUID dcAuthorizationId = UUID.randomUUID();
+		UUID subscriptionId = UUID.randomUUID();
+		return new BackchannelResponse(dcAuthorizationId, subscriptionId, null,
+				"https://dc.example/Batch/Subscription/" + subscriptionId,
+				"https://dc.example/Authorization/" + dcAuthorizationId, null);
+	}
+
+	/** A code exchange that is refused with 400 and no token; its body. */
+	private String redeem(String code) throws Exception {
+		String body = mockMvc.perform(post("/oauth2/token")
+						.with(httpBasic(clientId, clientSecret))
+						.param("grant_type", "authorization_code")
+						.param("code", code)
+						.param("redirect_uri", REDIRECT_URI))
+				.andExpect(status().isBadRequest())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(body).doesNotContain("access_token");
+		return body;
+	}
 
 	private void register(String id, String secret, boolean reuseRefreshTokens) {
 		registeredClientRepository.save(RegisteredClient.withId(UUID.randomUUID().toString())

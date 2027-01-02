@@ -249,9 +249,9 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 	 * before any claim is written: no term &rarr; {@code invalid_grant}; the term ended at or before now &rarr;
 	 * {@code invalid_grant}; then {@code exp} is capped at the term end and the DC is told the new expiry
 	 * ({@code token-refreshed}); the DC's own {@code 404} (it no longer has the grant) &rarr; {@code invalid_grant},
-	 * and the AS authorization is removed (#429); any other DC failure &rarr; {@code server_error}, the authorization
-	 * kept. Only then are the URI claims copied. A refresh with no customer grant context only copies the claims,
-	 * capped when it has a term.</p>
+	 * and the AS authorization is removed (#429); any other failure of the call, the client's own exception or not
+	 * (#439) &rarr; {@code server_error}, the authorization kept. Only then are the URI claims copied. A refresh with no
+	 * customer grant context only copies the claims, capped when it has a term.</p>
 	 */
 	private void customizeRefresh(OAuth2TokenClaimsContext context, OAuth2Authorization authorization) {
 		String grantedScope = authorization.getAttribute(GrantContextEnrichingAuthorizationService.ATTR_GRANTED_SCOPE);
@@ -294,6 +294,15 @@ public class GrantBackchannelTokenCustomizer implements OAuth2TokenCustomizer<OA
 				throw invalidGrant(e);
 			}
 			log.error("DC back-channel failed at refresh for client={}", clientId);
+			throw new OAuth2AuthenticationException(
+					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, REFRESH_NOT_RECORDED, null), e);
+		} catch (RuntimeException e) {
+			// #439: anything the client did not wrap is the same server_error, never a bare 500; the authorization is kept.
+			// Its message can quote the request, so it is logged at DEBUG only.
+			log.debug("Unexpected token-refreshed failure detail for client={}, correlation_id={}",
+					clientId, correlationId, e);
+			log.warn("Refresh refused: unexpected failure ({}) recording it at the Data Custodian, client={}",
+					e.getClass().getSimpleName(), clientId);
 			throw new OAuth2AuthenticationException(
 					new OAuth2Error(OAuth2ErrorCodes.SERVER_ERROR, REFRESH_NOT_RECORDED, null), e);
 		}

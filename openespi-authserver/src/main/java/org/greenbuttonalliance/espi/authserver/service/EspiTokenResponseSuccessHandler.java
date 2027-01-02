@@ -121,9 +121,14 @@ public class EspiTokenResponseSuccessHandler implements AuthenticationSuccessHan
 		// doesn't carry them through to the response handler.
 		OAuth2Authorization authorization = authorizationService.findByToken(
 				accessToken.getTokenValue(), OAuth2TokenType.ACCESS_TOKEN);
-		if (authorization != null
-				&& AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(
-						request.getParameter(OAuth2ParameterNames.GRANT_TYPE))) {
+		if (AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(
+				request.getParameter(OAuth2ParameterNames.GRANT_TYPE))) {
+			if (authorization == null) {
+				// #440: removed since it was saved (its code redeemed on another server too, or an admin revoke). The
+				// token no longer works, and whoever removed it queued the grant's revocation: never send the token.
+				log.info("Code exchange refused: its authorization was removed before the answer");
+				throw GrantContextEnrichingAuthorizationService.authorizationRevoked();
+			}
 			activateCustomerGrant(authorization);
 		}
 		// By the token's own scopes: an overlapping renewal may have removed the authorization already

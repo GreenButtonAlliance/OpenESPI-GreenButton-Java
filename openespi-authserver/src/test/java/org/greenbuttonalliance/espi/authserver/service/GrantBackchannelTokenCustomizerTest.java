@@ -416,6 +416,27 @@ class GrantBackchannelTokenCustomizerTest {
 	}
 
 	@Test
+	@DisplayName("#439 refresh: a failure that is not the back-channel client's own is server_error too, not a bare 500;"
+			+ " the authorization is kept and the correlation id stays out of the log")
+	void refreshUnexpectedFailureIsServerError() {
+		doThrow(new IllegalStateException("unexpected detail of corr-r-439")).when(client).tokenRefreshed(any());
+		OAuth2TokenClaimsContext ctx = buildContext(withPriorAccessToken(
+				authorizationWithGrantContext("corr-r-439", CUSTOMER, "FB_1", "")), AuthorizationGrantType.REFRESH_TOKEN);
+
+		assertThatThrownBy(() -> customizer.customize(ctx))
+				.isInstanceOfSatisfying(OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(OAuth2Error::getErrorCode, OAuth2Error::getDescription)
+								.containsExactly(OAuth2ErrorCodes.SERVER_ERROR,
+										"The Data Custodian could not record the refreshed access token"));
+		assertThat(ctx.getClaims().build().getClaims())
+				.doesNotContainKeys(GrantBackchannelTokenCustomizer.ESPI_URI_CLAIMS.toArray(String[]::new));
+		verifyNoInteractions(authorizationService);
+		assertThat(authserverLogs.aboveDebug()).anyMatch(line -> line.contains("IllegalStateException"))
+				.noneMatch(line -> line.contains("corr-r-439") || line.contains("unexpected detail"));
+	}
+
+	@Test
 	@DisplayName("#415 refresh: a customer grant with no correlation id is server_error, no DC call, no claims")
 	void refreshWithoutCorrelationIdIsServerError() {
 		OAuth2Authorization auth = OAuth2Authorization.from(withPriorAccessToken(

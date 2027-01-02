@@ -53,6 +53,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -676,6 +677,45 @@ class GrantContextEnrichingAuthorizationServiceTest {
 		// queued inside the transaction, which committed: the exception came after it
 		assertThat(transactionsOpenAtRevoke).containsExactly(1);
 		assertThat(List.of(commits, rollbacks, openTransactions)).containsExactly(1, 0, 0);
+	}
+
+	@Test
+	@DisplayName("#440: a code exchange whose stored code was already used is not saved: the stored authorization is"
+			+ " removed and exchange_refused queued in one committed transaction, then invalid_grant")
+	void codeExchangeOfAUsedCodeIsRefusedAndEndsTheGrant() {
+		OAuth2Authorization exchange = codeExchangeSave("auth-440-1");
+		OAuth2Authorization storedByAnotherServer = codeExchangeSave("auth-440-1");
+		when(delegate.findById("auth-440-1")).thenReturn(storedByAnotherServer);
+		recordTransactionAtRevoke();
+
+		assertThatThrownBy(() -> service.save(exchange))
+				.isInstanceOfSatisfying(org.springframework.security.oauth2.core.OAuth2AuthenticationException.class,
+						e -> assertThat(e.getError())
+								.extracting(org.springframework.security.oauth2.core.OAuth2Error::getErrorCode,
+										org.springframework.security.oauth2.core.OAuth2Error::getDescription)
+								.containsExactly("invalid_grant", "The authorization was revoked"));
+
+		verify(delegate, never()).save(any());
+		verify(delegate).remove(storedByAnotherServer);
+		verify(revocations).revoke(CORRELATION_ID, GrantRevocationReason.EXCHANGE_REFUSED);
+		assertThat(transactionsOpenAtRevoke).containsExactly(1);
+		assertThat(List.of(commits, rollbacks, openTransactions)).containsExactly(1, 0, 0);
+		assertThat(logs.aboveDebug()).anyMatch(line -> line.contains("auth-440-1"))
+				.noneMatch(line -> line.contains(CORRELATION_ID) || line.contains("code-auth-440-1"));
+	}
+
+	@Test
+	@DisplayName("#440: a refresh, and a replay's invalidating save, still save over a row whose code was used")
+	void onlyACodeExchangeIsRefusedForAUsedCode() {
+		OAuth2Authorization stored = codeExchangeSave("auth-440-2");
+		lenient().when(delegate.findById("auth-440-2")).thenReturn(stored);
+
+		service.save(refreshTokenInvalidated(stored)); // Spring's replay handling, on the exchange's own request
+		request.setParameter("grant_type", "refresh_token");
+		service.save(stored);
+
+		verify(delegate, times(2)).save(any());
+		verify(delegate, never()).remove(any());
 	}
 
 	@Test

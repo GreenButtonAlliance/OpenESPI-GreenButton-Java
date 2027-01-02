@@ -105,6 +105,14 @@ import java.util.stream.Collectors;
  * There is deliberately no time window on the DC's {@code 404} (the earlier fix, commit 0f257b78, removed): it
  * depended on guessing how long an exchange takes, and still let the AS re-insert the revoked authorization. The
  * DC's own fixed {@code 404} ends an outbox row at once. Settled; do not re-raise without a new failure case.
+ *
+ * <h2>One code redeemed on two servers at once (#440)</h2>
+ * Spring Authorization Server claims a code before it issues tokens, but in memory: two Authorization Servers that
+ * share this database can each claim it. Under the row lock, a code exchange therefore reads the stored authorization
+ * again: when its code is already used, the other exchange saved first. RFC 6749 §4.1.2 wants the tokens issued for
+ * that code revoked, so the authorization is removed, {@code exchange_refused} is queued in the same transaction, and
+ * this request is refused with the same {@code invalid_grant}. A refresh, and a save that only invalidates a token
+ * (Spring's own replay handling), are not checked: their stored code is rightly used.
  */
 @Slf4j
 public class GrantContextEnrichingAuthorizationService implements OAuth2AuthorizationService {
@@ -189,10 +197,12 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 	 * token, and a revocation of the access token alone leaves it valid: both end nothing and queue nothing.
 	 *
 	 * <p>A customer grant's save that carries an access token locks its stored row first, and is refused when the
-	 * row is gone (an authorization removed during its exchange or refresh: see the class).</p>
+	 * row is gone (an authorization removed during its exchange or refresh), or when it is a code exchange and the
+	 * stored code is already used (#440): see the class.</p>
 	 *
 	 * @throws OAuth2AuthenticationException {@code invalid_grant}, after the transaction committed, when a code
-	 *                                        exchange's or a refresh's authorization was removed meanwhile
+	 *                                        exchange's or a refresh's authorization was removed meanwhile, or the
+	 *                                        code was redeemed by another exchange
 	 */
 	@Override
 	public void save(OAuth2Authorization authorization) {
@@ -218,6 +228,16 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 				}
 				return false;
 			}
+			if (codeExchange && !invalidatesOnly) {
+				OAuth2Authorization stored = delegate.findById(toSave.getId());
+				if (holdsAUsedCode(stored)) {
+					// another exchange of this code saved first (see the class): neither keeps its tokens
+					log.warn("Authorization code redeemed twice; removing authorization id={}", toSave.getId());
+					delegate.remove(stored);
+					revocations.revoke(correlationId.get(), GrantRevocationReason.EXCHANGE_REFUSED);
+					return false;
+				}
+			}
 			boolean endsTheGrant = endsARefreshToken && holdsAValidRefreshToken(delegate.findById(toSave.getId()));
 			delegate.save(toSave);
 			if (endsTheGrant) {
@@ -230,9 +250,23 @@ public class GrantContextEnrichingAuthorizationService implements OAuth2Authoriz
 		if (!saved && !invalidatesOnly) {
 			// after the commit, so the queued exchange_refused stays
 			log.info("Token request refused: authorization id={} was removed while it ran", toSave.getId());
-			throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT,
-					AUTHORIZATION_REVOKED, null));
+			throw authorizationRevoked();
 		}
+	}
+
+	/** {@code invalid_grant} for a token request whose authorization was removed while it ran (see the class). */
+	public static OAuth2AuthenticationException authorizationRevoked() {
+		return new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT,
+				AUTHORIZATION_REVOKED, null));
+	}
+
+	/** Whether the stored authorization's code was already exchanged (or otherwise invalidated). */
+	private static boolean holdsAUsedCode(OAuth2Authorization stored) {
+		if (stored == null) {
+			return false;
+		}
+		OAuth2Authorization.Token<OAuth2AuthorizationCode> code = stored.getToken(OAuth2AuthorizationCode.class);
+		return code != null && code.isInvalidated();
 	}
 
 	/**
