@@ -25,16 +25,9 @@ import org.greenbuttonalliance.espi.datacustodian.registration.ApplicationRegist
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ApplicationInformationRequest;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ApplicationInformationResponse;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.RegistrationTokenRequest;
-import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.transaction.TransactionException;
-import org.springframework.web.HttpMediaTypeNotAcceptableException;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,6 +35,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
+
+import static org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.BackchannelErrorAdvice.error;
 
 /**
  * AS&rarr;DC back-channel (#251) for a Third Party's registration. Not part of the ESPI standard; same HTTP Basic
@@ -54,7 +49,8 @@ import java.util.Map;
  *       replaces the former one. An unknown client is 404.</li>
  * </ul>
  *
- * <p>Every refusal is fixed text, never a request value (#384).</p>
+ * <p>Every refusal is fixed text, never a request value (#384); the ones not answered here are
+ * {@link BackchannelErrorAdvice}'s.</p>
  */
 @Slf4j
 @RestController
@@ -76,21 +72,6 @@ public class ApplicationRegistrationController {
 		return ResponseEntity.status(HttpStatus.CREATED).body(registrationService.replaceToken(request));
 	}
 
-	/** A request that fails validation or cannot be read; the exception's text can hold a secret, so only its type is logged. */
-	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
-			HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class})
-	public ResponseEntity<Map<String, String>> malformed(Exception e) {
-		log.debug("Registration back-channel refused: malformed request ({})", e.getClass().getSimpleName());
-		return error(HttpStatus.BAD_REQUEST, "invalid_request", "The request is not valid");
-	}
-
-	/** The service's messages are fixed text that never echoes the request, so they are safe to log and return. */
-	@ExceptionHandler(IllegalArgumentException.class)
-	public ResponseEntity<Map<String, String>> refused(IllegalArgumentException e) {
-		log.warn("Registration back-channel refused: {}", e.getMessage());
-		return error(HttpStatus.BAD_REQUEST, "invalid_request", e.getMessage());
-	}
-
 	@ExceptionHandler(ClientAlreadyRegisteredException.class)
 	public ResponseEntity<Map<String, String>> alreadyRegistered(ClientAlreadyRegisteredException e) {
 		log.warn("Registration back-channel refused: {}", e.getMessage());
@@ -109,21 +90,5 @@ public class ApplicationRegistrationController {
 		log.warn("Registration back-channel refused: {} ({})",
 				ClientAuthorizationProvisioningController.GRANT_KEY_BOUND, e.getClass().getSimpleName());
 		return error(HttpStatus.CONFLICT, "invalid_request", ClientAuthorizationProvisioningController.GRANT_KEY_BOUND);
-	}
-
-	/**
-	 * Any other database failure, a connection that cannot be opened included. Answered here rather than by Spring
-	 * Boot's {@code /error}, which would put the exception's text in the body
-	 * ({@code spring.web.error.include-message: always}).
-	 */
-	@ExceptionHandler({DataAccessException.class, TransactionException.class})
-	public ResponseEntity<Map<String, String>> databaseFailure(Exception e) {
-		log.error("Registration back-channel failed: database error ({})", e.getClass().getSimpleName());
-		return error(HttpStatus.INTERNAL_SERVER_ERROR, "server_error", "the registration could not be recorded");
-	}
-
-	private static ResponseEntity<Map<String, String>> error(HttpStatus status, String code, String description) {
-		return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
-				.body(Map.of("error", code, "error_description", description));
 	}
 }

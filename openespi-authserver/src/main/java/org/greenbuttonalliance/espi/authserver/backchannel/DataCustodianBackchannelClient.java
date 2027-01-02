@@ -128,8 +128,7 @@ public class DataCustodianBackchannelClient {
 
 	/**
 	 * Record a Third Party client access token at the DC (#202): its Authorization and Bulk Subscription(s).
-	 * Same authentication, timeouts and error mapping as {@link #provision}. A 400 for a missing or invalid field
-	 * carries Spring Boot's default error body, not the {@code invalid_request} shape, so the body is never parsed.
+	 * Same authentication, timeouts and error mapping as {@link #provision}.
 	 *
 	 * @throws DataCustodianBackchannelException on any transport or server failure, any non-2xx status
 	 *                                           (400, 409 for a grant key already bound, 500), or an empty body

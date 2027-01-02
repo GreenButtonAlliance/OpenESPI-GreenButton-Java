@@ -28,6 +28,7 @@ import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.repositories.usage.ApplicationInformationRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepository;
 import org.greenbuttonalliance.espi.common.scope.RegistrationAccessTokenScope;
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.datacustodian.config.ApplicationInformationSettings;
 import org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel.dto.ApplicationInformationRequest;
@@ -103,8 +104,7 @@ public class ApplicationRegistrationService {
 	 * Records a new Third Party.
 	 *
 	 * @throws ClientAlreadyRegisteredException if the {@code client_id} is already recorded; nothing is changed
-	 * @throws IllegalArgumentException         with a fixed message (never the value) for an unusable grant key or
-	 *                                          expiry; nothing is stored
+	 * @throws ProvisioningRefusedException     for an unusable grant key or expiry; nothing is stored
 	 */
 	public ApplicationInformationResponse register(ApplicationInformationRequest request) {
 		if (applicationInformationRepository.existsByClientId(request.clientId())) {
@@ -127,9 +127,8 @@ public class ApplicationRegistrationService {
 	 * Stores a registered Third Party's new registration access token and revokes the former one's Authorization. The
 	 * ApplicationInformation row is locked first, so concurrent renewals of one client run one after the other.
 	 *
-	 * @throws UnknownClientException   if the DC has no ApplicationInformation for the {@code client_id}
-	 * @throws IllegalArgumentException with a fixed message (never the value) for an unusable grant key or expiry;
-	 *                                  nothing is changed
+	 * @throws UnknownClientException       if the DC has no ApplicationInformation for the {@code client_id}
+	 * @throws ProvisioningRefusedException for an unusable grant key or expiry; nothing is changed
 	 */
 	public ApplicationInformationResponse replaceToken(RegistrationTokenRequest request) {
 		// Compared again here, in case the column's collation ignores case (MySQL's default; the V2 script changes it)
@@ -220,17 +219,17 @@ public class ApplicationRegistrationService {
 	/**
 	 * The token's ACTIVE Authorization, not stored yet ({@link #record}). The token itself is not kept in it.
 	 *
-	 * @throws IllegalArgumentException with a fixed message for an unusable grant key or expiry
+	 * @throws ProvisioningRefusedException for an unusable grant key or expiry
 	 */
 	private AuthorizationEntity newAuthorization(UUID applicationId, String clientId, RegistrationToken token) {
 		requireUsableGrantKey(token.grantKey());
 		long now = clock.instant().getEpochSecond();
 		long duration = token.expiresAt().getEpochSecond() - now;
 		if (duration <= 0) { // whole seconds: a duration of 0 would mean "no end" in ESPI
-			throw new IllegalArgumentException("expires_at must be in the future");
+			throw new ProvisioningRefusedException("expires_at must be in the future");
 		}
 		if (duration > DateTimeInterval.MAX_DURATION_SECONDS) {
-			throw new IllegalArgumentException("expires_at is too far in the future");
+			throw new ProvisioningRefusedException("expires_at is too far in the future");
 		}
 
 		AuthorizationEntity authorization = new AuthorizationEntity(null, null, RegistrationAccessTokenScope.VALUE);
@@ -257,17 +256,17 @@ public class ApplicationRegistrationService {
 	/** The rules of a client access token's grant key ({@code ClientAuthorizationProvisioningServiceImpl}). */
 	private void requireUsableGrantKey(String grantKey) {
 		if (!grantKey.equals(CustodianIdGenerator.normalizePartyId(grantKey))) {
-			throw new IllegalArgumentException("grant_key must not begin or end with a space or invisible character");
+			throw new ProvisioningRefusedException("grant_key must not begin or end with a space or invisible character");
 		}
 		try {
 			ids.authorizationId(grantKey);
 		}
 		catch (IllegalArgumentException e) {
-			throw new IllegalArgumentException(
+			throw new ProvisioningRefusedException(
 					"grant_key must be at most 64 characters with no space or control character");
 		}
 		if (authorizationRepository.findByCorrelationId(grantKey).isPresent()) {
-			throw new IllegalArgumentException("grant_key is already bound to another grant");
+			throw new ProvisioningRefusedException("grant_key is already bound to another grant");
 		}
 	}
 

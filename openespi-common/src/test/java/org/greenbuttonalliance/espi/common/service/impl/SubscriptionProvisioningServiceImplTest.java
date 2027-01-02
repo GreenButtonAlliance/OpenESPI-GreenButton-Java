@@ -25,12 +25,15 @@ import org.greenbuttonalliance.espi.common.repositories.usage.AuthorizationRepos
 import org.greenbuttonalliance.espi.common.repositories.usage.RetailCustomerRepository;
 import org.greenbuttonalliance.espi.common.repositories.usage.UsagePointRepository;
 import org.greenbuttonalliance.espi.common.ids.SubscriptionKind;
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionCommand;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService.SubscriptionProvisionResult;
+import org.greenbuttonalliance.espi.common.test.EspiLogs;
 import org.greenbuttonalliance.espi.common.test.TestIds;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -39,8 +42,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import org.greenbuttonalliance.espi.common.domain.common.DateTimeInterval;
@@ -69,6 +70,8 @@ class SubscriptionProvisioningServiceImplTest {
 	private static final String CORRELATION_ID = "corr-123";
 	private static final UUID CUSTOMER_ID = UUID.fromString("072c1666-9b7b-5594-9176-18a6782ceb96");
 	private static final UUID OTHER_CUSTOMER_ID = UUID.fromString("0db52297-397e-5eb6-9220-9a04387203fe");
+
+	@RegisterExtension private final EspiLogs logs = new EspiLogs();
 
 	@Mock private AuthorizationRepository authorizationRepository;
 	@Mock private ApplicationInformationRepository applicationInformationRepository;
@@ -332,8 +335,7 @@ class SubscriptionProvisioningServiceImplTest {
 	}
 
 	@Test
-	@ExtendWith(OutputCaptureExtension.class)
-	void correlationIdBoundToAnotherClient_isRejected(CapturedOutput output) {
+	void correlationIdBoundToAnotherClient_isRejected() {
 		AuthorizationEntity other = new AuthorizationEntity(customer, application, "FB=4_5_15");
 		other.setId(UUID.randomUUID());
 		other.setThirdParty("someone-else");
@@ -341,17 +343,55 @@ class SubscriptionProvisioningServiceImplTest {
 
 		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("already bound to another grant")
+				.isInstanceOf(ProvisioningRefusedException.class)
 				// the correlation id is the grant's id key (#372): the 400 body never echoes it (PR #383 review)
-				.hasMessageNotContaining(CORRELATION_ID);
-		// the warn keeps it as the AS-to-DC trace id, names the stored Authorization and what differed,
-		// and never logs the received client_id (PR #383 review)
-		assertThat(output.getOut())
-				.contains("correlation_id=" + CORRELATION_ID)
-				.contains("authorization " + other.getId())
-				.contains("clientMismatch=true, customerMismatch=false")
-				.doesNotContain(CLIENT_ID);
+				.hasMessage("correlation_id is already bound to another grant");
+		// the warn names the stored Authorization and what differed, never the received client_id (PR #383 review)
+		assertThat(logs.aboveDebug()).singleElement().asString()
+				.contains("authorization " + other.getId(), "clientMismatch=true, customerMismatch=false")
+				.doesNotContain(CLIENT_ID, CORRELATION_ID);
+		assertTheCorrelationIdJoins(other.getId());
+	}
+
+	/** #384: the same client for another customer; the received retail_customer_id is not logged either. */
+	@Test
+	void correlationIdBoundToAnotherCustomer_isRejected() {
+		AuthorizationEntity other = new AuthorizationEntity(customer, application, "FB=4_5_15");
+		other.setId(UUID.randomUUID());
+		other.setThirdParty(CLIENT_ID);
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(other));
+
+		assertThatThrownBy(() -> service.provisionFromGrant(command(
+				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", OTHER_CUSTOMER_ID, List.of(UUID.randomUUID()))))
+				.isInstanceOf(ProvisioningRefusedException.class)
+				.hasMessage("correlation_id is already bound to another grant");
+		assertThat(logs.aboveDebug()).singleElement().asString()
+				.contains("authorization " + other.getId(), "clientMismatch=false, customerMismatch=true")
+				.doesNotContain(OTHER_CUSTOMER_ID.toString(), CORRELATION_ID);
+	}
+
+	/** #457: the correlation id is the grant's key, so it is logged at DEBUG only, beside the Authorization's id. */
+	@Test
+	void aNewGrantItsReplayAndItsActivation_logTheCorrelationIdAtDebugOnly() {
+		UUID upId = stubUsagePoint(customer);
+		stubGrantParties();
+		SubscriptionProvisionCommand command =
+				command(CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId));
+		UUID authorizationId = service.provisionFromGrant(command).authorizationId();
+		AuthorizationEntity saved = captureSavedAuthorization();
+		when(authorizationRepository.findByCorrelationId(CORRELATION_ID)).thenReturn(Optional.of(saved));
+		service.provisionFromGrant(command);
+		when(authorizationRepository.activatePendingCustomerGrant(CORRELATION_ID)).thenReturn(1);
+		service.activateCustomerGrant(CORRELATION_ID);
+
+		assertThat(logs.aboveDebug()).hasSize(3)
+				.allSatisfy(line -> assertThat(line).contains(authorizationId.toString()).doesNotContain(CORRELATION_ID));
+		assertTheCorrelationIdJoins(authorizationId);
+	}
+
+	private void assertTheCorrelationIdJoins(UUID authorizationId) {
+		assertThat(logs.all()).anySatisfy(line ->
+				assertThat(line).contains("correlation_id=" + CORRELATION_ID, authorizationId.toString()));
 	}
 
 	@Test
@@ -389,8 +429,8 @@ class SubscriptionProvisioningServiceImplTest {
 
 		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, "ghost", "FB=4_5_15", CUSTOMER_ID, List.of(UUID.randomUUID()))))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("Unknown client_id");
+				.isInstanceOf(ProvisioningRefusedException.class)
+				.hasMessage("Unknown client_id");
 	}
 
 	@Test
@@ -400,8 +440,8 @@ class SubscriptionProvisioningServiceImplTest {
 
 		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", OTHER_CUSTOMER_ID, List.of(UUID.randomUUID()))))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("Unknown retail_customer_id");
+				.isInstanceOf(ProvisioningRefusedException.class)
+				.hasMessage("Unknown retail_customer_id");
 	}
 
 	@Test
@@ -419,8 +459,8 @@ class SubscriptionProvisioningServiceImplTest {
 
 		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId))))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("does not belong to retail_customer_id");
+				.isInstanceOf(ProvisioningRefusedException.class)
+				.hasMessage("A usage_point_id does not belong to the retail_customer_id");
 	}
 
 	@Test
@@ -432,18 +472,21 @@ class SubscriptionProvisioningServiceImplTest {
 
 		assertThatThrownBy(() -> service.provisionFromGrant(command(
 				CORRELATION_ID, CLIENT_ID, "FB=4_5_15", CUSTOMER_ID, List.of(upId))))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("Unknown usage_point_id");
+				.isInstanceOf(ProvisioningRefusedException.class)
+				.hasMessage("Unknown usage_point_id");
 	}
 
-	@Test
-	void unparseableScope_isRejected() {
-		when(applicationInformationRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(application));
-		when(retailCustomerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+	/** {@code EspiScope}'s own message quotes the value, so neither it nor its exception is passed on (#384). */
+	@ParameterizedTest
+	@ValueSource(strings = {"FB=not_a_number", "FB=4_5;HistoryLength=-7", "FB=4_5;IntervalDuration=x"})
+	void unparseableScope_isRejectedWithoutItsValue(String scope) {
+		stubGrantParties();
 
 		assertThatThrownBy(() -> service.provisionFromGrant(command(
-				CORRELATION_ID, CLIENT_ID, "FB=not_a_number", CUSTOMER_ID, List.of())))
-				.isInstanceOf(IllegalArgumentException.class);
+				CORRELATION_ID, CLIENT_ID, scope, CUSTOMER_ID, List.of())))
+				.isInstanceOf(ProvisioningRefusedException.class)
+				.hasMessage("granted_scope is not a valid ESPI scope")
+				.hasNoCause();
 	}
 
 	@Test

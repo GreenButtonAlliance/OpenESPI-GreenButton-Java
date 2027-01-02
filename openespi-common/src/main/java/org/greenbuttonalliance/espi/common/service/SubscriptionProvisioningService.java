@@ -60,8 +60,8 @@ public interface SubscriptionProvisioningService {
 	 *
 	 * @param command the grant details from the AS
 	 * @return the canonical URIs and IDs the AS should publish in the token response
-	 * @throws IllegalArgumentException if the command is null, references unknown entities, or
-	 *                                  carries an unparseable scope
+	 * @throws ProvisioningRefusedException if the command is incomplete or out of range, references unknown entities,
+	 *                                      carries an unparseable scope, or replays another grant's correlation id
 	 */
 	SubscriptionProvisionResult provisionFromGrant(SubscriptionProvisionCommand command);
 

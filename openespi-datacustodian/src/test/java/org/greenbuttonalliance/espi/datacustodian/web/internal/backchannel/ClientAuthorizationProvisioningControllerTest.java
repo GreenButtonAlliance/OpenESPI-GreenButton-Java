@@ -19,10 +19,12 @@ package org.greenbuttonalliance.espi.datacustodian.web.internal.backchannel;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationCommand;
 import org.greenbuttonalliance.espi.common.service.ClientAuthorizationProvisioningService.ClientAuthorizationResult;
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -109,7 +111,7 @@ class ClientAuthorizationProvisioningControllerTest {
 	@DisplayName("a service refusal is 400 invalid_request with the service's fixed message only")
 	void serviceRefusalIs400WithItsFixedMessage() throws Exception {
 		when(provisioningService.provision(any(ClientAuthorizationCommand.class)))
-				.thenThrow(new IllegalArgumentException("client_id is not registered"));
+				.thenThrow(new ProvisioningRefusedException("client_id is not registered"));
 
 		String response = mockMvc.perform(request(body(GRANT_KEY, "secret-looking-client", "FB=34_35",
 						"2030-01-01T00:00:00Z")))
@@ -146,7 +148,7 @@ class ClientAuthorizationProvisioningControllerTest {
 		String response = mockMvc.perform(request(body(GRANT_KEY, "third_party", "FB=34_35", "2030-01-01T00:00:00Z")))
 				.andExpect(status().isInternalServerError())
 				.andExpect(content().json("""
-						{"error":"server_error","error_description":"the client authorization could not be recorded"}""",
+						{"error":"server_error","error_description":"The request could not be recorded"}""",
 						true))
 				.andReturn().getResponse().getContentAsString();
 
@@ -180,6 +182,28 @@ class ClientAuthorizationProvisioningControllerTest {
 		mockMvc.perform(request(body("g".repeat(65), "third_party", "FB=34_35", "2030-01-01T00:00:00Z")))
 				.andExpect(status().isBadRequest());
 		verifyNoInteractions(provisioningService);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {"+10000-01-01T00:00:00Z", "+1000000000-12-31T23:59:59Z"})
+	@DisplayName("an expires_at after year 9999 is 400, as on the other endpoints, and the service is not called")
+	void anExpiryAfterYear9999Is400(String expiresAt) throws Exception {
+		mockMvc.perform(request(body(GRANT_KEY, "third_party", "FB=34_35", expiresAt)))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().json("""
+						{"error":"invalid_request","error_description":"The request is not valid"}""", true));
+		verifyNoInteractions(provisioningService);
+	}
+
+	@Test
+	@DisplayName("an expires_at at the last second of year 9999 reaches the service")
+	void anExpiryAtTheEndOfYear9999IsAccepted() throws Exception {
+		when(provisioningService.provision(any(ClientAuthorizationCommand.class))).thenReturn(
+				new ClientAuthorizationResult(AUTHORIZATION_ID, RESOURCE_BASE + "/Authorization/" + AUTHORIZATION_ID,
+						RESOURCE_BASE + "/Batch/Bulk/" + BULK_ID, null));
+
+		mockMvc.perform(request(body(GRANT_KEY, "third_party", "FB=34_35", "9999-12-31T23:59:59Z")))
+				.andExpect(status().isCreated());
 	}
 
 	@Test

@@ -170,9 +170,11 @@ public class AuthorizeScreenController {
 
 		String returnToken = codec.encode(returnPayload);
 		String separator = outbound.returnUrl().contains("?") ? "&" : "?";
-		log.info("Authorization Screen: client={}, customer={}, decision={}, ups={}, piiFbs={}, correlation_id={}",
-				application.getClientId(), customer.getId(), consent,
-				selectedUps.size(), approvedPii.size(), outbound.correlationId());
+		log.info("Authorization Screen: client={}, customer={}, decision={}, ups={}, piiFbs={}",
+				application.getClientId(), customer.getId(), consent, selectedUps.size(), approvedPii.size());
+		// The correlation id is the grant's key, so it is never logged above DEBUG (#457)
+		log.debug("Authorization Screen: correlation_id={} is client={}, customer={}",
+				outbound.correlationId(), application.getClientId(), customer.getId());
 
 		return "redirect:" + outbound.returnUrl() + separator + "handoff=" + returnToken;
 	}

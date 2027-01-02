@@ -29,8 +29,8 @@ public interface ClientAuthorizationProvisioningService {
 	/**
 	 * @param command the grant details from the AS
 	 * @return the ids and URIs for the token response; a replay of the same grant key returns the stored ones
-	 * @throws IllegalArgumentException with a fixed message (never the value) for an invalid command, an unknown
-	 *                                  client or a grant key already bound to another grant
+	 * @throws ProvisioningRefusedException for an invalid command, an unknown client or a grant key already bound to
+	 *                                      another grant
 	 */
 	ClientAuthorizationResult provision(ClientAuthorizationCommand command);
 

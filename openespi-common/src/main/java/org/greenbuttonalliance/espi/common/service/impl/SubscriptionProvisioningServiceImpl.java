@@ -34,6 +34,7 @@ import org.greenbuttonalliance.espi.common.scope.EspiScope;
 import org.greenbuttonalliance.espi.common.uri.EspiBatchUri;
 import org.greenbuttonalliance.espi.common.ids.CustodianIdGenerator;
 import org.greenbuttonalliance.espi.common.ids.SubscriptionKind;
+import org.greenbuttonalliance.espi.common.service.ProvisioningRefusedException;
 import org.greenbuttonalliance.espi.common.service.SubscriptionProvisioningService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -82,7 +83,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 	public SubscriptionProvisionResult provisionFromGrant(SubscriptionProvisionCommand command) {
 		validate(command);
 
-		EspiScope scope = EspiScope.parse(command.grantedScope());
+		EspiScope scope = parseScope(command.grantedScope());
 
 		// #202 idempotency (defense in depth): one AS grant (correlation id) provisions exactly one
 		// Authorization aggregate. A retried/repeated call returns what was already created. The ids are derived
@@ -95,13 +96,11 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 
 		ApplicationInformationEntity application = applicationInformationRepository
 				.findByClientId(command.clientId())
-				.orElseThrow(() -> new IllegalArgumentException(
-						"Unknown client_id: " + command.clientId()));
+				.orElseThrow(() -> new ProvisioningRefusedException("Unknown client_id"));
 
 		RetailCustomerEntity customer = retailCustomerRepository
 				.findById(command.retailCustomerId())
-				.orElseThrow(() -> new IllegalArgumentException(
-						"Unknown retail_customer_id: " + command.retailCustomerId()));
+				.orElseThrow(() -> new ProvisioningRefusedException("Unknown retail_customer_id"));
 
 		List<UsagePointEntity> usagePoints = resolveUsagePoints(command.selectedUsagePointIds(), customer);
 		boolean includesEnergy = !usagePoints.isEmpty();
@@ -111,7 +110,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		boolean includesPii = scope.includesRetailCustomerResource();
 
 		if (!includesEnergy && !includesPii) {
-			throw new IllegalArgumentException(
+			throw new ProvisioningRefusedException(
 					"Grant must include at least one selected usage point OR the RetailCustomer FB_51 scope");
 		}
 
@@ -133,9 +132,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 
 		AuthorizationEntity persisted = authorizationRepository.save(authorization);
 
-		log.info("Provisioned authorization {} for client {} customer {} (correlation_id={}, pii={}, usagePoints={})",
-				persisted.getId(), command.clientId(), command.retailCustomerId(),
-				command.correlationId(), includesPii, usagePoints.size());
+		log.info("Provisioned authorization {} for client {} customer {} (pii={}, usagePoints={})",
+				persisted.getId(), command.clientId(), command.retailCustomerId(), includesPii, usagePoints.size());
+		logGrantKey(command.correlationId(), persisted.getId());
 
 		return new SubscriptionProvisionResult(
 				persisted.getId(),
@@ -148,23 +147,30 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 	}
 
 	/**
+	 * The one line that joins the AS's correlation id to the DC's Authorization id, which every line above DEBUG
+	 * names instead: the correlation id is the grant's key, so a deployed server never logs it (#457).
+	 */
+	private static void logGrantKey(String correlationId, UUID authorizationId) {
+		log.debug("correlation_id={} is authorization {}", correlationId, authorizationId);
+	}
+
+	/**
 	 * Rebuilds the result for an Authorization already provisioned for this correlation id. The
 	 * replay must come from the same client and customer; anything else is a correlation-id
 	 * collision and is rejected rather than handing one grant's resources to another.
 	 */
 	private SubscriptionProvisionResult existingResult(AuthorizationEntity existing,
 														SubscriptionProvisionCommand command) {
+		logGrantKey(command.correlationId(), existing.getId());
 		boolean sameClient = command.clientId().equals(existing.getThirdParty());
 		boolean sameCustomer = existing.getRetailCustomer() != null
 				&& command.retailCustomerId().equals(existing.getRetailCustomer().getId());
 		if (!sameClient || !sameCustomer) {
-			// the 400 body leaves the value out; the log keeps it as the AS-to-DC trace id (owner, PR #383).
 			// No client or customer value is logged: the received client_id is unchecked input, and the
 			// customer id is the stored Authorization's to look up.
-			log.warn("Back-channel provisioning refused: correlation_id={} is already bound to authorization {}"
-					+ " (clientMismatch={}, customerMismatch={})",
-					command.correlationId(), existing.getId(), !sameClient, !sameCustomer);
-			throw new IllegalArgumentException(
+			log.warn("Back-channel provisioning refused: the correlation_id is already bound to authorization {}"
+					+ " (clientMismatch={}, customerMismatch={})", existing.getId(), !sameClient, !sameCustomer);
+			throw new ProvisioningRefusedException(
 					"correlation_id is already bound to another grant");
 		}
 		// #415: a replay is the same grant, so its term must be the stored one; only the expiry may move, later
@@ -172,9 +178,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		DateTimeInterval sent = command.authorizedPeriod();
 		if (stored == null || !Objects.equals(stored.getStart(), sent.getStart())
 				|| !Objects.equals(stored.getDuration(), sent.getDuration())) {
-			log.warn("Back-channel provisioning refused: correlation_id={} is already bound to authorization {}"
-					+ " (termMismatch=true)", command.correlationId(), existing.getId());
-			throw new IllegalArgumentException(
+			log.warn("Back-channel provisioning refused: the correlation_id is already bound to authorization {}"
+					+ " (termMismatch=true)", existing.getId());
+			throw new ProvisioningRefusedException(
 					"correlation_id is already bound to another grant");
 		}
 		// the atomic update, never a write of the loaded entity (a concurrent revoke must not be overwritten)
@@ -187,8 +193,7 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 				.filter(id -> !id.equals(resourceSubscriptionId))
 				.findFirst()
 				.orElse(null);
-		log.info("Back-channel provision replay for correlation_id={}: returning existing authorization {}",
-				command.correlationId(), existing.getId());
+		log.info("Back-channel provision replay: returning existing authorization {}", existing.getId());
 		return new SubscriptionProvisionResult(
 				existing.getId(),
 				resourceSubscriptionId,
@@ -237,7 +242,8 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 			return false;
 		}
 		if (authorizationRepository.activatePendingCustomerGrant(correlationId) > 0) {
-			log.info("Customer grant activated: the AS saved its first token (correlation_id={})", correlationId);
+			authorizationRepository.findByCorrelationId(correlationId).ifPresent(grant ->
+					log.info("Customer grant activated: the AS saved its first token (authorization id={})", grant.getId()));
 			return true;
 		}
 		// Not PENDING: already ACTIVE (a repeated call, or a refresh activated it first) is success; anything else
@@ -303,43 +309,53 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		Objects.requireNonNull(command, "command");
 		// #372: the Authorization id is derived from the grant's correlation id; there is no fallback
 		if (command.correlationId() == null || command.correlationId().isBlank()) {
-			throw new IllegalArgumentException("correlation_id is required");
+			throw new ProvisioningRefusedException("correlation_id is required");
 		}
 		// The id ignores invisible characters at the ends but the correlation id lookup does not: a padded replay
 		// would miss the lookup yet derive another grant's ids (checkpoint 2). Messages never echo the value.
 		if (!command.correlationId().equals(CustodianIdGenerator.normalizePartyId(command.correlationId()))) {
-			throw new IllegalArgumentException("correlation_id must not begin or end with a space or invisible character");
+			throw new ProvisioningRefusedException("correlation_id must not begin or end with a space or invisible character");
 		}
 		try {
 			ids.authorizationId(command.correlationId());
 		}
 		catch (IllegalArgumentException e) {
-			throw new IllegalArgumentException(
+			throw new ProvisioningRefusedException(
 					"correlation_id must be at most 64 characters with no space or control character");
 		}
 		if (command.clientId() == null || command.clientId().isBlank()) {
-			throw new IllegalArgumentException("client_id is required");
+			throw new ProvisioningRefusedException("client_id is required");
 		}
 		if (command.grantedScope() == null || command.grantedScope().isBlank()) {
-			throw new IllegalArgumentException("granted_scope is required");
+			throw new ProvisioningRefusedException("granted_scope is required");
 		}
 		if (command.retailCustomerId() == null) {
-			throw new IllegalArgumentException("retail_customer_id is required");
+			throw new ProvisioningRefusedException("retail_customer_id is required");
 		}
 		// #415: a grant without a term fails closed everywhere, so none is provisioned; duration 0 (no end) is a term
 		DateTimeInterval period = command.authorizedPeriod();
 		if (period == null || period.getStart() == null || period.getDuration() == null
 				|| period.getStart() < 0 || period.getDuration() < 0) {
-			throw new IllegalArgumentException("authorized_period is required");
+			throw new ProvisioningRefusedException("authorized_period is required");
 		}
 		// No term ends after year 9999 (as the AS's GrantTerm), so start + duration never overflows anywhere, and
 		// none lasts longer than espi.xsd's UInt32 duration, so its export stays valid
 		if (period.getStart() > LAST_SECOND_OF_9999 || period.getDuration() > DateTimeInterval.MAX_DURATION_SECONDS
 				|| period.getStart() + period.getDuration() > LAST_SECOND_OF_9999) {
-			throw new IllegalArgumentException("authorized_period is out of range");
+			throw new ProvisioningRefusedException("authorized_period is out of range");
 		}
 		if (command.expiresAt() == null) {
-			throw new IllegalArgumentException("expires_at is required");
+			throw new ProvisioningRefusedException("expires_at is required");
+		}
+	}
+
+	/** The parser's message quotes the scope's value, so neither it nor its exception is passed on (#384). */
+	private static EspiScope parseScope(String grantedScope) {
+		try {
+			return EspiScope.parse(grantedScope);
+		}
+		catch (IllegalArgumentException e) {
+			throw new ProvisioningRefusedException("granted_scope is not a valid ESPI scope");
 		}
 	}
 
@@ -350,10 +366,9 @@ public class SubscriptionProvisioningServiceImpl implements SubscriptionProvisio
 		List<UsagePointEntity> resolved = new ArrayList<>(usagePointIds.size());
 		for (UUID id : usagePointIds) {
 			UsagePointEntity up = usagePointRepository.findById(id)
-					.orElseThrow(() -> new IllegalArgumentException("Unknown usage_point_id: " + id));
+					.orElseThrow(() -> new ProvisioningRefusedException("Unknown usage_point_id"));
 			if (up.getRetailCustomer() == null || !customer.getId().equals(up.getRetailCustomer().getId())) {
-				throw new IllegalArgumentException(
-						"usage_point_id " + id + " does not belong to retail_customer_id " + customer.getId());
+				throw new ProvisioningRefusedException("A usage_point_id does not belong to the retail_customer_id");
 			}
 			resolved.add(up);
 		}
